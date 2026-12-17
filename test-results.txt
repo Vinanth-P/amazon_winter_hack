@@ -1,0 +1,31 @@
+
+> blanket-run@1.0.0 test
+> tsx test.ts
+
+DynamoDB transaction 1 Pickup claimed
+20 simultaneous writes → 1 committed, 19 conflicts
+DynamoDB transaction 2 On the way
+DynamoDB transaction 3 Request updated
+DynamoDB transaction 4 Route updated
+2 simultaneous writes → 1 committed, 1 conflicts
+DynamoDB transaction 5 Delivery confirmed
+DynamoDB transaction 6 Delivery confirmed
+PASS 10 → 4 + 6, custody, shelter identity, idempotent pickup and handoff
+DynamoDB transaction 7 Demo reset
+DynamoDB transaction 8 Donation added
+DynamoDB transaction 9 Pickup claimed
+2 simultaneous writes → 1 committed, 1 conflicts
+PASS different bundles competing for same demand
+PASS 15-minute expiry leaves collected stock untouched
+PASS no capacity → custody → physical return
+DynamoDB transaction 10 Demo reset
+DynamoDB transaction 11 Donation added
+DynamoDB transaction 12 Request updated
+DynamoDB transaction 13 Pickup claimed
+DynamoDB transaction 14 Pickup claimed
+DynamoDB transaction 15 On the way
+DynamoDB transaction 16 On the way
+DynamoDB transaction 17 Request updated
+DynamoDB transaction 18 Route updated
+2 simultaneous writes → 1 committed, 1 conflicts
+PASS separate runs competing for the last six spaces

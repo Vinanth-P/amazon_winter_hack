@@ -1,0 +1,178 @@
+export const items = [
+  "Blankets",
+  "Jackets · S",
+  "Jackets · M",
+  "Jackets · L",
+  "Jackets · XL",
+];
+export const people = ["Aarav", "Meera", "Rahul", "Isha"];
+export type Place = { id: string; name: string; lat: number; lng: number };
+export type Bundle = {
+  id: string;
+  point: string;
+  item: string;
+  q: number;
+  state: "Available" | "Reserved" | "In transit" | "Closed";
+};
+export type Need = {
+  id: string;
+  site: string;
+  item: string;
+  q: number;
+  urgent: boolean;
+  v: number;
+  time: number;
+};
+export type Run = {
+  id: string;
+  b: string;
+  who: string;
+  left: number;
+  alloc: Record<string, number>;
+  expires: number;
+  v: number;
+  drops: { name: string; q: number; time: number }[];
+  returned: number;
+};
+export type Board = {
+  points: Place[];
+  sites: Place[];
+  bundles: Bundle[];
+  needs: Need[];
+  runs: Run[];
+  events: { title: string; detail: string; time: number; type: string }[];
+  rev: number;
+};
+export const get = <T extends { id: string }>(a: T[], id: string) => {
+  let x = a.find((t) => t.id === id);
+  if (!x) throw Error("Record no longer exists");
+  return x;
+};
+export const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+export const incoming = (s: Board, n: string) =>
+  sum(s.runs.map((r) => r.alloc[n] || 0));
+export const free = (r: Run) => r.left - sum(Object.values(r.alloc));
+export const dist = (a: Place, b: Place) =>
+  Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 97.6);
+export function matches(s: Board, b: Bundle) {
+  return s.needs
+    .filter((n) => n.item === b.item)
+    .map((n) => ({
+      n,
+      room: n.q - incoming(s, n.id),
+      km: dist(get(s.points, b.point), get(s.sites, n.site)),
+    }))
+    .filter((x) => x.room > 0)
+    .sort(
+      (a, b) =>
+        Number(b.n.urgent) - Number(a.n.urgent) ||
+        a.km - b.km ||
+        a.n.time - b.n.time,
+    );
+}
+export function propose(s: Board, r: Run) {
+  let left = free(r),
+    add: Record<string, number> = {};
+  for (let { room, n } of matches(s, get(s.bundles, r.b))) {
+    if (!left) break;
+    add[n.id] = Math.min(left, room);
+    left -= add[n.id];
+  }
+  return add;
+}
+export function counts(s: Board, item?: string) {
+  const bundles = s.bundles.filter((b) => !item || b.item === item),
+    runs = s.runs.filter((r) => bundles.some((b) => b.id === r.b));
+  const stock = (state: string) =>
+    sum(bundles.filter((b) => b.state === state).map((b) => b.q));
+  return [
+    stock("Available"),
+    stock("Reserved"),
+    sum(
+      runs
+        .filter((r) => get(bundles, r.b).state === "In transit")
+        .map((r) => r.left),
+    ),
+    sum(runs.flatMap((r) => r.drops.map((d) => d.q))),
+    sum(bundles.map((b) => b.q)) - sum(runs.map((r) => r.returned)),
+  ];
+}
+export function seed(): Board {
+  const t = Date.now(),
+    places = (a: [string, number, number][], p: string) =>
+      a.map(([name, lat, lng], i) => ({ name, lat, lng, id: p + i }));
+  const points = places(
+    [
+      ["Karol Bagh Hub", 28.651, 77.19],
+      ["Lodhi Road Centre", 28.58, 77.222],
+      ["Rajendra Place", 28.636, 77.173],
+      ["Daryaganj Hub", 28.645, 77.243],
+    ],
+    "p",
+  );
+  const sites = places(
+    [
+      ["Paharganj Shelter", 28.644, 77.216],
+      ["Yamuna Night Shelter", 28.628, 77.251],
+      ["Mandir Marg Home", 28.625, 77.195],
+      ["Nizamuddin Shelter", 28.593, 77.251],
+      ["Gole Market Home", 28.633, 77.205],
+    ],
+    "s",
+  );
+  const bundles: Bundle[] = [10, 12, 16, 20, 14, 24, 32, 8, 18, 12, 24, 40].map(
+    (q, i) => ({
+      id: "b" + i,
+      point: "p" + [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3][i],
+      item: items[[0, 2, 0, 3, 1, 0, 4, 0, 2, 0, 0, 1][i]],
+      q,
+      state:
+        i < 7
+          ? "Available"
+          : i < 9
+            ? "Reserved"
+            : i < 11
+              ? "In transit"
+              : "Closed",
+    }),
+  );
+  const needs: Need[] = [10, 6, 32, 24, 30, 8, 18, 12, 24, 0].map((q, i) => ({
+    q,
+    id: "n" + i,
+    site: "s" + [0, 1, 2, 3, 4, 1, 2, 4, 0, 3][i],
+    item: items[[0, 0, 4, 2, 3, 0, 2, 0, 0, 1][i]],
+    urgent: i === 0,
+    time: t - 5000000 + i,
+    v: 1,
+  }));
+  // combine duplicate shelter/item needs
+  needs[5].site = "s3";
+  needs[8].site = "s2";
+  const runs: Run[] = bundles
+    .slice(7)
+    .map((b, i) => ({
+      id: "r" + i,
+      b: b.id,
+      who: ["Kavya", "Dev", "Riya", "Kabir", "Asha"][i],
+      left: i === 4 ? 0 : b.q,
+      alloc: i === 4 ? {} : { ["n" + (5 + i)]: b.q },
+      expires: t + (14 - i) * 60000,
+      v: 1,
+      returned: 0,
+      drops: i === 4 ? [{ q: 40, name: sites[3].name, time: t - 720000 }] : [],
+    }));
+  const events = [
+    ["Pickup claimed", "Kavya · 8 blankets · Daryaganj Hub", "claim"],
+    ["Donation added", "32 jackets · Rajendra Place", "donation"],
+    ["On the way", "Riya · 12 blankets → Gole Market Home", "pickup"],
+    ["Request updated", "Paharganj Shelter · 10 blankets", "request"],
+    ["Delivery confirmed", "40 jackets · Nizamuddin Shelter", "deliver"],
+    ["Pickup claimed", "Dev · 18 jackets · Karol Bagh Hub", "claim"],
+  ].map(([title, detail, type], i) => ({
+    title,
+    detail,
+    type,
+    time: t - [1, 3, 6, 9, 12, 14][i] * 60000,
+  }));
+  return { points, sites, runs, needs, bundles, events, rev: 0 };
+}

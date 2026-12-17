@@ -1,0 +1,18 @@
+name: blanket-run-delhi
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: -jar DynamoDBLocal.jar -sharedDb -dbPath ./data
+    user: "0:0"
+    ports:
+      - "127.0.0.1:18141:8000"
+    volumes:
+      - data:/home/dynamodblocal/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:8000/ > /dev/null"]
+      interval: 3s
+      retries: 12
+      timeout: 3s
+volumes:
+  data:
+    name: br-delhi-data

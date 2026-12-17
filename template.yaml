@@ -1,0 +1,47 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Blanket Run demo API. Synthetic data only.
+Resources:
+  Board:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+  Gateway:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Prod
+      Cors:
+        AllowMethods: "'GET,POST,PATCH,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+  Dispatch:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs22.x
+      CodeUri: lambda/
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 20
+      Environment:
+        Variables:
+          TABLE: !Ref Board
+          DB_URL: http://host.docker.internal:18141
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Board
+      Events:
+        Proxy:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Gateway
+            Path: /{proxy+}
+            Method: ANY
+Outputs:
+  Api:
+    Value: !Sub https://${Gateway}.execute-api.${AWS::Region}.amazonaws.com/Prod

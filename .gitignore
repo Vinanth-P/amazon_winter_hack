@@ -1,0 +1,7 @@
+node_modules/
+.aws-sam/
+dist/
+lambda/
+.env*
+samconfig.toml
+*.log

@@ -1,0 +1,941 @@
+import { useState, useEffect, useRef, type FormEvent } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Layers,
+  LayoutDashboard,
+  Package,
+  Truck,
+  HeartHandshake,
+  MapPin,
+  ChevronDown,
+  Plus,
+  PackageCheck,
+  ClipboardCheck,
+  CheckCircle2,
+  ArrowRight,
+  ArrowUpRight,
+  HandHeart,
+  X,
+  Warehouse,
+  History,
+  RotateCcw,
+  Clock3,
+  UserRound,
+  ChevronRight,
+  ShieldCheck,
+  Route,
+  Menu,
+} from "lucide-react";
+import Delhi from "./map";
+import {
+  type Board,
+  type Place,
+  type Run,
+  type Need,
+  items,
+  people,
+  counts,
+  seed,
+  sum,
+  get,
+  free,
+  incoming,
+  propose,
+  matches,
+} from "./model";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
+import "./style.css";
+const api = import.meta.env.VITE_API || "/api";
+const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
+  icons = [LayoutDashboard, Package, Truck, HeartHandshake];
+const roles = ["Coordinator", "Volunteer", "Shelter"];
+const types: any = {
+  claim: [ClipboardCheck, "blue"],
+  donation: [Package, "gold"],
+  pickup: [Truck, "purple"],
+  deliver: [CheckCircle2, "green"],
+  request: [HandHeart, "pink"],
+  release: [History, "blue"],
+};
+const time = (t: number) =>
+  new Date(t).toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  });
+function App() {
+  const [s, set] = useState<Board>(seed),
+    [ready, readySet] = useState(false),
+    [offline, off] = useState(false),
+    [busy, wait] = useState(false),
+    [page, go] = useState(0),
+    [role, R] = useState(roles[0]),
+    [who, W] = useState("Ananya"),
+    [modal, M] = useState(""),
+    [selected, S] = useState(""),
+    [msg, tell] = useState(""),
+    [filter, F] = useState("All"),
+    [site, P] = useState("p0"),
+    [latest, T] = useState(Date.now());
+  const retry = useRef({ key: "", op: "" }),
+    version = useRef(0),
+    timer = useRef(0);
+  const coord = role === roles[0],
+    vol = role === roles[1],
+    sh = role === roles[2];
+  function notify(text: string) {
+    tell(text);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => tell(""), 4800);
+  }
+  async function refresh() {
+    try {
+      const resp = await fetch(api + "/board", {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!resp.ok) throw Error();
+      const data: Board = await resp.json();
+      set((old) => (old.rev > data.rev ? old : data));
+      readySet(true);
+      off(false);
+      T(Date.now());
+    } catch {
+      off(true);
+    }
+  }
+  useEffect(() => {
+    refresh();
+    let i = setInterval(refresh, 2000);
+    function close(e: KeyboardEvent) {
+      if (e.key === "Escape") M("");
+    }
+    window.addEventListener("keydown", close);
+    return () => {
+      clearInterval(i);
+      window.removeEventListener("keydown", close);
+    };
+  }, []);
+  function switchTo(r: string, w: string) {
+    tell("");
+    R(r);
+    W(w);
+    go(r === roles[2] ? 3 : 0);
+    M("");
+    F("All");
+  }
+  function open(m: string, id = "", v = 0) {
+    version.current = v;
+    S(id);
+    M(m);
+  }
+  async function send(path: string, x: any = {}, next = page) {
+    if (busy || offline) return;
+    wait(true);
+    const key = JSON.stringify([path, x, role, who]);
+    if (retry.current.key !== key)
+      retry.current = { key, op: crypto.randomUUID() };
+    try {
+      const res = await fetch(api + path, {
+        method: /^\/(requests|points)\//.test(path) ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...x, who, role, op: retry.current.op }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const body = await res.json();
+      if (res.status >= 500) throw Error();
+      retry.current.key = "";
+      if (res.ok) {
+        notify(body.event.title + " · " + body.event.detail);
+        go(next);
+        F("All");
+      } else notify(body.error);
+      M("");
+      await refresh();
+    } catch {
+      off(true);
+      notify("No confirmation received. Check the board before retrying.");
+    } finally {
+      wait(false);
+    }
+  }
+  if (!ready)
+    return (
+      <div className="p-12">
+        {offline
+          ? "Dispatch unavailable. Check the local server and DynamoDB."
+          : "Connecting to Delhi dispatch…"}
+      </div>
+    );
+  const display = sh ? get(s.sites, who).name : who;
+  const numbers = counts(s),
+    mine = s.runs.filter((r) => r.who === who && r.left);
+  const place = (id: string) => get([...s.points, ...s.sites], id);
+  const name = (id: string) => place(get(s.needs, id).site).name;
+  const needs = s.needs.filter((n) => !sh || n.site === who);
+  const choices = s.bundles
+    .filter((b) => b.state === "Available")
+    .map((b) => ({ b, m: matches(s, b).find((x) => x.room >= b.q) }))
+    .filter((x) => x.m)
+    .sort(
+      (a, b) =>
+        Number(b.m!.n.urgent) - Number(a.m!.n.urgent) ||
+        a.m!.km - b.m!.km ||
+        a.m!.n.time - b.m!.n.time,
+    );
+  const active = s.runs.filter((r) => r.left);
+  function feed(all = false) {
+    return (
+      <div className="feed">
+        {s.events.slice(0, all ? 60 : 5).map((e, i) => {
+          let [I, color] = types[e.type] || types.claim;
+          const min = Math.floor((latest - e.time) / 60000);
+          return (
+            <div className="event" key={i}>
+              <span className={"badge " + color}>
+                <I />
+              </span>
+              <div className="grow min-w-0">
+                <div className="flex justify-between gap-1 items-center">
+                  <b>{e.title}</b>
+                  <small>
+                    {all
+                      ? time(e.time)
+                      : min < 1
+                        ? "Just now"
+                        : min < 60
+                          ? min + "m ago"
+                          : time(e.time)}
+                  </small>
+                </div>
+                <p>{e.detail}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  function table(runs: Run[]) {
+    return (
+      <div className="overflow-auto">
+        <table>
+          <thead>
+            <tr>
+              {[
+                "Volunteer",
+                "Pickup point",
+                "Destination",
+                "Bundle",
+                "Status",
+                "",
+              ].map((x) => (
+                <th key={x}>{x}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((r) => {
+              let b = get(s.bundles, r.b);
+              return (
+                <tr key={r.id} onClick={() => open("Run details", r.id)}>
+                  <td>
+                    <span className="initial">{r.who[0]}</span>
+                    {r.who}
+                  </td>
+                  <td>{place(b.point).name}</td>
+                  <td>
+                    {Object.keys(r.alloc).map(name).join(", ") ||
+                      "Awaiting route"}
+                  </td>
+                  <td>
+                    {r.left} {b.item.toLowerCase()}
+                  </td>
+                  <td>
+                    <span
+                      className={
+                        "pill " +
+                        (free(r)
+                          ? "gold"
+                          : b.state === "Reserved"
+                            ? "blue"
+                            : "green")
+                      }
+                    >
+                      {free(r) ? "Route change" : b.state}
+                    </span>
+                  </td>
+                  <td>
+                    <button aria-label="View run">
+                      <ChevronRight />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {!runs.length && <p className="p-6">No active runs</p>}
+      </div>
+    );
+  }
+  function run(r: Run) {
+    const b = get(s.bundles, r.b),
+      add = propose(s, r),
+      reserved = b.state === "Reserved",
+      own = vol && who === r.who;
+    const act = (action: string, extra = {}) =>
+      send("/runs/" + r.id + "/" + action, { v: r.v, ...extra });
+    return (
+      <section key={r.id} className="panel card">
+        <div className="flex justify-between items-center">
+          <b>
+            {r.who} · {b.q} {b.item.toLowerCase()}
+          </b>
+          <span className="pill green">
+            {r.left
+              ? b.state
+              : r.returned
+                ? "Returned"
+                : r.drops.length
+                  ? "Delivered"
+                  : "Released"}
+          </span>
+        </div>
+        <p>Pickup · {place(b.point).name}</p>
+        {reserved && r.left > 0 && <p>Collect by {time(r.expires)} IST</p>}
+        {Object.entries(r.alloc).map(([id, q]) => (
+          <div className="line" key={id}>
+            <span>{name(id)}</span>
+            <b>{q}</b>
+            {sh && get(s.needs, id).site === who && !reserved && (
+              <button
+                className="primary"
+                onClick={() => act("deliver", { need: id })}
+              >
+                Confirm receipt · {q}
+              </button>
+            )}
+          </div>
+        ))}
+        {r.drops.map((d, i) => (
+          <div key={i} className="line text-emerald-700">
+            <CheckCircle2 />
+            {d.name} · {d.q} received · {time(d.time)} IST
+          </div>
+        ))}
+        {!r.left && r.drops.length > 0 && (
+          <div className="notice">
+            <b>
+              Receipt · {sum(r.drops.map((d) => d.q))} delivered ·{" "}
+              {new Set(r.drops.map((d) => d.name)).size} shelters
+            </b>
+            <p>
+              {new Date(r.drops[0].time).toLocaleDateString("en-IN", {
+                timeZone: "Asia/Kolkata",
+              })}{" "}
+              · {r.id.slice(0, 8).toUpperCase()}
+            </p>
+          </div>
+        )}
+        {r.returned > 0 && <p>{r.returned} returned to collection</p>}
+        {own && r.left > 0 && reserved && (
+          <div className="actions">
+            <button className="primary" onClick={() => act("pickup")}>
+              Confirm pickup
+            </button>
+            <button onClick={() => act("release")}>Release claim</button>
+          </div>
+        )}
+        {free(r) > 0 && (
+          <div className="notice">
+            <b>Needs changed · {free(r)} in custody</b>
+            {Object.entries(add).map(([id, q]) => (
+              <p key={id}>
+                Suggested · {q} → {name(id)}
+              </p>
+            ))}
+            {!Object.keys(add).length && (
+              <p>
+                No matching shelter yet. Keep the items or return them to the
+                pickup point.
+              </p>
+            )}
+            {own && (
+              <div className="actions">
+                {!!Object.keys(add).length && (
+                  <button
+                    className="primary"
+                    onClick={() => act("reroute", { add })}
+                  >
+                    Accept new route
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Have you physically returned " + free(r) + " items?",
+                      )
+                    )
+                      act("return");
+                  }}
+                >
+                  Confirm return
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {own && !reserved && r.left > 0 && (
+          <p>At handoff, ask each shelter to confirm receipt.</p>
+        )}
+      </section>
+    );
+  }
+  function point(p: Place) {
+    return (
+      <section className="panel card" key={p.id}>
+        <h3>{p.name}</h3>
+        <p>
+          Collection point · {p.lat}, {p.lng}
+        </p>
+        {items.map((item) => {
+          let a = s.bundles.filter((b) => b.item === item && b.point === p.id);
+          let qty = (st: string) =>
+            sum(a.filter((b) => b.state === st).map((b) => b.q));
+          return qty("Available") + qty("Reserved") > 0 ? (
+            <div key={item} className="line">
+              <b>{item}</b>
+              <span>
+                {qty("Available")} available · {qty("Reserved")} held
+              </span>
+            </div>
+          ) : null;
+        })}
+        {coord && (
+          <div className="actions">
+            <button
+              onClick={() => {
+                P(p.id);
+                open("Add donation");
+              }}
+            >
+              Add donation
+            </button>
+            <button onClick={() => open("Edit point", p.id)}>Edit point</button>
+          </div>
+        )}
+      </section>
+    );
+  }
+  function request(n: Need) {
+    const inc = incoming(s, n.id);
+    return (
+      <section className="panel card" key={n.id}>
+        <div className="flex justify-between">
+          <h3>{name(n.id)}</h3>
+          {n.urgent && <span className="pill pink">Urgent</span>}
+        </div>
+        <p>
+          {n.item} · {n.q} outstanding
+        </p>
+        <div className="line">
+          <b>{n.q - inc} still needed</b>
+          <span>{inc} incoming</span>
+        </div>
+        {sh && (
+          <button
+            className="secondary"
+            onClick={() => open("Edit request", n.id, n.v)}
+          >
+            Edit request
+          </button>
+        )}
+      </section>
+    );
+  }
+  const selectedNeed = s.needs.find((n) => n.id === selected),
+    pt = s.points.find((p) => p.id === selected);
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.currentTarget));
+    if (modal.includes("point"))
+      return send("/points" + (selected ? "/" + selected : ""), {
+        name: data.name,
+        lat: Number(data.lat),
+        lng: Number(data.lng),
+      });
+    if (modal === "Add donation")
+      return send("/donations", {
+        point: data.point,
+        item: data.item,
+        q: Number(data.q),
+      });
+    send("/requests" + (selected ? "/" + selected : ""), {
+      item: data.item,
+      v: version.current,
+      q: Number(data.q),
+      urgent: !!data.urgent,
+    });
+  }
+  const donation = modal === "Add donation";
+  return (
+    <>
+      <header>
+        <div className="wrap top">
+          <button className="brand" onClick={() => go(0)}>
+            <Layers strokeWidth={2.6} />
+            Blanket Run
+          </button>
+          <nav>
+            {pages.map((p, i) => {
+              let I = icons[i];
+              return (
+                <button
+                  key={p}
+                  className={page === i ? "chosen" : ""}
+                  onClick={() => {
+                    go(i);
+                    F("All");
+                  }}
+                >
+                  <I />
+                  {vol && i === 0 ? "Pickups" : vol && i === 2 ? "My runs" : p}
+                </button>
+              );
+            })}
+          </nav>
+          <button className="profile" onClick={() => open("Switch role")}>
+            <span className="avatar">
+              {display[0]}
+              {coord ? "S" : ""}
+            </span>
+            <span className="text-left">
+              <b>{coord ? "Ananya Singh" : display}</b>
+              <small>{role}</small>
+            </span>
+            <ChevronDown />
+          </button>
+        </div>
+      </header>
+      <main className="wrap">
+        {offline && (
+          <div className="notice">
+            Offline · Showing saved data. Actions paused until reconnection.
+          </div>
+        )}
+        <div className="title">
+          <div>
+            <div className="flex gap-3 items-center">
+              <h1>
+                {
+                  [
+                    vol ? "Find a pickup" : "Dispatch board",
+                    "Inventory",
+                    vol ? "My runs" : "Delivery runs",
+                    sh ? display : "Shelter requests",
+                  ][page]
+                }
+              </h1>
+              {!offline && (
+                <span className="live">
+                  <i />
+                  Live
+                </span>
+              )}
+            </div>
+            <p>
+              <MapPin />
+              New Delhi, India <span>·</span>{" "}
+              {vol
+                ? page === 0
+                  ? "Straight-line distances"
+                  : "Volunteer deliveries"
+                : sh
+                  ? "Shelter desk"
+                  : "Winter relief network"}
+            </p>
+          </div>
+          {coord && (
+            <button className="primary" onClick={() => open("Add donation")}>
+              <Plus />
+              Add donation
+            </button>
+          )}
+          {sh && (
+            <button className="primary" onClick={() => open("New request")}>
+              <Plus />
+              New request
+            </button>
+          )}
+          {vol && page !== 2 && (
+            <button className="primary" onClick={() => go(2)}>
+              My runs ({mine.length}) <ArrowRight />
+            </button>
+          )}
+        </div>
+        <fieldset disabled={busy || offline}>
+          {vol && mine.some((r) => free(r)) && page !== 2 && (
+            <button className="notice mb-4" onClick={() => go(2)}>
+              Shelter needs changed · Review your route <ArrowRight />
+            </button>
+          )}
+          {coord && page === 0 && (
+            <>
+              <div className="metrics">
+                {["Available", "Reserved", "In transit", "Delivered"].map(
+                  (text, i) => {
+                    const I = [Package, ClipboardCheck, Truck, CheckCircle2][i];
+                    return (
+                      <section className="panel metric" key={text}>
+                        <span
+                          className={
+                            "badge " + ["gold", "blue", "purple", "green"][i]
+                          }
+                        >
+                          <I />
+                        </span>
+                        <div>
+                          <p>{text}</p>
+                          <strong>{numbers[i]}</strong> <small>items</small>
+                        </div>
+                      </section>
+                    );
+                  },
+                )}
+              </div>
+              <div className="dashboard">
+                <Delhi s={s} open={(p) => open(p.name, p.id)} />
+                <section className="panel activity">
+                  <div className="heading">
+                    <h2>Recent activity</h2>
+                    <button
+                      className="link"
+                      onClick={() => open("Activity history")}
+                    >
+                      View all <ArrowUpRight />
+                    </button>
+                  </div>
+                  {feed()}
+                </section>
+              </div>
+              <section className="panel mt-5">
+                <div className="heading">
+                  <h2>
+                    Active runs <span className="count">{active.length}</span>
+                  </h2>
+                  <button className="link" onClick={() => go(2)}>
+                    View runs <ArrowRight />
+                  </button>
+                </div>
+                {table(active)}
+              </section>
+            </>
+          )}
+          {vol && page === 0 && (
+            <div className="cards">
+              {choices.map(({ b, m }) => (
+                <section className="panel card" key={b.id}>
+                  <div className="flex justify-between">
+                    <h3>
+                      {b.q} {b.item.toLowerCase()}
+                    </h3>
+                    {m!.n.urgent && <span className="pill pink">Urgent</span>}
+                  </div>
+                  <p>
+                    <Warehouse />
+                    {place(b.point).name}
+                  </p>
+                  <p>
+                    <ArrowRight />
+                    {name(m!.n.id)} · {m!.km.toFixed(1)} km
+                  </p>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      send("/bundles/" + b.id + "/claim", { need: m!.n.id }, 2)
+                    }
+                  >
+                    Claim pickup
+                  </button>
+                </section>
+              ))}
+              {!choices.length && (
+                <p>No full bundles match open requests yet.</p>
+              )}
+            </div>
+          )}
+          {page === 1 && (
+            <>
+              <section className="panel overflow-auto mb-5">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "Item",
+                        "Available",
+                        "Reserved",
+                        "In transit",
+                        "Delivered",
+                        "Donated",
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...items, "All items"].map((x, i) => (
+                      <tr key={x}>
+                        <td>
+                          <b>{x}</b>
+                        </td>
+                        {counts(s, items[i]).map((q, j) => (
+                          <td key={j}>{q}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+              {coord && (
+                <button
+                  className="secondary mb-4"
+                  onClick={() => open("Add point")}
+                >
+                  <Plus />
+                  Add point
+                </button>
+              )}
+              <div className="cards">{s.points.map(point)}</div>
+            </>
+          )}
+          {page === 2 && (
+            <>
+              <div className="actions mb-5">
+                {["All", "Active", "Receipts"].map((f) => (
+                  <button
+                    key={f}
+                    className={filter === f ? "primary" : "secondary"}
+                    onClick={() => F(f)}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+              <div className="cards">
+                {!s.runs.some(
+                  (r) =>
+                    (!vol || r.who === who) &&
+                    (filter === "All" ||
+                      (filter === "Active" ? r.left : r.drops.length)),
+                ) && <p>No matching runs yet.</p>}
+                {s.runs
+                  .filter(
+                    (r) =>
+                      (!vol || r.who === who) &&
+                      (filter === "All" ||
+                        (filter === "Active" ? r.left : r.drops.length)),
+                  )
+                  .map(run)}
+              </div>
+              {vol && !mine.length && (
+                <button className="secondary mt-4" onClick={() => go(0)}>
+                  Find a pickup
+                </button>
+              )}
+            </>
+          )}
+          {(page === 3 || (sh && page === 0)) && (
+            <>
+              {sh && (
+                <>
+                  <h2 className="mb-4">Incoming deliveries</h2>
+                  <div className="cards mb-6">
+                    {!active.some((r) =>
+                      Object.keys(r.alloc).some(
+                        (id) => get(s.needs, id).site === who,
+                      ),
+                    ) && <p>No deliveries assigned yet.</p>}
+                    {active
+                      .filter((r) =>
+                        Object.keys(r.alloc).some(
+                          (id) => get(s.needs, id).site === who,
+                        ),
+                      )
+                      .map(run)}
+                  </div>
+                </>
+              )}
+              <div className="cards">{needs.map(request)}</div>
+            </>
+          )}
+        </fieldset>
+        <footer>
+          Demo data · Fictional locations and volunteers{" "}
+          <button onClick={() => open("Switch role")}>Switch role</button>
+        </footer>
+      </main>
+      {modal && (
+        <div
+          className="shade"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) M("");
+          }}
+        >
+          <section className="panel dialog" role="dialog" aria-label={modal}>
+            <div className="heading">
+              <h2>{modal}</h2>
+              <button aria-label="Close" onClick={() => M("")}>
+                <X />
+              </button>
+            </div>
+            <fieldset disabled={busy} className="content">
+              {modal === "Switch role" ? (
+                <>
+                  {roles.map((r, i) => (
+                    <div key={r} className="mb-4">
+                      <h3>{r}</h3>
+                      <div className="actions">
+                        {(i === 0
+                          ? ["Ananya"]
+                          : i === 1
+                            ? people
+                            : s.sites.map((p) => p.id)
+                        ).map((w) => (
+                          <button
+                            key={w}
+                            className={who === w ? "primary" : "secondary"}
+                            onClick={() => switchTo(r, w)}
+                          >
+                            {i === 2 ? place(w).name : w}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {coord && api === "/api" && (
+                    <button
+                      onClick={() => {
+                        if (
+                          confirm("Replace the local board with sample data?")
+                        )
+                          send("/reset", {}, 0);
+                      }}
+                    >
+                      <RotateCcw />
+                      Reset local demo
+                    </button>
+                  )}
+                </>
+              ) : modal === "Activity history" ? (
+                feed(true)
+              ) : modal === "Run details" ? (
+                run(get(s.runs, selected))
+              ) : modal === pt?.name ? (
+                point(pt!)
+              ) : s.sites.some((p) => p.name === modal) ? (
+                needs.filter((n) => n.site === selected).map(request)
+              ) : (
+                <form onSubmit={submit}>
+                  {modal.includes("point") ? (
+                    <>
+                      <label>
+                        Point name
+                        <input
+                          name="name"
+                          required
+                          maxLength={49}
+                          defaultValue={pt?.name}
+                        />
+                      </label>
+                      <label>
+                        Latitude
+                        <input
+                          type="number"
+                          step="any"
+                          name="lat"
+                          defaultValue={pt?.lat ?? 28.62}
+                          required
+                        />
+                      </label>
+                      <label>
+                        Longitude
+                        <input
+                          type="number"
+                          step="any"
+                          name="lng"
+                          defaultValue={pt?.lng ?? 77.21}
+                          required
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      {donation && (
+                        <label>
+                          Collection point
+                          <select name="point" defaultValue={site}>
+                            {s.points.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label>
+                        Item
+                        <select
+                          name="item"
+                          disabled={!!selectedNeed}
+                          defaultValue={selectedNeed?.item}
+                        >
+                          {items.map((i) => (
+                            <option key={i}>{i}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        {donation
+                          ? "Bundle quantity"
+                          : "Outstanding need, including incoming items"}
+                        <input
+                          type="number"
+                          name="q"
+                          min={selectedNeed ? 0 : 1}
+                          max={999}
+                          required
+                          defaultValue={selectedNeed?.q ?? 10}
+                        />
+                      </label>
+                      {!donation && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            name="urgent"
+                            defaultChecked={selectedNeed?.urgent}
+                          />{" "}
+                          Urgent
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <button className="primary w-full">
+                    {donation ? modal : "Save changes"}
+                  </button>
+                </form>
+              )}
+            </fieldset>
+          </section>
+        </div>
+      )}
+      {msg && (
+        <div role="status" className="toast">
+          {msg}
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

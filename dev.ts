@@ -1,0 +1,17 @@
+import { init, handler } from "./api";
+import { createServer } from "node:http";
+import { createServer as vite } from "vite";
+await init();
+const app = await vite({ server: { middlewareMode: true, hmr: false } });
+createServer(async (req, res) => {
+  if (!req.url?.startsWith("/api/")) return app.middlewares(req, res);
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const out = await handler({
+    path: req.url.slice(4),
+    httpMethod: req.method,
+    body,
+  });
+  res.writeHead(out.statusCode, out.headers);
+  res.end(out.body);
+}).listen(5178, "127.0.0.1", () => console.log("http://127.0.0.1:5178"));
