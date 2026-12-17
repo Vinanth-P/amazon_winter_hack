@@ -1,7 +1,15 @@
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Layers,
+  Search,
+  ArrowLeftRight,
+  Activity,
+  Navigation,
+  Building2,
+  CircleDot,
+  MapPinned,
+  ExternalLink,
+  CalendarDays,
   LayoutDashboard,
   Package,
   Truck,
@@ -26,6 +34,7 @@ import {
   Route,
   Menu,
 } from "lucide-react";
+import { Drawing, Emblem, Skyline, Jacket } from "./art";
 import Delhi from "./map";
 import {
   type Board,
@@ -78,6 +87,50 @@ function App() {
     [filter, F] = useState("All"),
     [site, P] = useState("p0"),
     [latest, T] = useState(Date.now());
+  const [search, query] = useState(""),
+    [category, categorySet] = useState("All items"),
+    [runState, runSet] = useState("All");
+  const itemOK = (item: string) =>
+    category === "All items" || item.startsWith(category);
+  const contains = (text: string) =>
+    text.toLowerCase().includes(search.trim().toLowerCase());
+  useEffect(() => {
+    query("");
+    categorySet("All items");
+    window.scrollTo(0, 0);
+  }, [page, role, who]);
+  useEffect(() => {
+    if (!modal) return;
+    const before = document.activeElement as HTMLElement;
+    const dlg = document.querySelector<HTMLElement>(".dialog")!;
+    const focusable = () =>
+      Array.from(
+        dlg.querySelectorAll<HTMLElement>(
+          "button:enabled,input:enabled,select:enabled,a[href]",
+        ),
+      );
+    const trap = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const list = focusable(),
+        first = list[0],
+        last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        last.focus();
+        e.preventDefault();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        first.focus();
+        e.preventDefault();
+      }
+    };
+    focusable()[0]?.focus();
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", trap);
+    return () => {
+      document.body.style.overflow = "";
+      document.removeEventListener("keydown", trap);
+      before?.focus({ preventScroll: true });
+    };
+  }, [modal]);
   const retry = useRef({ key: "", op: "" }),
     version = useRef(0),
     timer = useRef(0);
@@ -184,6 +237,51 @@ function App() {
         a.m!.n.time - b.m!.n.time,
     );
   const active = s.runs.filter((r) => r.left);
+  const shownNeeds = needs
+    .filter((n) => itemOK(n.item) && contains(name(n.id) + " " + n.item))
+    .sort((a, b) => Number(b.urgent) - Number(a.urgent));
+  const shownChoices = choices.filter(
+    ({ b, m }) =>
+      itemOK(b.item) &&
+      contains(b.item + " " + place(b.point).name + " " + name(m!.n.id)),
+  );
+  const toolbar = (placeholder: string) => (
+    <div className="tools">
+      <div className="search">
+        <Search />
+        <input
+          type="search"
+          aria-label={placeholder}
+          placeholder={placeholder}
+          value={search}
+          onChange={(e) => query(e.target.value)}
+        />
+      </div>
+      <select
+        aria-label="Item category"
+        value={category}
+        onChange={(e) => categorySet(e.target.value)}
+      >
+        {["All items", "Blankets", "Jackets"].map((x) => (
+          <option key={x}>{x}</option>
+        ))}
+      </select>
+    </div>
+  );
+  const noMatches = (
+    <div className="noMatches">
+      No matches found.{" "}
+      <button
+        className="link"
+        onClick={() => {
+          query("");
+          categorySet("All items");
+        }}
+      >
+        Clear filters
+      </button>
+    </div>
+  );
   function feed(all = false) {
     return (
       <div className="feed">
@@ -249,7 +347,10 @@ function App() {
                       "Awaiting route"}
                   </td>
                   <td>
-                    {r.left} {b.item.toLowerCase()}
+                    {r.left}{" "}
+                    {b.item
+                      .replace("Jackets", "jackets")
+                      .replace("Blankets", "blankets")}
                   </td>
                   <td>
                     <span
@@ -287,12 +388,18 @@ function App() {
     const act = (action: string, extra = {}) =>
       send("/runs/" + r.id + "/" + action, { v: r.v, ...extra });
     return (
-      <section key={r.id} className="panel card">
+      <section
+        key={r.id}
+        className={"panel card runCard " + (free(r) ? "changed" : "")}
+      >
         <div className="flex justify-between items-center">
           <b>
-            {r.who} · {b.q} {b.item.toLowerCase()}
+            {r.who} · {b.q}{" "}
+            {b.item
+              .replace("Jackets", "jackets")
+              .replace("Blankets", "blankets")}
           </b>
-          <span className="pill green">
+          <span className={"pill " + (r.left && reserved ? "gold" : "green")}>
             {r.left
               ? b.state
               : r.returned
@@ -302,7 +409,28 @@ function App() {
                   : "Released"}
           </span>
         </div>
-        <p>Pickup · {place(b.point).name}</p>
+        <div className="allocation" aria-label="Bundle allocation">
+          {[
+            ...Object.entries(r.alloc).map(([k, q]) => ({ label: name(k), q })),
+            ...r.drops.map((d) => ({ label: d.name + " received", q: d.q })),
+            { label: "In custody", q: free(r) },
+            { label: "Returned", q: r.returned },
+          ].map((x, i) =>
+            x.q > 0 ? (
+              <span
+                key={i}
+                title={x.label}
+                className={x.label === "In custody" ? "excess" : ""}
+                style={{ flex: x.q }}
+              >
+                {x.q}
+              </span>
+            ) : null,
+          )}
+        </div>
+        <p>
+          <Warehouse /> Pickup · {place(b.point).name}
+        </p>
         {reserved && r.left > 0 && <p>Collect by {time(r.expires)} IST</p>}
         {Object.entries(r.alloc).map(([id, q]) => (
           <div className="line" key={id}>
@@ -432,7 +560,7 @@ function App() {
   function request(n: Need) {
     const inc = incoming(s, n.id);
     return (
-      <section className="panel card" key={n.id}>
+      <section className="panel card request" key={n.id}>
         <div className="flex justify-between">
           <h3>{name(n.id)}</h3>
           {n.urgent && <span className="pill pink">Urgent</span>}
@@ -444,6 +572,11 @@ function App() {
           <b>{n.q - inc} still needed</b>
           <span>{inc} incoming</span>
         </div>
+        <progress
+          aria-label="Incoming share of request"
+          max={n.q || 1}
+          value={inc}
+        />
         {sh && (
           <button
             className="secondary"
@@ -485,17 +618,20 @@ function App() {
       <header>
         <div className="wrap top">
           <button className="brand" onClick={() => go(0)}>
-            <Layers strokeWidth={2.6} />
+            <Emblem />
             Blanket Run
           </button>
-          <nav>
+          <nav aria-label="Workspace">
+            <small>Workspace</small>
             {pages.map((p, i) => {
               let I = icons[i];
               return (
                 <button
                   key={p}
+                  aria-current={page === i ? "page" : undefined}
                   className={page === i ? "chosen" : ""}
                   onClick={() => {
+                    runSet("All");
                     go(i);
                     F("All");
                   }}
@@ -505,8 +641,30 @@ function App() {
                 </button>
               );
             })}
+            <button
+              className="history"
+              onClick={() => open("Activity history")}
+            >
+              <Activity />
+              Activity
+            </button>
           </nav>
-          <button className="profile" onClick={() => open("Switch role")}>
+          <div className="city">
+            <div>
+              <MapPin /> New Delhi, India
+            </div>
+            <small>Winter relief network</small>
+            <Skyline />
+          </div>
+          <button className="switch" onClick={() => open("Switch role")}>
+            <ArrowLeftRight />
+            Switch role
+          </button>
+          <button
+            title="Switch role"
+            className="profile"
+            onClick={() => open("Switch role")}
+          >
             <span className="avatar">
               {display[0]}
               {coord ? "S" : ""}
@@ -520,6 +678,31 @@ function App() {
         </div>
       </header>
       <main className="wrap">
+        <div className="utility">
+          <span>
+            <MapPin />
+            New Delhi <span className="sep">/</span> {role} workspace
+          </span>
+          <div>
+            <span>
+              <CalendarDays />
+              {new Date(latest).toLocaleDateString("en-GB", {
+                weekday: "short",
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Kolkata",
+              })}
+            </span>
+            <button
+              title="Activity history"
+              aria-label="Activity history"
+              onClick={() => open("Activity history")}
+            >
+              <History />
+            </button>
+          </div>
+        </div>
         {offline && (
           <div className="notice">
             Offline · Showing saved data. Actions paused until reconnection.
@@ -546,15 +729,37 @@ function App() {
               )}
             </div>
             <p>
-              <MapPin />
-              New Delhi, India <span>·</span>{" "}
-              {vol
-                ? page === 0
-                  ? "Straight-line distances"
-                  : "Volunteer deliveries"
-                : sh
-                  ? "Shelter desk"
-                  : "Winter relief network"}
+              {
+                [
+                  vol
+                    ? "Pickup to shelter · straight-line distances"
+                    : sh
+                      ? "Manage incoming supplies and outstanding requests"
+                      : s.points.length +
+                        " collection points · " +
+                        s.sites.length +
+                        " shelters · " +
+                        active.length +
+                        " active runs",
+                  numbers[4] +
+                    " items donated across " +
+                    s.points.length +
+                    " collection points",
+                  vol
+                    ? mine.length +
+                      (mine.length === 1 ? " active run" : " active runs")
+                    : active.length +
+                      " active runs · " +
+                      active.filter((r) => free(r)).length +
+                      " awaiting reroute",
+                  sh
+                    ? "Manage incoming supplies and outstanding requests"
+                    : sum(needs.map((n) => n.q - incoming(s, n.id))) +
+                      " items still needed across " +
+                      s.sites.length +
+                      " shelters",
+                ][page]
+              }
             </p>
           </div>
           {coord && (
@@ -586,30 +791,36 @@ function App() {
               <div className="metrics">
                 {["Available", "Reserved", "In transit", "Delivered"].map(
                   (text, i) => {
-                    const I = [Package, ClipboardCheck, Truck, CheckCircle2][i];
                     return (
-                      <section className="panel metric" key={text}>
-                        <span
-                          className={
-                            "badge " + ["gold", "blue", "purple", "green"][i]
-                          }
-                        >
-                          <I />
-                        </span>
+                      <button
+                        className="metric"
+                        key={text}
+                        onClick={() => {
+                          go(i === 0 ? 1 : 2);
+                          F(i === 3 ? "Receipts" : "Active");
+                          runSet(i === 1 || i === 2 ? text : "All");
+                        }}
+                      >
                         <div>
                           <p>{text}</p>
-                          <strong>{numbers[i]}</strong> <small>items</small>
+                          <strong key={numbers[i]}>{numbers[i]}</strong>{" "}
+                          <small>items</small>
                         </div>
-                      </section>
+                        <Drawing i={i} />
+                      </button>
                     );
                   },
                 )}
               </div>
               <div className="dashboard">
-                <Delhi s={s} open={(p) => open(p.name, p.id)} />
+                <Delhi
+                  s={s}
+                  open={(p) => open(p.name, p.id)}
+                  run={(id) => open("Run details", id)}
+                />
                 <section className="panel activity">
                   <div className="heading">
-                    <h2>Recent activity</h2>
+                    <h2>Live activity</h2>
                     <button
                       className="link"
                       onClick={() => open("Activity history")}
@@ -620,7 +831,7 @@ function App() {
                   {feed()}
                 </section>
               </div>
-              <section className="panel mt-5">
+              <section className="panel runsTable mt-5">
                 <div className="heading">
                   <h2>
                     Active runs <span className="count">{active.length}</span>
@@ -629,42 +840,54 @@ function App() {
                     View runs <ArrowRight />
                   </button>
                 </div>
-                {table(active)}
+                {table([...active].sort((a, b) => free(b) - free(a)))}
               </section>
             </>
           )}
           {vol && page === 0 && (
-            <div className="cards">
-              {choices.map(({ b, m }) => (
-                <section className="panel card" key={b.id}>
-                  <div className="flex justify-between">
-                    <h3>
-                      {b.q} {b.item.toLowerCase()}
-                    </h3>
-                    {m!.n.urgent && <span className="pill pink">Urgent</span>}
-                  </div>
-                  <p>
-                    <Warehouse />
-                    {place(b.point).name}
-                  </p>
-                  <p>
-                    <ArrowRight />
-                    {name(m!.n.id)} · {m!.km.toFixed(1)} km
-                  </p>
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      send("/bundles/" + b.id + "/claim", { need: m!.n.id }, 2)
-                    }
-                  >
-                    Claim pickup
-                  </button>
-                </section>
-              ))}
-              {!choices.length && (
-                <p>No full bundles match open requests yet.</p>
-              )}
-            </div>
+            <>
+              {toolbar("Search pickup or shelter")}
+              <div className="cards pickups">
+                {!shownChoices.length && choices.length > 0 && noMatches}
+                {shownChoices.map(({ b, m }) => (
+                  <section className="panel card" key={b.id}>
+                    <div className="flex justify-between">
+                      <h3>
+                        {b.item === "Blankets" ? <Drawing i={0} /> : <Jacket />}
+                        {b.q}{" "}
+                        {b.item
+                          .replace("Jackets", "jackets")
+                          .replace("Blankets", "blankets")}
+                      </h3>
+                      {m!.n.urgent && <span className="pill pink">Urgent</span>}
+                    </div>
+                    <p>
+                      <CircleDot />
+                      {place(b.point).name}
+                    </p>
+                    <p>
+                      <MapPin />
+                      {name(m!.n.id)} · {m!.km.toFixed(1)} km
+                    </p>
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        send(
+                          "/bundles/" + b.id + "/claim",
+                          { need: m!.n.id },
+                          2,
+                        )
+                      }
+                    >
+                      Claim pickup
+                    </button>
+                  </section>
+                ))}
+                {!choices.length && (
+                  <p>No full bundles match open requests yet.</p>
+                )}
+              </div>
+            </>
           )}
           {page === 1 && (
             <>
@@ -698,35 +921,55 @@ function App() {
                   </tbody>
                 </table>
               </section>
-              {coord && (
-                <button
-                  className="secondary mb-4"
-                  onClick={() => open("Add point")}
-                >
-                  <Plus />
-                  Add point
-                </button>
-              )}
+              <div className="sectionTitle">
+                <h2>Collection points</h2>
+                {coord && (
+                  <button
+                    className="secondary"
+                    onClick={() => open("Add point")}
+                  >
+                    <Plus />
+                    Add point
+                  </button>
+                )}
+              </div>
               <div className="cards">{s.points.map(point)}</div>
             </>
           )}
           {page === 2 && (
             <>
-              <div className="actions mb-5">
+              <div className="actions tabs mb-5">
                 {["All", "Active", "Receipts"].map((f) => (
                   <button
                     key={f}
                     className={filter === f ? "primary" : "secondary"}
-                    onClick={() => F(f)}
+                    onClick={() => {
+                      F(f);
+                      runSet("All");
+                    }}
                   >
                     {f}
                   </button>
                 ))}
+                {filter === "Active" && (
+                  <select
+                    aria-label="Run status"
+                    value={runState}
+                    onChange={(e) => runSet(e.target.value)}
+                  >
+                    <option value="All">All statuses</option>
+                    <option>Reserved</option>
+                    <option>In transit</option>
+                  </select>
+                )}
               </div>
               <div className="cards">
                 {!s.runs.some(
                   (r) =>
                     (!vol || r.who === who) &&
+                    (filter !== "Active" ||
+                      runState === "All" ||
+                      get(s.bundles, r.b).state === runState) &&
                     (filter === "All" ||
                       (filter === "Active" ? r.left : r.drops.length)),
                 ) && <p>No matching runs yet.</p>}
@@ -734,9 +977,13 @@ function App() {
                   .filter(
                     (r) =>
                       (!vol || r.who === who) &&
+                      (filter !== "Active" ||
+                        runState === "All" ||
+                        get(s.bundles, r.b).state === runState) &&
                       (filter === "All" ||
                         (filter === "Active" ? r.left : r.drops.length)),
                   )
+                  .sort((a, b) => free(b) - free(a))
                   .map(run)}
               </div>
               {vol && !mine.length && (
@@ -763,11 +1010,18 @@ function App() {
                           (id) => get(s.needs, id).site === who,
                         ),
                       )
+                      .sort((a, b) => free(b) - free(a))
                       .map(run)}
                   </div>
                 </>
               )}
-              <div className="cards">{needs.map(request)}</div>
+              <h2 className="mb-4">
+                {sh ? "Your requests" : "Requests by shelter"}
+              </h2>
+              {toolbar("Search shelter or item")}
+              <div className="cards">
+                {shownNeeds.length ? shownNeeds.map(request) : noMatches}
+              </div>
             </>
           )}
         </fieldset>
@@ -783,7 +1037,12 @@ function App() {
             if (e.target === e.currentTarget) M("");
           }}
         >
-          <section className="panel dialog" role="dialog" aria-label={modal}>
+          <section
+            className="panel dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal}
+          >
             <div className="heading">
               <h2>{modal}</h2>
               <button aria-label="Close" onClick={() => M("")}>
@@ -793,6 +1052,18 @@ function App() {
             <fieldset disabled={busy} className="content">
               {modal === "Switch role" ? (
                 <>
+                  <p className="mb-5">
+                    Choose who you’re working as. Open a second window to follow
+                    a handoff from both sides.
+                  </p>
+                  <a
+                    className="link mb-5"
+                    href="./"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <ExternalLink /> Open another session
+                  </a>
                   {roles.map((r, i) => (
                     <div key={r} className="mb-4">
                       <h3>{r}</h3>

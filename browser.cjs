@@ -1,7 +1,7 @@
 const { chromium } = require("playwright-core"),
   assert = require("node:assert/strict");
 (async () => {
-  const base = "http://127.0.0.1:5178";
+  const base = "http://127.0.0.1:" + (process.env.PORT || 5178);
   const reset = () =>
     fetch(base + "/api/reset", {
       method: "POST",

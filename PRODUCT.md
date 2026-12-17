@@ -1,0 +1,5 @@
+# Blanket Run
+
+A browser-based winter relief workspace for Delhi built with React, TypeScript, Leaflet, Lambda and DynamoDB. Coordinators receive donations and monitor assignments, volunteers take custody of specific bundles, and shelters adjust demand and acknowledge receipt. The demonstration uses fictional locations and selectable identities.
+
+The primary proof is that simultaneous attempts produce only one pickup and a changing request leaves every collected item assigned, held or confirmed. The shared ledger drives every count. On phones a volunteer should be able to follow a revised route and see who confirmed each handoff. No real-time GPS tracking is implied.

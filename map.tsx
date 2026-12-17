@@ -16,16 +16,28 @@ import { type Board, get, sum, incoming, type Place } from "./model";
 export default function Delhi({
   s,
   open,
+  run,
 }: {
   s: Board;
+  run: (id: string) => void;
   open: (p: Place) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null),
     map = useRef<L.Map | null>(null),
-    [big, set] = useState(false);
+    [big, set] = useState(false),
+    [layer, choose] = useState("All");
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") set(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
+
   useEffect(() => {
     const m = (map.current = L.map(ref.current!, {
       zoomControl: false,
+      zoomAnimation: false,
       scrollWheelZoom: false,
       zoomSnap: 0.1,
       attributionControl: false,
@@ -41,6 +53,7 @@ export default function Delhi({
     const fit = () => {
       m.invalidateSize();
       m.fitBounds(all.map(coords), {
+        animate: false,
         paddingTopLeft: [42, 46],
         paddingBottomRight: [50, 36],
       });
@@ -48,7 +61,14 @@ export default function Delhi({
     const obs = new ResizeObserver(fit);
     obs.observe(ref.current!);
     fit();
-    function marker(p: Place, type: string, icon: any, label: string) {
+    function marker(
+      p: Place,
+      type: string,
+      icon: any,
+      label: string,
+      id?: string,
+    ) {
+      if (layer === "In transit" && type !== "truck") return;
       L.marker(coords(p), {
         title: label,
         icon: L.divIcon({
@@ -61,76 +81,99 @@ export default function Delhi({
         .bindTooltip(
           Object.assign(document.createElement("span"), { textContent: label }),
         )
-        .on("click", () => open(p));
+        .on("click", () => (id ? run(id) : open(p)));
     }
-    for (let r of s.runs) {
-      let b = get(s.bundles, r.b);
-      if (b.state !== "In transit" || !r.left) continue;
-      for (let id of Object.keys(r.alloc)) {
-        let a = get(s.points, b.point),
-          z = get(s.sites, get(s.needs, id).site);
-        const curve = Array.from({ length: 41 }, (_, i): L.LatLngTuple => {
-          let t = i / 40;
-          return [
-            a.lat + (z.lat - a.lat) * t + 0.006 * Math.sin(t * Math.PI),
-            a.lng + (z.lng - a.lng) * t + 0.005 * Math.sin(t * Math.PI),
-          ];
-        });
-        L.polyline(curve, {
-          color: "#087f66",
-          dashArray: "6 7",
-          weight: 3,
-        }).addTo(m);
-        marker(
-          { ...z, lat: curve[20][0], lng: curve[20][1] },
-          "truck",
-          <Truck size={17} />,
-          r.who + " → " + z.name,
-        );
+    if (layer === "All" || layer === "In transit")
+      for (let r of s.runs) {
+        let b = get(s.bundles, r.b);
+        if (b.state !== "In transit" || !r.left) continue;
+        for (let id of Object.keys(r.alloc)) {
+          let a = get(s.points, b.point),
+            z = get(s.sites, get(s.needs, id).site);
+          const curve = Array.from({ length: 41 }, (_, i): L.LatLngTuple => {
+            let t = i / 40;
+            return [
+              a.lat +
+                (z.lat - a.lat) * t +
+                (Math.abs(z.lat - a.lat) < 0.02 ? 0.019 : 0.003) *
+                  Math.sin(t * Math.PI),
+              a.lng +
+                (z.lng - a.lng) * t +
+                (Math.abs(z.lat - a.lat) < 0.02 ? -0.008 : 0.016) *
+                  Math.sin(t * Math.PI),
+            ];
+          });
+          L.polyline(curve, { color: "white", opacity: 0.94, weight: 6 }).addTo(
+            m,
+          );
+          L.polyline(curve, {
+            color: "#ad5228",
+            dashArray: "5 6",
+            weight: 3,
+          }).addTo(m);
+          marker(
+            { ...z, lat: curve[20][0], lng: curve[20][1] },
+            "truck",
+            <Truck size={17} />,
+            r.who + " → " + z.name,
+            r.id,
+          );
+        }
       }
-    }
-    s.points.forEach((p) =>
-      marker(
-        p,
-        "hub",
-        <Warehouse size={18} />,
-        p.name +
-          " · " +
-          sum(
-            s.bundles
-              .filter((b) => b.point === p.id && b.state === "Available")
-              .map((b) => b.q),
-          ) +
-          " available",
-      ),
-    );
-    s.sites.forEach((p) =>
-      marker(
-        p,
-        "home",
-        <Heart size={17} fill="currentColor" />,
-        p.name +
-          " · " +
-          sum(
-            s.needs
-              .filter((n) => n.site === p.id)
-              .map((n) => n.q - incoming(s, n.id)),
-          ) +
-          " needed",
-      ),
-    );
+    if (layer !== "Shelters")
+      s.points.forEach((p) =>
+        marker(
+          p,
+          "hub",
+          <Warehouse size={18} />,
+          p.name +
+            " · " +
+            sum(
+              s.bundles
+                .filter((b) => b.point === p.id && b.state === "Available")
+                .map((b) => b.q),
+            ) +
+            " available",
+        ),
+      );
+    if (layer !== "Collections")
+      s.sites.forEach((p) =>
+        marker(
+          p,
+          "home",
+          <Heart size={17} fill="currentColor" />,
+          p.name +
+            " · " +
+            sum(
+              s.needs
+                .filter((n) => n.site === p.id)
+                .map((n) => n.q - incoming(s, n.id)),
+            ) +
+            " needed",
+        ),
+      );
     return () => {
       obs.disconnect();
       m.remove();
     };
-  }, [s.rev]);
+  }, [s.rev, layer]);
   return (
     <section className={"panel map " + (big ? "full" : "")}>
       <div className="heading">
         <h2>Dispatch map</h2>
+        <select
+          value={layer}
+          aria-label="Map filter"
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="All">All locations</option>
+          <option>Collections</option>
+          <option>Shelters</option>
+          <option>In transit</option>
+        </select>
         <button
           className="icon"
-          aria-label="Expand map"
+          aria-label={big ? "Collapse map" : "Expand map"}
           onClick={() => set(!big)}
         >
           {big ? <Minimize2 /> : <Maximize2 />}
@@ -149,15 +192,15 @@ export default function Delhi({
       </div>
       <div className="legend">
         <span>
-          <i />
+          <Warehouse />
           Collection point
         </span>
         <span>
-          <i />
+          <Heart fill="currentColor" />
           Shelter
         </span>
         <span>
-          <i />
+          <Truck />
           In transit
         </span>
       </div>
