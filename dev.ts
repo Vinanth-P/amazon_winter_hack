@@ -2,7 +2,10 @@ import { init, handler } from "./api";
 import { createServer } from "node:http";
 import { createServer as vite } from "vite";
 await init();
-const app = await vite({ server: { middlewareMode: true, hmr: false } });
+const app = await vite({
+  cacheDir: "node_modules/.vite-dispatch",
+  server: { middlewareMode: true, hmr: false },
+});
 createServer(async (req, res) => {
   if (!req.url?.startsWith("/api/")) return app.middlewares(req, res);
   let body = "";

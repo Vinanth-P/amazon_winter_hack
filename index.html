@@ -6,7 +6,22 @@
     <title>Blanket Run · Delhi dispatch</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" style="min-height: 100vh">
+      <p style="padding: 2rem; font: 16px system-ui">Loading Blanket Run…</p>
+    </div>
+    <script>
+      window.addEventListener(
+        "error",
+        function (event) {
+          const loading = document.querySelector("#root > p");
+          if (loading && event.target instanceof HTMLScriptElement) {
+            loading.innerHTML =
+              'Blanket Run could not load. <a href="/">Reload the dispatch board</a>';
+          }
+        },
+        true,
+      );
+    </script>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>
