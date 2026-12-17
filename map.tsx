@@ -49,18 +49,17 @@ export default function Delhi({
       maxZoom: 19,
     }).addTo(m);
     const coords = (p: Place): L.LatLngTuple => [p.lat, p.lng];
-    const all = [...s.points, ...s.sites];
+    const all = [...s.points, ...s.sites].map(coords);
     const fit = () => {
       m.invalidateSize();
-      m.fitBounds(all.map(coords), {
+      m.fitBounds(all, {
         animate: false,
         paddingTopLeft: [42, 46],
         paddingBottomRight: [50, 36],
       });
     };
     const obs = new ResizeObserver(fit);
-    obs.observe(ref.current!);
-    fit();
+
     function marker(
       p: Place,
       type: string,
@@ -103,6 +102,7 @@ export default function Delhi({
                   Math.sin(t * Math.PI),
             ];
           });
+          all.push(...curve);
           L.polyline(curve, { color: "white", opacity: 0.94, weight: 6 }).addTo(
             m,
           );
@@ -152,6 +152,8 @@ export default function Delhi({
             " needed",
         ),
       );
+    obs.observe(ref.current!);
+    fit();
     return () => {
       obs.disconnect();
       m.remove();

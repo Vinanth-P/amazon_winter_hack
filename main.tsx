@@ -4,7 +4,9 @@ import {
   Search,
   ArrowLeftRight,
   Activity,
-  Navigation,
+  Moon,
+  Sun,
+  Bell,
   Building2,
   CircleDot,
   MapPinned,
@@ -53,7 +55,8 @@ import {
   matches,
 } from "./model";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/manrope";
+import "@fontsource-variable/instrument-sans";
+import "@fontsource/dm-mono/latin-400.css";
 import "./style.css";
 const api = import.meta.env.VITE_API || "/api";
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
@@ -74,6 +77,28 @@ const time = (t: number) =>
     timeZone: "Asia/Kolkata",
   });
 function App() {
+  const [night, toggle] = useState(
+    document.documentElement.dataset.theme !== "day",
+  );
+  function switchTheme() {
+    const mode = night ? "day" : "night";
+    document.documentElement.dataset.theme = mode;
+    try {
+      localStorage.setItem("blanket-theme", mode);
+    } catch {}
+    toggle(!night);
+  }
+  const modeButton = (
+    <button
+      className="theme"
+      title={night ? "Use light mode" : "Use dark mode"}
+      aria-label={night ? "Use light mode" : "Use dark mode"}
+      onClick={switchTheme}
+    >
+      {night ? <Sun /> : <Moon />}
+    </button>
+  );
+
   const [s, set] = useState<Board>(seed),
     [ready, readySet] = useState(false),
     [offline, off] = useState(false),
@@ -237,6 +262,23 @@ function App() {
         a.m!.n.time - b.m!.n.time,
     );
   const active = s.runs.filter((r) => r.left);
+  const custody = active.filter(
+    (r) => free(r) > 0 && (!vol || r.who === who) && !sh,
+  );
+  const urgent = needs.filter((n) => n.urgent && n.q > incoming(s, n.id));
+  const alerts = custody.length + urgent.length;
+  const alertButton = (
+    <button
+      className="alerts"
+      aria-label={"Needs attention, " + alerts}
+      title="Needs attention"
+      onClick={() => open("Needs attention")}
+    >
+      <Bell />
+      {alerts > 0 && <i />}
+    </button>
+  );
+  const blankets = counts(s, "Blankets");
   const shownNeeds = needs
     .filter((n) => itemOK(n.item) && contains(name(n.id) + " " + n.item))
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
@@ -447,7 +489,7 @@ function App() {
           </div>
         ))}
         {r.drops.map((d, i) => (
-          <div key={i} className="line text-emerald-700">
+          <div key={i} className="line received">
             <CheckCircle2 />
             {d.name} · {d.q} received · {time(d.time)} IST
           </div>
@@ -656,6 +698,10 @@ function App() {
             <small>Winter relief network</small>
             <Skyline />
           </div>
+          <div className="mobileTools">
+            {alertButton}
+            {modeButton}
+          </div>
           <button className="switch" onClick={() => open("Switch role")}>
             <ArrowLeftRight />
             Switch role
@@ -694,6 +740,8 @@ function App() {
                 timeZone: "Asia/Kolkata",
               })}
             </span>
+            {modeButton}
+            {alertButton}
             <button
               title="Activity history"
               aria-label="Activity history"
@@ -708,7 +756,7 @@ function App() {
             Offline · Showing saved data. Actions paused until reconnection.
           </div>
         )}
-        <div className="title">
+        <div className="title" data-enter="">
           <div>
             <div className="flex gap-3 items-center">
               <h1>
@@ -807,6 +855,10 @@ function App() {
                           <small>items</small>
                         </div>
                         <Drawing i={i} />
+                        <div className="mix">
+                          <span>{blankets[i]} blankets</span>
+                          <i /> <span>{numbers[i] - blankets[i]} jackets</span>
+                        </div>
                       </button>
                     );
                   },
@@ -1099,6 +1151,46 @@ function App() {
                     </button>
                   )}
                 </>
+              ) : modal === "Needs attention" ? (
+                <div className="attention">
+                  {!alerts && (
+                    <p>No urgent shortages or route changes right now.</p>
+                  )}
+                  {custody.map((r) => (
+                    <button
+                      key={r.id}
+                      onClick={() => open("Run details", r.id)}
+                    >
+                      <Route />
+                      <span>
+                        <b>{r.who} needs a new stop</b>
+                        <small>
+                          {free(r)} {get(s.bundles, r.b).item.toLowerCase()}{" "}
+                          still in custody
+                        </small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  ))}
+                  {urgent.map((n) => (
+                    <button
+                      key={n.id}
+                      onClick={() => {
+                        open(name(n.id), n.site);
+                      }}
+                    >
+                      <HandHeart />
+                      <span>
+                        <b>{name(n.id)}</b>
+                        <small>
+                          {n.q - incoming(s, n.id)} {n.item.toLowerCase()} still
+                          needed · Urgent
+                        </small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  ))}
+                </div>
               ) : modal === "Activity history" ? (
                 feed(true)
               ) : modal === "Run details" ? (

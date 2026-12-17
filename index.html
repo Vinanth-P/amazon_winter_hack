@@ -1,7 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software" data-theme="night">
   <head>
     <meta charset="UTF-8" />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <script>
+      try {
+        if (localStorage.getItem("blanket-theme") === "day")
+          document.documentElement.dataset.theme = "day";
+      } catch {}
+    </script>
+    <style>
+      html[data-theme="night"] {
+        background: #0a0d14;
+        color: #e9edf3;
+      }
+    </style>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Blanket Run · Delhi dispatch</title>
   </head>
