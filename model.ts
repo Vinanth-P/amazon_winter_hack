@@ -171,6 +171,11 @@ export function pickupPlan(s: Board, b: Bundle): Record<string, number> {
   const plan = allocate(options, b.q);
   return sum(Object.values(plan)) === b.q ? plan : {};
 }
+export type PickupFilter = { kind: "point" | "need"; id: string };
+export function serves(point: string, alloc: Run["alloc"], filter: PickupFilter | null) {
+  if (!filter) return true;
+  return filter.kind === "point" ? point === filter.id : alloc[filter.id] > 0;
+}
 export function counts(s: Board, item?: string) {
   const bundles = s.bundles.filter((b) => !item || b.item === item),
     runs = s.runs.filter((r) => bundles.some((b) => b.id === r.b)),

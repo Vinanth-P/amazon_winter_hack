@@ -14,8 +14,7 @@ export function routeChanges(
   return next.runs.filter(
     (r) =>
       r.who === who &&
-      free(r) > 0 &&
-      !before.get(r.id) &&
+      free(r) > (before.get(r.id) ?? 0) &&
       next.bundles.find((b) => b.id === r.b)?.state === "In transit",
   );
 }

@@ -73,6 +73,7 @@ import {
   type Place,
   type Run,
   type Need,
+  type PickupFilter,
   items,
   people,
   counts,
@@ -84,6 +85,7 @@ import {
   propose,
   matches,
   pickupPlan,
+  serves,
 } from "./model";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
@@ -190,7 +192,7 @@ function App({
   const offline = connection === "offline" || connection === "reconnecting";
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState("");
-  const [pickupArea, setPickupArea] = useState("");
+  const [pickupFilter, setPickupFilter] = useState<PickupFilter | null>(null);
   const [focusRun, setFocusRun] = useState("");
   const initialBoard = useRef(true),
     lastRev = useRef<number | undefined>(undefined);
@@ -365,7 +367,7 @@ function App({
   function switchTo(r: string, w: string) {
     lastRev.current = undefined;
     setPaused(false);
-    setPickupArea("");
+    setPickupFilter(null);
     setFocusRun("");
     tell("");
     R(r);
@@ -513,12 +515,9 @@ function App({
   const shownNeeds = needs
     .filter((n) => itemOK(n.item) && contains([name(n.id), n.item, t(name(n.id)), t(n.item)].join(" ")))
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
-  function serves(point: string, stops: string[], area: string) {
-    return !area || area === point || stops.some(id => get(s.needs, id).site === area);
-  }
   const shownChoices = choices.filter(
-    ({ b, stops }) =>
-      serves(b.point, stops, pickupArea) && itemOK(b.item) &&
+    ({ b, stops, alloc }) =>
+      serves(b.point, alloc, pickupFilter) && itemOK(b.item) &&
       contains(
         [b.item, place(b.point).name, ...stops.map(name)].flatMap(x => [x, t(x)]).join(" "),
       ),
@@ -547,20 +546,20 @@ function App({
   const pins = vol ? mapPoints() : [];
   const navigate = (id: number) => {
     runSet("All");
-    setPickupArea("");
+    setPickupFilter(null);
     F("All");
     go(id);
     scrollHome();
   };
-  function matchingLink(id: string) {
-    const count = choices.filter(x => serves(x.b.point, x.stops, id)).length;
+  function matchingLink(target: PickupFilter) {
+    const count = choices.filter(x => serves(x.b.point, x.alloc, target)).length;
     if (!count) return null;
     return (
       <button className="areaLink" onClick={() => {
         M("");
         navigate(0);
         setPaused(false);
-        setPickupArea(id);
+        setPickupFilter(target);
       }}>
         {hi ? "पिकअप देखें" : "View pickups"} ({count}) <ArrowRight />
       </button>
@@ -597,7 +596,7 @@ function App({
         onClick={() => {
           query("");
           categorySet("All items");
-          setPickupArea("");
+          setPickupFilter(null);
         }}
       >
         {t("Clear filters")}
@@ -762,12 +761,16 @@ function App({
               <strong className="arrivalFlag">Volunteer arrived · Check the count</strong>
             )}
             {sh && get(s.needs, id).site === who && !reserved && (
-              <button
-                className="primary"
-                onClick={() => act("deliver", { need: id })}
-              >
-                Confirm receipt · {q}
-              </button>
+              r.arrivedAtNeed && r.arrivedAtNeed !== id ? (
+                <span>The volunteer is at another stop.</span>
+              ) : (
+                <button
+                  className="primary"
+                  onClick={() => act("deliver", { need: id })}
+                >
+                  Confirm receipt · {q}
+                </button>
+              )
             )}
           </div>
         ))}
@@ -863,7 +866,7 @@ function App({
       <section className="panel card" key={p.id}>
         <h3>{vol && <Warehouse />}{t(p.name)}</h3>
         {!vol && <p>{t("Collection point")} · {p.lat}, {p.lng}</p>}
-        {vol && matchingLink(p.id)}
+        {vol && matchingLink({ kind: "point", id: p.id })}
         {!practice && (
           <a
             className="textLink"
@@ -923,7 +926,7 @@ function App({
           max={n.q || 1}
           value={inc}
         />
-        {vol && matchingLink(n.site)}
+        {vol && matchingLink({ kind: "need", id: n.id })}
         {sh && (
           <button
             className="secondary"
@@ -1270,8 +1273,11 @@ function App({
           {vol && page === 0 && (
             paused || !choices.length ? <RiderEmpty paused={paused} hi={hi} resume={() => setPaused(false)} /> :
             <>
-              {pickupArea && <button className="areaFilter" onClick={() => setPickupArea("")}>
-                {t(place(pickupArea).name)} <X />
+              {pickupFilter && <button className="areaFilter" onClick={() => setPickupFilter(null)}>
+                {pickupFilter.kind === "point"
+                  ? t(place(pickupFilter.id).name)
+                  : t(name(pickupFilter.id)) + " · " + t(get(s.needs, pickupFilter.id).item)}
+                <X />
               </button>}
               {toolbar("Search pickup or shelter")}
               <div className="cards pickups">

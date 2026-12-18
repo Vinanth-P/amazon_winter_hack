@@ -340,7 +340,12 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       return;
     }
     check(r.left && x.v === r.v, "Run changed. Review the latest allocation.");
-    if (action !== "deliver")
+    if (action === "deliver")
+      check(
+        !r.arrivedAtNeed || r.arrivedAtNeed === x.need,
+        "The volunteer is at another stop.",
+      );
+    else
       check(
         role === "Volunteer" && who === r.who,
         "Only the assigned volunteer can do this",
