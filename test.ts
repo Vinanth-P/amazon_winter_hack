@@ -10,6 +10,26 @@ import {
   seed,
 } from "./model";
 import { apply, expire } from "./engine";
+import { comparePickups } from "./comparison";
+
+for (const delay of [0, 1, 3, 5, 10]) {
+  const rows = comparePickups(delay);
+  assert.equal(rows.length, 11);
+  const overlaps = rows.filter((r) => r.chat === 2);
+  assert.deepEqual(
+    overlaps.map((r) => r.gap),
+    Array.from({ length: delay }, (_, i) => i),
+  );
+  assert(rows.every((r) => r.approval === 1 && r.dispatch === 1));
+  console.log(
+    "Simulation | " +
+      delay +
+      "s delay | double commitments / 11: chat " +
+      overlaps.length +
+      ", coordinator 0, Blanket Run 0",
+  );
+}
+assert.throws(() => comparePickups(-1), /delay/);
 process.env.TABLE = "Test" + Date.now();
 process.env.AWS_SAM_LOCAL = "true";
 const { dispatch, init } = await import("./api");
@@ -68,6 +88,10 @@ const receipt = randomUUID();
 for (let i = 0; i < 2; i++)
   await post(path + "deliver", { need: "n0", v: 4 }, "s0", receipt);
 await post(path + "deliver", { need: "n1", v: 5 }, "s1");
+await assert.rejects(
+  post(path + "deliver", { need: "n1", v: 5 }, "s1", receipt),
+  /Operation ID already used/,
+);
 assert.deepEqual(counts(await read()), [118, 26, 36, 50, 230]);
 console.log(
   "PASS 10 → 4 + 6, custody, shelter identity, idempotent pickup and handoff",
@@ -120,5 +144,17 @@ const compete = [first, second].map((id) => {
   return post("/runs/" + id + "/reroute", { v: r.v, add: { n1: 6 } }, r.who);
 });
 await win(compete);
-assert.equal(incoming(await read(), "n1"), 6);
-console.log("PASS separate runs competing for the last six spaces");
+const after = await read();
+const pair = [first, second].map((id) => get(after.runs, id));
+assert.equal(incoming(after, "n1"), 6);
+assert.equal(incoming(after, "n0"), 4);
+assert.equal(pair.filter((r) => r.alloc.n1 === 6).length, 1);
+const waiting = pair.find((r) => !r.alloc.n1)!;
+assert.equal(free(waiting), 6);
+assert.deepEqual(propose(after, waiting), {});
+assert.equal(get(after.bundles, waiting.b).state, "In transit");
+assert.deepEqual(counts(after), [118, 26, 52, 40, 236]);
+console.log("PASS final 6 spaces | assigned once | 6 still in custody");
+await post("/runs/" + waiting.id + "/return", { v: waiting.v }, waiting.who);
+assert.deepEqual(counts(await read()), [124, 26, 46, 40, 236]);
+console.log("PASS physical return | 6 restored | 236 items accounted for");

@@ -1,10 +1,27 @@
 # Blanket Run
 
-A mobile winter relief dispatch demo for Delhi. All volunteers, locations and donation records are fictional. See [the submission writeup](SUBMISSION.md), [narration](narration.md) and [test output](test-results.txt).
+**Two volunteers try to pick up the same ten blankets. Halfway to the shelter, the request falls to four. Who has the other six?**
+
+Blanket Run gives Delhi collection points, volunteers and shelters a shared inventory. Only one volunteer gets the pickup. The other six blankets stay in that volunteer’s custody until a second shelter accepts them or the volunteer returns them. All people, locations and donations in the demo are fictional.
+
+[Winter Hacks writeup](SUBMISSION.md) · [Demo narration](narration.md) · [Verification results](test-results.txt)
+
+![Delhi dispatch board showing inventory, active routes and the latest events](docs/dispatch.png)
+
+## What the demo proves
+
+| Check | Observed result |
+| --- | --- |
+| 20 concurrent claims on one bundle | One reservation and 19 conflicts |
+| Request drops from 10 to 4 after collection | Four stay allocated, six stay in custody |
+| Two shelters confirm receipt | Paharganj receives four, Yamuna receives six |
+| Inventory reconciliation | Available blankets fall from 50 to 40, delivered blankets rise from 0 to 10, and the ledger stays at 230 items |
+
+The project uses React, TypeScript, Leaflet and a shared handler for the local server and AWS Lambda. We tested with DynamoDB Local and AWS SAM CLI. The cloud deployment template is optional.
 
 ## Start locally
 
-Use Node 22.14 or newer, npm and Docker with Linux containers and Compose v2. Run from the project directory. In Windows PowerShell use npm.cmd if script execution is disabled.
+Use Node 22.12 or newer, npm and Docker with Linux containers and Compose v2. Run from the project directory. In Windows PowerShell use npm.cmd if script execution is disabled.
 
 ```sh
 npm ci
@@ -16,7 +33,7 @@ Open http://127.0.0.1:5178 in two browser windows. No cloud credentials are need
 
 ## Try the race
 
-1. Open the profile menu in the upper right. As coordinator, choose **Reset local demo** before a fresh rehearsal. This replaces the demo board for all sessions. Use synthetic data only.
+1. Choose **Switch role** in the sidebar or tap the avatar on a phone. As coordinator, choose **Reset local demo** before a fresh rehearsal. This replaces the demo board for all sessions. Use synthetic data only.
 2. Select Aarav in one window and Meera in another. Choose the urgent **10 blankets** at Karol Bagh Hub in both before the next refresh. The winner can confirm pickup. The other sees alternatives. Use the automated test below for reliably simultaneous clicks.
 3. Open a third window as Paharganj Shelter. After pickup, change the outstanding blanket request from 10 to 4. Save. The volunteer will see six still in custody and a suggestion for Yamuna Night Shelter.
 4. Accept the new route. As Paharganj confirm four received. Switch the third window to Yamuna Night Shelter and confirm six. Check the volunteer's receipt and coordinator inventory. Blanket stock starts at 50 available and ends at 40. Delivered blankets increase from zero to ten. The full ledger stays at 230.
@@ -44,7 +61,9 @@ The displayed distances are approximate straight lines from pickup, ranked after
 
 With the database running, use `npm test` for an isolated DynamoDB Local table and deterministic clock tests. Each invocation creates a separate local test table. Run `npm run build` for TypeScript checks, the web build and Lambda bundle.
 
-With the primary dev server and Google Chrome running, `npm run test:ui` **resets the local demo board** and exercises five browser contexts including mobile, two competing claims, redistribution, an offline receipt attempt and both handoffs. It leaves the final receipt visible. The test expects the map and app to load within 15 seconds.
+With the primary dev server running and Google Chrome installed, `npm run test:ui` **resets the local demo board several times**. Use a disposable board. It checks seven phone widths, the role picker, a seeded volunteer’s reroute, single-shelter receipts and a reset while another session has a run open. It then races two volunteers, verifies offline receipt blocking and checks the final ledger in Chrome. It closes its five browser contexts and leaves the completed handoffs in the database for SAM to read.
+
+Set the `CAPTURE` environment variable to an output directory before running the browser test to save screenshots. The winning volunteer can vary.
 
 ## AWS SAM
 
@@ -68,5 +87,5 @@ Use an AWS account with deployment permissions. Review billing and access before
 3. Open the hosted URL, inspect GET /board and verify a synthetic claim. Cloud data seeds on the first read. The reset endpoint is disabled in AWS.
 4. Remove the Amplify app and run `sam delete --stack-name YOUR_STACK --region ap-south-1` after the demo if no longer needed. This removes stack data.
 
-Cloud deployment has not been performed. The video uses the local adapter for the browser race and a separate SAM invocation for the backend read.
+The video shows a local browser race and a separate SAM invocation reading the resulting receipt. No cloud deployment was used.
 

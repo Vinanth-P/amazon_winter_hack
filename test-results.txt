@@ -1,4 +1,15 @@
+Blanket Run | Local verification | 18 December 2026
 
+Windows, Node.js 22.12.0, npm 11.3.0, Chrome, DynamoDB Local 3.3.2, SAM CLI 1.175.0
+Database storage was temporary and isolated from the persistent demo.
+All donations, volunteers and handoffs in this run were fictional.
+
+Production build
+npm run build passed TypeScript checks, Vite bundling and the Lambda build.
+The two JavaScript files were 475.65 kB and 149.70 kB before compression.
+Vite ignored the React client directives in two Lucide modules.
+
+DynamoDB Local
 > blanket-run@1.0.0 test
 > tsx test.ts
 
@@ -29,3 +40,47 @@ DynamoDB transaction 17 Request updated
 DynamoDB transaction 18 Route updated
 2 simultaneous writes → 1 committed, 1 conflicts
 PASS separate runs competing for the last six spaces
+
+Browser workflow
+The built frontend and packaged handler ran together locally in five Chrome contexts.
+The mobile checks covered 320, 375, 376, 378, 380, 390 and 412 CSS pixels.
+The winning volunteer and refresh time vary across runs.
+
+> blanket-run@1.0.0 test:ui
+> node browser.cjs
+
+PASS mobile inventory, profiles, receipt grammar, seeded reroute and cross-session reset
+Pickup claimed · Aarav · 10 blankets · Karol Bagh Hub Already claimed. Choose another pickup below.
+redistribution visible in 876 ms
+UI PASS
+
+The final ledger contained 118 available, 26 reserved, 36 in transit and
+50 delivered items. The total remained 230. Ten of the deliveries were blankets.
+
+AWS SAM
+sam validate --template-file template.yaml --region ap-south-1 --lint
+The SAM template passed validation.
+
+sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json
+Selected fields from the local response, including the same run shown in Chrome
+
+{
+  "statusCode": 200,
+  "rev": 46,
+  "id": "83a27d4d-18c2-4fa3-ac76-2b373fa5b627",
+  "who": "Aarav",
+  "drops": [
+    {
+      "name": "Paharganj Shelter",
+      "q": 4,
+      "time": 1797581449217
+    },
+    {
+      "name": "Yamuna Night Shelter",
+      "q": 6,
+      "time": 1797581452369
+    }
+  ]
+}
+
+No resources were deployed to AWS.

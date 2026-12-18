@@ -8,7 +8,10 @@
     "db": "docker compose up -d --wait",
     "sam-ui": "vite --host 127.0.0.1 --port 5179",
     "init": "tsx init.ts",
-    "test:ui": "node browser.cjs"
+    "test:ui": "node browser.cjs",
+    "standalone": "node standalone.mjs",
+    "test:practice": "node practice-test.cjs dist/practice.html",
+    "proof": "sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json | tsx receipt.ts"
   },
   "keywords": [],
   "author": "",

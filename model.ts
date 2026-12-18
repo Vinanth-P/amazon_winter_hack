@@ -5,7 +5,8 @@ export const items = [
   "Jackets · L",
   "Jackets · XL",
 ];
-export const people = ["Aarav", "Meera", "Rahul", "Isha"];
+const initialDrivers = ["Kavya", "Dev", "Riya", "Kabir", "Asha"];
+export const people = ["Aarav", "Meera", "Rahul", "Isha", ...initialDrivers];
 export type Place = { id: string; name: string; lat: number; lng: number };
 export type Bundle = {
   id: string;
@@ -153,7 +154,7 @@ export function seed(): Board {
     .map((b, i) => ({
       id: "r" + i,
       b: b.id,
-      who: ["Kavya", "Dev", "Riya", "Kabir", "Asha"][i],
+      who: initialDrivers[i],
       left: i === 4 ? 0 : b.q,
       alloc: i === 4 ? {} : { ["n" + (5 + i)]: b.q },
       expires: t + (14 - i) * 60000,

@@ -39,6 +39,15 @@ import {
 import { Drawing, Emblem, Skyline, Jacket } from "./art";
 import Delhi from "./map";
 import {
+  Compare,
+  comparison,
+  practice,
+  PracticeProgress,
+  PracticeStart,
+  tryAction,
+  type Step,
+} from "./practice";
+import {
   type Board,
   type Place,
   type Run,
@@ -62,6 +71,13 @@ const api = import.meta.env.VITE_API || "/api";
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
 const roles = ["Coordinator", "Volunteer", "Shelter"];
+const inventoryColumns = [
+  "Available",
+  "Reserved",
+  "In transit",
+  "Delivered",
+  "Donated",
+];
 const types: any = {
   claim: [ClipboardCheck, "blue"],
   donation: [Package, "gold"],
@@ -77,6 +93,8 @@ const time = (t: number) =>
     timeZone: "Asia/Kolkata",
   });
 function App() {
+  const [startTime] = useState(() => performance.now());
+  const [steps, record] = useState<Step[]>([]);
   const [night, toggle] = useState(
     document.documentElement.dataset.theme !== "day",
   );
@@ -100,12 +118,12 @@ function App() {
   );
 
   const [s, set] = useState<Board>(seed),
-    [ready, readySet] = useState(false),
+    [ready, readySet] = useState(practice),
     [offline, off] = useState(false),
     [busy, wait] = useState(false),
     [page, go] = useState(0),
-    [role, R] = useState(roles[0]),
-    [who, W] = useState("Ananya"),
+    [role, R] = useState(roles[practice ? 1 : 0]),
+    [who, W] = useState(practice ? "Aarav" : "Ananya"),
     [modal, M] = useState(""),
     [selected, S] = useState(""),
     [msg, tell] = useState(""),
@@ -167,6 +185,14 @@ function App() {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => tell(""), 4800);
   }
+  const selectedRun =
+    modal === "Run details" ? s.runs.find((r) => r.id === selected) : undefined;
+  useEffect(() => {
+    if (modal === "Run details" && !selectedRun) {
+      M("");
+      notify("This run is no longer on the board. Showing the latest data.");
+    }
+  }, [modal, selectedRun]);
   async function refresh() {
     try {
       const resp = await fetch(api + "/board", {
@@ -183,8 +209,8 @@ function App() {
     }
   }
   useEffect(() => {
-    refresh();
-    let i = setInterval(refresh, 2000);
+    if (!practice) refresh();
+    const i = practice ? undefined : setInterval(refresh, 2000);
     function close(e: KeyboardEvent) {
       if (e.key === "Escape") M("");
     }
@@ -209,6 +235,35 @@ function App() {
   }
   async function send(path: string, x: any = {}, next = page) {
     if (busy || offline) return;
+    if (practice) {
+      try {
+        const result = tryAction(s, path, {
+          ...x,
+          who,
+          role,
+          op: crypto.randomUUID(),
+        });
+        set(result.next);
+        if (result.action)
+          record([
+            ...steps,
+            {
+              action: result.action,
+              ms: Math.round(performance.now() - startTime),
+            },
+          ]);
+        T(Date.now());
+        notify(result.event.title + " · " + result.event.detail);
+        go(next);
+        F("All");
+        M("");
+      } catch (error) {
+        notify(
+          error instanceof Error ? error.message : "Please retry the action.",
+        );
+      }
+      return;
+    }
     wait(true);
     const key = JSON.stringify([path, x, role, who]);
     if (retry.current.key !== key)
@@ -425,6 +480,7 @@ function App() {
   function run(r: Run) {
     const b = get(s.bundles, r.b),
       add = propose(s, r),
+      recipients = new Set(r.drops.map((d) => d.name)).size,
       reserved = b.state === "Reserved",
       own = vol && who === r.who;
     const act = (action: string, extra = {}) =>
@@ -497,8 +553,8 @@ function App() {
         {!r.left && r.drops.length > 0 && (
           <div className="notice">
             <b>
-              Receipt · {sum(r.drops.map((d) => d.q))} delivered ·{" "}
-              {new Set(r.drops.map((d) => d.name)).size} shelters
+              Receipt · {sum(r.drops.map((d) => d.q))} delivered · {recipients}{" "}
+              {recipients === 1 ? "shelter" : "shelters"}
             </b>
             <p>
               {new Date(r.drops[0].time).toLocaleDateString("en-IN", {
@@ -522,7 +578,8 @@ function App() {
             <b>Needs changed · {free(r)} in custody</b>
             {Object.entries(add).map(([id, q]) => (
               <p key={id}>
-                Suggested · {q} → {name(id)}
+                Suggested · {q} → {name(id)} ·{" "}
+                {get(s.needs, id).q - incoming(s, id)} still needed
               </p>
             ))}
             {!Object.keys(add).length && (
@@ -756,6 +813,7 @@ function App() {
             Offline · Showing saved data. Actions paused until reconnection.
           </div>
         )}
+        {practice && <PracticeProgress board={s} steps={steps} />}
         <div className="title" data-enter="">
           <div>
             <div className="flex gap-3 items-center">
@@ -769,7 +827,7 @@ function App() {
                   ][page]
                 }
               </h1>
-              {!offline && (
+              {!offline && !practice && (
                 <span className="live">
                   <i />
                   Live
@@ -943,19 +1001,14 @@ function App() {
           )}
           {page === 1 && (
             <>
-              <section className="panel overflow-auto mb-5">
-                <table>
+              <section className="panel inventory mb-5">
+                <table aria-label="Inventory by item">
                   <thead>
                     <tr>
-                      {[
-                        "Item",
-                        "Available",
-                        "Reserved",
-                        "In transit",
-                        "Delivered",
-                        "Donated",
-                      ].map((x) => (
-                        <th key={x}>{x}</th>
+                      {["Item", ...inventoryColumns].map((x) => (
+                        <th key={x} scope="col">
+                          {x}
+                        </th>
                       ))}
                     </tr>
                   </thead>
@@ -966,7 +1019,9 @@ function App() {
                           <b>{x}</b>
                         </td>
                         {counts(s, items[i]).map((q, j) => (
-                          <td key={j}>{q}</td>
+                          <td key={j} data-label={inventoryColumns[j]}>
+                            {q}
+                          </td>
                         ))}
                       </tr>
                     ))}
@@ -1079,6 +1134,11 @@ function App() {
         </fieldset>
         <footer>
           Demo data · Fictional locations and volunteers{" "}
+          {coord && (
+            <a className="link" href="?compare">
+              Compare pickup methods
+            </a>
+          )}
           <button onClick={() => open("Switch role")}>Switch role</button>
         </footer>
       </main>
@@ -1104,18 +1164,30 @@ function App() {
             <fieldset disabled={busy} className="content">
               {modal === "Switch role" ? (
                 <>
-                  <p className="mb-5">
-                    Choose who you’re working as. Open a second window to follow
-                    a handoff from both sides.
-                  </p>
-                  <a
-                    className="link mb-5"
-                    href="./"
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    <ExternalLink /> Open another session
-                  </a>
+                  {!practice && (
+                    <>
+                      <p className="mb-5">
+                        Choose who you’re working as. Open a second window to
+                        follow a handoff from both sides.
+                      </p>
+                      <a
+                        className="link mb-5"
+                        href="./"
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        <ExternalLink /> Open another session
+                      </a>
+                      <a
+                        className="link mb-5"
+                        href="?practice"
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        Try a solo practice run <ArrowUpRight />
+                      </a>
+                    </>
+                  )}
                   {roles.map((r, i) => (
                     <div key={r} className="mb-4">
                       <h3>{r}</h3>
@@ -1137,7 +1209,7 @@ function App() {
                       </div>
                     </div>
                   ))}
-                  {coord && api === "/api" && (
+                  {coord && !practice && api === "/api" && (
                     <button
                       onClick={() => {
                         if (
@@ -1194,7 +1266,7 @@ function App() {
               ) : modal === "Activity history" ? (
                 feed(true)
               ) : modal === "Run details" ? (
-                run(get(s.runs, selected))
+                selectedRun && run(selectedRun)
               ) : modal === pt?.name ? (
                 point(pt!)
               ) : s.sites.some((p) => p.name === modal) ? (
@@ -1301,4 +1373,10 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+function Workspace() {
+  const [started, begin] = useState(false);
+  if (comparison) return <Compare />;
+  if (practice && !started) return <PracticeStart start={() => begin(true)} />;
+  return <App />;
+}
+createRoot(document.getElementById("root")!).render(<Workspace />);

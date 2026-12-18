@@ -13,6 +13,7 @@ import {
   Heart,
 } from "lucide-react";
 import { type Board, get, sum, incoming, type Place } from "./model";
+import { practice } from "./practice";
 export default function Delhi({
   s,
   open,
@@ -43,11 +44,12 @@ export default function Delhi({
       attributionControl: false,
     }));
     L.control.attribution({ prefix: false }).addTo(m);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
-      maxZoom: 19,
-    }).addTo(m);
+    if (!practice)
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution:
+          '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+        maxZoom: 19,
+      }).addTo(m);
     const coords = (p: Place): L.LatLngTuple => [p.lat, p.lng];
     const all = [...s.points, ...s.sites].map(coords);
     const fit = () => {
@@ -162,7 +164,7 @@ export default function Delhi({
   return (
     <section className={"panel map " + (big ? "full" : "")}>
       <div className="heading">
-        <h2>Dispatch map</h2>
+        <h2>{practice ? "Practice map" : "Dispatch map"}</h2>
         <select
           value={layer}
           aria-label="Map filter"

@@ -1,60 +1,48 @@
-## Two volunteers. One bundle.
+## One bundle, two volunteers
 
-It's a winter evening in Delhi. Two volunteers are heading for the same ten blankets. Halfway through the trip, the shelter says it only needs four. Where do the other six go?
+Ten blankets in Delhi. Two volunteers see the same pickup. Watch both press Claim. One gets the reservation. The other sees alternatives before leaving.
 
-## One board for the whole network
+## What’s in stock?
 
-Blanket Run connects collection points, shelters, and volunteers. Here, a coordinator can see the stock on hand, the bundles already promised, and what's actually moving. This demonstration uses fictional locations and donations.
+The Delhi board uses fictional data. See the blanket row. Forty available, eighteen reserved including our ten, none delivered.
 
-## 230 donated items, tracked by category
+## Collection
 
-Every donation starts at a collection point. We keep blankets separate from jackets, and match jackets by size. Watch the first row. There are fifty blankets available, and none of our ten have left yet.
+The volunteer confirms collection. Paharganj sees ten blankets coming. The fifteen minute reservation ends. The volunteer now has custody.
 
-## Two browser sessions • the same 10 blankets
+## A change at the shelter
 
-Aarav and Meera open separate browser sessions. Both see the same urgent pickup from Karol Bagh. The list ranks matches by urgency, estimated distance and request age. They both press Claim pickup.
+A donor brings six blankets directly to Paharganj. The shelter changes its outstanding request from ten to four. Watch the volunteer’s screen.
 
-## One claim succeeds. The other volunteer sees alternatives.
+## Who has the other six?
 
-Aarav wins the claim on the left. Meera gets a conflict message, and can choose another pickup. A single conditional transaction reserves the bundle and the space at the shelter together.
+The stripes show six blankets still in the van. Yamuna needs six. The server rechecks capacity when the volunteer accepts.
 
-## 10 blankets leave the collection point
+## The connection drops
 
-Aarav confirms collection. On the right, the shelter sees ten blankets coming. A reservation would expire after fifteen minutes. Once collected, these blankets stay with the volunteer until a handoff or return.
+While the shelter is offline, the receipt button is disabled. When the connection returns, Paharganj confirms four. Six remain on the road.
 
-## Another donor arrives at Paharganj
+## Independent receipts
 
-Now someone walks into the shelter and donates six more blankets independently. The shelter changes its outstanding request from ten to four.
+Yamuna confirms six. The volunteer sees both handoffs on one receipt. Remember the receipt code. We’ll check it against the database.
 
-## 4 still needed • 6 in the volunteer’s custody
+## A fair comparison
 
-Look at the volunteer's screen. Six blankets need a destination. They haven't magically gone back into stock. Blanket Run finds a second shelter that can take all six.
+Would group chat work? In this simulation, the volunteers act zero to ten seconds apart. With immediate messages, nobody doubles up. At three seconds of delay, both commit in three of eleven cases. A single coordinator also avoids duplicates. Blanket Run automates that check.
 
-## The volunteer accepts a second stop
+## A second race
 
-Aarav accepts the revised route. The server checks that the second shelter still has room. If no shelter could accept them, the blankets would stay with Aarav until he confirmed a physical return.
+Now a separate test. Two volunteers already carrying supplies compete for the last six places at Yamuna. Only one reroute succeeds. The other six stay with their carrier until a physical return.
 
-## Paharganj confirms 4
+## Twenty claims
 
-The first shelter acknowledges four. That receipt comes from the receiving shelter's view. If the connection drops, confirmation is paused.
+We send twenty claims to DynamoDB Local. One commits. Nineteen conflict. One transaction saves both the board and a retry receipt. Retrying a confirmation cannot double count a delivery.
 
-## Yamuna confirms 6
+## The same receipt through AWS
 
-Yamuna confirms the remaining six. The volunteer now has a timestamped record of both handoffs. Retrying a confirmation cannot count the same delivery twice.
-
-## The total stays at 230
-
-Compare the ledger. Available stock fell by ten, delivered stock rose by ten, and the donated total stayed exactly the same.
-
-## AWS SAM • local Lambda invocation • DynamoDB Local
-
-The browser demo uses a local Node server with the same TypeScript handler. Here's a separate invocation through AWS SAM, reading the actual receipt from Dynamo D B Local. The deployment template connects API Gateway to Lambda. Amplify can host the web app.
-
-## One winner out of 20 concurrent claims
-
-We also raced twenty requests against one bundle in Dynamo D B Local. One committed. Nineteen conflicted. We checked competing routes, retries, expired claims, and returns.
+The browser used a local Node server. Now AWS SAM invokes the packaged Lambda against the same database. The receipt code matches. Four blankets at Paharganj and six at Yamuna.
 
 ## Every blanket accounted for
 
-Ten blankets collected. Four delivered to one shelter, six to another. One duplicate pickup prevented in this scenario. That's Blanket Run. Every blanket accounted for.
+Forty blankets available, ten delivered. All two hundred and thirty items accounted for. One pickup, two shelters, and a receipt for every blanket.
 
