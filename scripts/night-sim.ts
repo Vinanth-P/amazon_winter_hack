@@ -128,7 +128,6 @@ const resetRes = await request("POST", "/api/reset", {
 if (resetRes.status !== 200)
   throw new Error("Reset failed: " + JSON.stringify(resetRes.data));
 
-// Trunk dev.ts passes req.url with query string directly into path and returns 409 on ?rev=.
 const probe = await request("GET", "/api/board?rev=0", {
   token: await token(coordinator.username),
 });
@@ -345,7 +344,6 @@ for (const s of screens) {
 }
 await Promise.all([...inFlightPolls]);
 
-// Trigger final small writes so any remaining runs older than ARCHIVE_AFTER_MIN archive on write.
 for (let i = 0; i < 3; i++) {
   const snap = await call("GET", "/api/board", {
     token: await token(coordinator.username),

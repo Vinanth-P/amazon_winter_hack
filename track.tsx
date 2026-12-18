@@ -88,7 +88,6 @@ export function DonationReceipt({ s, id }: { s: Board; id: string }) {
 
 /** The donor's page: where the items are now and how they got there. */
 export function Tracker({ code }: { code: string }) {
-  // undefined: loading; null: the board can't be reached or code is missing.
   const [board, setBoard] = useState<Board | null | undefined>(undefined);
   const [notFound, setNotFound] = useState(false);
   const [throttled, setThrottled] = useState(false);
