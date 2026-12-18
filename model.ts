@@ -43,6 +43,8 @@ export const accounts: Account[] = [
     name,
   })),
 ];
+/** Published on the sign-in page so judges can try every role. Not a secret. */
+export const demoPassword = "blanket2026";
 export const account = (username: string) =>
   accounts.find((a) => a.username === username.toLowerCase());
 export type Place = { id: string; name: string; lat: number; lng: number };

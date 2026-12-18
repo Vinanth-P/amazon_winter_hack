@@ -4,6 +4,7 @@
   "scripts": {
     "test": "tsx unit-test.ts && tsx test.ts",
     "dev": "tsx dev.ts",
+    "dev:local": "tsx scripts/dev-local.ts",
     "build": "tsc --noEmit && vite build && esbuild api.ts --platform=node --bundle --outfile=lambda/index.cjs",
     "db": "docker compose up -d --wait",
     "sam-ui": "vite --host 127.0.0.1 --port 5179",

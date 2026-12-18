@@ -35,6 +35,7 @@ import {
   ShieldCheck,
   Route,
   Menu,
+  LogOut,
 } from "lucide-react";
 import { Drawing, Emblem, Skyline, Jacket } from "./art";
 import Delhi from "./map";
@@ -47,7 +48,17 @@ import {
   tryAction,
   type Step,
 } from "./practice";
+import { Landing } from "./landing";
 import {
+  accessToken,
+  clearSession,
+  loadSession,
+  saveSession,
+  type Session,
+} from "./session";
+import {
+  type Account,
+  account,
   type Board,
   type Place,
   type Run,
@@ -86,13 +97,20 @@ const types: any = {
   request: [HandHeart, "pink"],
   release: [History, "blue"],
 };
+const sessionEnded = "Your session ended. Sign in again.";
 const time = (t: number) =>
   new Date(t).toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
     timeZone: "Asia/Kolkata",
   });
-function App() {
+function App({
+  me,
+  onSignOut,
+}: {
+  me: Account | null;
+  onSignOut: (notice?: string) => void;
+}) {
   const [startTime] = useState(() => performance.now());
   const [steps, record] = useState<Step[]>([]);
   const [night, toggle] = useState(
@@ -121,9 +139,9 @@ function App() {
     [ready, readySet] = useState(practice),
     [offline, off] = useState(false),
     [busy, wait] = useState(false),
-    [page, go] = useState(0),
-    [role, R] = useState(roles[practice ? 1 : 0]),
-    [who, W] = useState(practice ? "Aarav" : "Ananya"),
+    [page, go] = useState(me?.role === "Shelter" ? 3 : 0),
+    [role, R] = useState<string>(me ? me.role : roles[1]),
+    [who, W] = useState(me ? me.who : "Aarav"),
     [modal, M] = useState(""),
     [selected, S] = useState(""),
     [msg, tell] = useState(""),
@@ -177,6 +195,7 @@ function App() {
   const retry = useRef({ key: "", op: "" }),
     version = useRef(0),
     timer = useRef(0);
+  const accountModal = practice ? "Switch role" : "Account";
   const coord = role === roles[0],
     vol = role === roles[1],
     sh = role === roles[2];
@@ -269,12 +288,18 @@ function App() {
     if (retry.current.key !== key)
       retry.current = { key, op: crypto.randomUUID() };
     try {
+      const token = await accessToken();
+      if (!token) return onSignOut(sessionEnded);
       const res = await fetch(api + path, {
         method: /^\/(requests|points)\//.test(path) ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...x, who, role, op: retry.current.op }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ ...x, op: retry.current.op }),
         signal: AbortSignal.timeout(8000),
       });
+      if (res.status === 401) return onSignOut(sessionEnded);
       const body = await res.json();
       if (res.status >= 500) throw Error();
       retry.current.key = "";
@@ -759,14 +784,14 @@ function App() {
             {alertButton}
             {modeButton}
           </div>
-          <button className="switch" onClick={() => open("Switch role")}>
-            <ArrowLeftRight />
-            Switch role
+          <button className="switch" onClick={() => open(accountModal)}>
+            {practice ? <ArrowLeftRight /> : <UserRound />}
+            {accountModal}
           </button>
           <button
-            title="Switch role"
+            title={accountModal}
             className="profile"
-            onClick={() => open("Switch role")}
+            onClick={() => open(accountModal)}
           >
             <span className="avatar">
               {display[0]}
@@ -1139,7 +1164,7 @@ function App() {
               Compare pickup methods
             </a>
           )}
-          <button onClick={() => open("Switch role")}>Switch role</button>
+          <button onClick={() => open(accountModal)}>{accountModal}</button>
         </footer>
       </main>
       {modal && (
@@ -1162,7 +1187,50 @@ function App() {
               </button>
             </div>
             <fieldset disabled={busy} className="content">
-              {modal === "Switch role" ? (
+              {modal === "Account" && me ? (
+                <>
+                  <p className="mb-5">
+                    Signed in as <b>{me.name}</b> ({me.role.toLowerCase()}).
+                    This tab keeps its own sign-in, so you can open another tab
+                    as someone else to follow a handoff from both sides.
+                  </p>
+                  <div className="actions mb-5">
+                    <button onClick={() => onSignOut()}>
+                      <LogOut />
+                      Sign out
+                    </button>
+                  </div>
+                  <a
+                    className="link mb-5"
+                    href="./?signin"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <ExternalLink /> Open another session
+                  </a>
+                  <a
+                    className="link mb-5"
+                    href="?practice"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Try a solo practice run <ArrowUpRight />
+                  </a>
+                  {coord && api === "/api" && (
+                    <button
+                      onClick={() => {
+                        if (
+                          confirm("Replace the local board with sample data?")
+                        )
+                          send("/reset", {}, 0);
+                      }}
+                    >
+                      <RotateCcw />
+                      Reset local demo
+                    </button>
+                  )}
+                </>
+              ) : modal === "Switch role" ? (
                 <>
                   {!practice && (
                     <>
@@ -1375,8 +1443,37 @@ function App() {
 }
 function Workspace() {
   const [started, begin] = useState(false);
+  const [session, setSession] = useState<Session | null>(loadSession);
+  const [notice, setNotice] = useState("");
   if (comparison) return <Compare />;
-  if (practice && !started) return <PracticeStart start={() => begin(true)} />;
-  return <App />;
+  if (practice)
+    return started ? (
+      <App me={null} onSignOut={() => {}} />
+    ) : (
+      <PracticeStart start={() => begin(true)} />
+    );
+  const me = session ? account(session.username) : undefined;
+  if (!me)
+    return (
+      <Landing
+        notice={notice}
+        onSignedIn={(s) => {
+          saveSession(s);
+          setNotice("");
+          setSession(s);
+        }}
+      />
+    );
+  return (
+    <App
+      key={me.username}
+      me={me}
+      onSignOut={(why) => {
+        clearSession();
+        setNotice(why ?? "");
+        setSession(null);
+      }}
+    />
+  );
 }
 createRoot(document.getElementById("root")!).render(<Workspace />);

@@ -6,12 +6,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accounts } from "../model";
+import { accounts, demoPassword } from "../model";
 
 const region = process.env.AUTH_REGION || "ap-south-1";
 const poolName = "blanket-run",
   clientName = "blanket-run-web";
-const password = process.env.DEMO_PASSWORD || "blanket2026";
+const password = process.env.DEMO_PASSWORD || demoPassword;
 const scratch = mkdtempSync(join(tmpdir(), "blanket-auth-"));
 
 function aws(...args: string[]) {

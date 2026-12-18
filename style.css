@@ -2046,3 +2046,546 @@ footer {
     font-size: 14px;
   }
 }
+
+/* Landing page: one warm receipt on a cold Delhi night. */
+.land {
+  --land-pad: clamp(20px, 5vw, 72px);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.landBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px var(--land-pad);
+  border-bottom: 1px solid var(--line);
+}
+.landBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: "Instrument Sans Variable", sans-serif;
+  font-weight: 650;
+  font-size: 20px;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.landBrand svg {
+  width: 34px;
+  height: 34px;
+}
+/* Undo the app's rail and phone tab-bar rules for nav. */
+.landNav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0;
+  position: static;
+  z-index: auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.landNav button {
+  flex: none;
+  flex-direction: row;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.landNav a {
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 13.5px;
+  padding: 10px 12px;
+  border-radius: 9px;
+}
+.landNav a:hover {
+  color: var(--ink);
+  background: var(--raised);
+}
+.landNav .theme {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.landNav .theme:hover {
+  background: var(--raised);
+}
+.landNav .primary {
+  min-height: 40px;
+  padding: 9px 16px;
+  margin-left: 6px;
+}
+.land main {
+  flex: 1;
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+  gap: clamp(32px, 6vw, 96px);
+  align-items: center;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(40px, 7vw, 104px) var(--land-pad) clamp(48px, 6vw, 88px);
+}
+.hero h1 {
+  font-size: clamp(42px, 5.6vw, 78px);
+  line-height: 1.02;
+  letter-spacing: -0.042em;
+  font-weight: 640;
+}
+.lede {
+  margin-top: 26px;
+  max-width: 56ch;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 32px;
+}
+.heroActions .primary,
+.heroActions .secondary {
+  min-height: 48px;
+  padding: 13px 20px;
+  font-size: 14px;
+}
+.heroActions a.secondary {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+.track {
+  margin-top: 40px;
+  max-width: 470px;
+}
+.track label {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.trackRow {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.track .trackRow input {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+  font-family: "DM Mono", monospace;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.track .trackRow .secondary {
+  min-height: 44px;
+}
+.ticketWrap {
+  position: relative;
+  margin: 0;
+  display: grid;
+  justify-items: center;
+}
+.ticketWrap .sky {
+  position: absolute;
+  right: -4%;
+  bottom: 10%;
+  width: min(80%, 380px);
+  max-height: none;
+  /* The skyline art ends in hard edges; let it fade into the night. */
+  mask-image:
+    linear-gradient(to left, transparent, #000 22%),
+    linear-gradient(to top, transparent, #000 26%);
+  mask-composite: intersect;
+}
+.ticket {
+  --wool: #f3e7d3;
+  --wool-ink: #1c2434;
+  --wool-muted: #596171;
+  position: relative;
+  z-index: 1;
+  width: min(100%, 430px);
+  padding: 24px 26px 22px;
+  background: var(--wool);
+  color: var(--wool-ink);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 1px #ffffff80,
+    0 28px 60px -24px #000c,
+    0 6px 16px -8px #0007;
+  rotate: -1.6deg;
+}
+.ticket p {
+  color: var(--wool-muted);
+}
+.ticketHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wool-muted);
+}
+.sample {
+  border: 1px solid #1c243440;
+  border-radius: 99px;
+  padding: 2px 9px;
+  font-weight: 550;
+}
+.ticket .code {
+  margin-top: 10px;
+  font-family: "DM Mono", monospace;
+  font-size: clamp(28px, 3vw, 36px);
+  letter-spacing: 0.06em;
+  color: var(--wool-ink);
+}
+.ticket .what {
+  margin-top: 2px;
+}
+.perf {
+  position: relative;
+  margin: 18px -26px 16px;
+  border-top: 2px dashed #1c243433;
+}
+.perf::before,
+.perf::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.perf::before {
+  left: -9px;
+}
+.perf::after {
+  right: -9px;
+}
+.steps {
+  display: grid;
+  gap: 9px;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.steps li::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--wool-ink);
+}
+.steps .reduce::before {
+  background: #b8650f;
+  border-radius: 2px;
+  rotate: 45deg;
+}
+.steps .reroute::before {
+  background: #2160bd;
+}
+.steps .deliver::before {
+  background: #0c7d63;
+}
+.steps time {
+  color: var(--wool-muted);
+  font-size: 12px;
+}
+.ticket .status {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #1c243422;
+  font-family: "Instrument Sans Variable", sans-serif;
+  font-weight: 650;
+  color: var(--wool-ink);
+}
+.ticketWrap figcaption {
+  position: relative;
+  z-index: 1;
+  max-width: 46ch;
+  margin-top: 24px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .steps li {
+    animation: unfold 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i) * 120ms + 250ms);
+  }
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.roles,
+.flow,
+.proof {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(40px, 5vw, 72px) var(--land-pad);
+  border-top: 1px solid var(--line);
+}
+.land h2 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  letter-spacing: -0.035em;
+}
+.roleList {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 28px;
+}
+.roleList > div {
+  padding: 4px 24px 4px 20px;
+  border-left: 1px solid var(--line);
+}
+.roleList h3,
+.flow h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  margin: 0;
+}
+.roleList h3 svg {
+  color: var(--accent);
+}
+.roleList p,
+.flow p {
+  margin-top: 8px;
+  line-height: 1.55;
+  max-width: 34ch;
+}
+.flow ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+  margin-top: 34px;
+  counter-reset: step;
+}
+.flow li {
+  position: relative;
+  padding-top: 52px;
+  counter-increment: step;
+}
+.flow li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--field);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: "Instrument Sans Variable", sans-serif;
+  font-weight: 650;
+}
+.flow li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 17px;
+  left: 34px;
+  right: -28px;
+  height: 1px;
+  background: var(--line);
+}
+.flow li:nth-child(3)::before {
+  border-color: var(--warm);
+  color: var(--warm);
+}
+.proofGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(28px, 5vw, 80px);
+  margin-top: 28px;
+}
+.proof h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.equation {
+  margin: 12px 0;
+  font-family: "Instrument Sans Variable", sans-serif;
+  font-size: clamp(19px, 1.8vw, 24px);
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+.proof .equation,
+.equation b {
+  color: var(--ink);
+}
+.equation b {
+  font-weight: 700;
+}
+.checks {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.checks li {
+  position: relative;
+  padding-left: 26px;
+  line-height: 1.55;
+}
+.checks li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.4em;
+  width: 12px;
+  height: 7px;
+  border-left: 2px solid var(--success);
+  border-bottom: 2px solid var(--success);
+  rotate: -45deg;
+}
+.aws {
+  max-width: 80ch;
+  margin-top: 32px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.landFoot {
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 22px var(--land-pad) 30px;
+  border-top: 1px solid var(--line);
+}
+.footLinks {
+  display: flex;
+  gap: 18px;
+}
+.signIn .segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.segmented button {
+  min-height: 38px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 2px #0003;
+}
+.accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.accounts button {
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid var(--field);
+  border-radius: 99px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 550;
+}
+.accounts button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--ink);
+}
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: -6px 0 16px;
+  font-size: 12.5px;
+}
+.hint code {
+  font-family: "DM Mono", monospace;
+  color: var(--ink);
+  background: var(--raised);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.hint .link {
+  font-size: 12.5px;
+}
+.error {
+  margin-bottom: 14px;
+  color: var(--alert);
+  font-weight: 550;
+}
+.wide {
+  width: 100%;
+}
+[data-theme="day"] .ticket {
+  box-shadow:
+    inset 0 1px #ffffff80,
+    0 24px 50px -28px #1c243470,
+    0 2px 8px #1c24341a;
+}
+@media (max-width: 980px) {
+  .hero,
+  .proofGrid {
+    grid-template-columns: 1fr;
+  }
+  .roleList,
+  .flow ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 32px;
+  }
+  .flow li:nth-child(2)::after {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .landNav a {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .roleList,
+  .flow ol {
+    grid-template-columns: 1fr;
+  }
+  .flow li::after {
+    display: none;
+  }
+  .ticket {
+    rotate: 0deg;
+    padding: 20px 20px 18px;
+  }
+  .perf {
+    margin: 16px -20px 14px;
+  }
+  .steps time {
+    display: none;
+  }
+}

@@ -1,36 +1,116 @@
 const { chromium } = require("playwright-core"),
-  assert = require("node:assert/strict");
+  assert = require("node:assert/strict"),
+  { clientId } = require("./cognito.json");
 (async () => {
   const base = "http://127.0.0.1:" + (process.env.PORT || 5178);
-  const post = async (path, data) => {
+  // Sign-in goes to the local Cognito stand-in started by `npm run dev:local`.
+  const idp = process.env.COGNITO_ENDPOINT || "http://127.0.0.1:9229/";
+  const password = process.env.DEMO_PASSWORD || "blanket2026";
+  const tokens = {};
+  async function token(username) {
+    if (tokens[username]) return tokens[username];
+    const r = await fetch(idp, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-amz-json-1.1",
+        "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth",
+      },
+      body: JSON.stringify({
+        AuthFlow: "USER_PASSWORD_AUTH",
+        ClientId: clientId,
+        AuthParameters: { USERNAME: username, PASSWORD: password },
+      }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    return (tokens[username] = (await r.json()).AuthenticationResult.AccessToken);
+  }
+  const post = async (path, data, username = "ananya") => {
     const response = await fetch(base + "/api" + path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + (await token(username)),
+      },
       body: JSON.stringify({ ...data, op: crypto.randomUUID() }),
     });
     assert(response.ok, await response.text());
   };
-  const reset = () => post("/reset", { role: "Coordinator" });
+  const reset = () => post("/reset", {});
   await reset();
   const errors = [];
   const browser = await chromium.launch({ channel: "chrome" }),
     sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const heading = "Every donated blanket, accounted for.";
+  const landing = (p) =>
+    p.getByRole("heading", { level: 1, name: heading }).waitFor();
   const pages = await Promise.all(
     [1440, 720, 720, 720, 390].map(async (width) => {
       let p = await browser.newPage({ viewport: { width, height: 840 } });
       p.setDefaultTimeout(15000);
       p.on("pageerror", (e) => errors.push(e.message));
       await p.goto(base);
-      await p.waitForSelector(".brand");
+      await landing(p);
       return p;
     }),
   );
   let [c, v, w, h, m] = pages;
   const btn = (p, name) => p.getByRole("button", { name, exact: true });
-  async function role(p, name) {
-    await p.locator(".profile").click();
-    await btn(p, name).click();
+  const roster = {
+    ananya: ["Coordinator", "Ananya Singh"],
+    aarav: ["Volunteer", "Aarav"],
+    meera: ["Volunteer", "Meera"],
+    riya: ["Volunteer", "Riya"],
+    paharganj: ["Shelter", "Paharganj Shelter"],
+    yamuna: ["Shelter", "Yamuna Night Shelter"],
+    "gole-market": ["Shelter", "Gole Market Home"],
+  };
+  async function openSignIn(p, username) {
+    const [group, label] = roster[username];
+    if (await p.locator(".profile").count()) {
+      await p.locator(".profile").click();
+      await btn(p, "Sign out").click();
+    }
+    await landing(p);
+    await btn(p, "Sign in").click();
+    const dialog = p.getByRole("dialog", { name: "Sign in" });
+    // Never type the demo password into a page that talks to the real pool.
+    await dialog.getByText("local stand-in").waitFor();
+    await btn(dialog, group).click();
+    await btn(dialog, label).click();
+    return { dialog, label };
   }
+  async function signIn(p, username) {
+    const { dialog, label } = await openSignIn(p, username);
+    await dialog.getByLabel("Password").fill(password);
+    await btn(dialog, "Sign in as " + label).click();
+    await p.locator(".profile").waitFor();
+  }
+  {
+    const { dialog, label } = await openSignIn(c, "ananya");
+    await dialog.getByLabel("Password").fill("not-the-password");
+    await btn(dialog, "Sign in as " + label).click();
+    await dialog.getByText("Wrong account or password").waitFor();
+    await dialog.getByLabel("Password").fill(password);
+    await btn(dialog, "Sign in as " + label).click();
+    await c.locator(".profile").waitFor();
+  }
+  {
+    const { dialog } = await openSignIn(v, "riya");
+    const names = await dialog.getByRole("button").allTextContents();
+    for (const volunteer of ["Kavya", "Dev", "Riya", "Kabir", "Asha"])
+      if (!names.includes(volunteer))
+        errors.push("Missing volunteer " + volunteer);
+    await btn(dialog, "Close").click();
+  }
+  await c.locator(".profile").click();
+  const [another] = await Promise.all([
+    c.context().waitForEvent("page"),
+    c.getByRole("link", { name: "Open another session" }).click(),
+  ]);
+  await landing(another);
+  await another.close();
+  await btn(c, "Close").click();
+  await signIn(m, "ananya");
   async function shot(p, num) {
     await sleep(250);
     if (process.env.CAPTURE)
@@ -72,17 +152,8 @@ const { chromium } = require("playwright-core"),
   if (!(await c.getByText(/40 delivered · 1 shelter\b/).count()))
     errors.push("Single-shelter receipt uses plural");
   await btn(c, "Dispatch").click();
-  await v.locator(".profile").click();
-  const names = await v
-    .getByRole("dialog")
-    .getByRole("button")
-    .allTextContents();
-  for (const volunteer of ["Kavya", "Dev", "Riya", "Kabir", "Asha"])
-    if (!names.includes(volunteer))
-      errors.push("Missing volunteer " + volunteer);
-  await btn(v, "Close").click();
   assert.deepEqual(errors, []);
-  await role(h, "Gole Market Home");
+  await signIn(h, "gole-market");
   await h
     .locator(".request")
     .filter({ hasText: "12 outstanding" })
@@ -90,16 +161,12 @@ const { chromium } = require("playwright-core"),
     .click();
   await h.locator("[name=q]").fill("6");
   await btn(h, "Save changes").click();
-  await role(v, "Riya");
+  await signIn(v, "riya");
   await btn(v, "My runs").click();
   await btn(v, "Accept new route").click();
   await v.getByText("Paharganj Shelter", { exact: true }).waitFor();
   await reset();
-  await post("/bundles/b0/claim", {
-    role: "Volunteer",
-    who: "Aarav",
-    need: "n0",
-  });
+  await post("/bundles/b0/claim", { need: "n0" }, "aarav");
   await c.locator("tr").filter({ hasText: "Aarav" }).click();
   await c.getByRole("dialog", { name: "Run details" }).waitFor();
   const refreshed = c.waitForResponse(
@@ -114,8 +181,9 @@ const { chromium } = require("playwright-core"),
   await c.getByRole("status").filter({ hasText: "no longer" }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS mobile inventory, profiles, receipt grammar, seeded reroute and cross-session reset",
+    "PASS sign-in, wrong password, mobile inventory, receipt grammar, seeded reroute and cross-session reset",
   );
+  await signIn(w, "meera");
   await Promise.all(
     pages.map(async (p) => {
       await p.reload();
@@ -123,9 +191,8 @@ const { chromium } = require("playwright-core"),
       await p.evaluate(() => window.scrollTo(0, 0));
     }),
   );
-  await role(v, "Aarav");
-  await role(w, "Meera");
-  await role(h, "Paharganj Shelter");
+  await signIn(v, "aarav");
+  await signIn(h, "paharganj");
   await shot(c, "board");
   await shot(m, "mobile");
   assert.equal(await m.evaluate(() => document.body.scrollWidth), 390);
@@ -186,7 +253,7 @@ const { chromium } = require("playwright-core"),
   await btn(h, "Confirm receipt · 4").click();
   await v.getByText(/4 received/).waitFor();
   await pair("first");
-  await role(h, "Yamuna Night Shelter");
+  await signIn(h, "yamuna");
   await shot(h, "yamuna");
   await btn(h, "Confirm receipt · 6").click();
   await v.getByText(/6 received/).waitFor();
@@ -203,6 +270,18 @@ const { chromium } = require("playwright-core"),
     ["All items", "118", "26", "36", "50", "230"],
   );
   await shot(c, "audit");
+  // A session the API no longer accepts sends the person back to sign in.
+  await w.evaluate(() => {
+    const s = JSON.parse(sessionStorage.getItem("blanket-session"));
+    const [head, body] = s.access.split(".");
+    sessionStorage.setItem(
+      "blanket-session",
+      JSON.stringify({ ...s, access: head + "." + body + ".forged" }),
+    );
+  });
+  await w.getByText("Claim pickup").first().click();
+  await w.getByText("Your session ended. Sign in again.").waitFor();
+  await landing(w);
   assert.deepEqual(errors, []);
   await browser.close();
   console.log("UI PASS");

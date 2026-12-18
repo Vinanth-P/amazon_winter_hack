@@ -346,4 +346,57 @@ function storyBoard(steps = 6) {
   console.log("PASS changes without a valid sign-in get 401");
 }
 
+{
+  const { needsRenewal } = await import("./session");
+  const now = Date.now();
+  assert.equal(needsRenewal(now + 59_000, now), true);
+  assert.equal(needsRenewal(now + 61_000, now), false);
+  assert.equal(needsRenewal(now - 1, now), true);
+  console.log("PASS sessions renew within a minute of expiry");
+}
+
+{
+  const { startCognitoLocal } = await import("./scripts/cognito-local");
+  const cfg = {
+    region: "ap-south-1",
+    userPoolId: "ap-south-1_testpool1",
+    clientId: "testclient123",
+  };
+  const local = await startCognitoLocal({ port: 0, password: "pw-for-test", cfg });
+  const auth = (flow: string, params: object, clientId = cfg.clientId) =>
+    fetch("http://127.0.0.1:" + local.port + "/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-amz-json-1.1",
+        "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth",
+      },
+      body: JSON.stringify({ AuthFlow: flow, ClientId: clientId, AuthParameters: params }),
+    });
+  const verifier = createVerifier(cfg);
+  verifier.cacheJwks(local.jwks);
+  let r = await auth("USER_PASSWORD_AUTH", { USERNAME: "Aarav", PASSWORD: "pw-for-test" });
+  assert.equal(r.status, 200);
+  const first = (await r.json()).AuthenticationResult;
+  assert.equal(first.ExpiresIn, 3600);
+  assert.equal((await verifier.verify(first.AccessToken)).who, "Aarav");
+  r = await auth("USER_PASSWORD_AUTH", { USERNAME: "aarav", PASSWORD: "nope" });
+  assert.deepEqual([r.status, (await r.json()).__type], [400, "NotAuthorizedException"]);
+  r = await auth("USER_PASSWORD_AUTH", { USERNAME: "mallory", PASSWORD: "pw-for-test" });
+  assert.deepEqual([r.status, (await r.json()).__type], [400, "NotAuthorizedException"]);
+  r = await auth("USER_PASSWORD_AUTH", { USERNAME: "aarav", PASSWORD: "pw-for-test" }, "other");
+  assert.equal(r.status, 400);
+  r = await auth("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: first.RefreshToken });
+  const renewed = (await r.json()).AuthenticationResult;
+  assert.equal((await verifier.verify(renewed.AccessToken)).username, "aarav");
+  assert.equal(renewed.RefreshToken, undefined);
+  r = await auth("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: "made-up" });
+  assert.equal(r.status, 400);
+  const jwks = await (await fetch(
+    "http://127.0.0.1:" + local.port + "/" + cfg.userPoolId + "/.well-known/jwks.json",
+  )).json();
+  assert.deepEqual(jwks, local.jwks);
+  local.server.close();
+  console.log("PASS local Cognito stand-in signs in, renews and refuses wrong passwords");
+}
+
 export { storyBoard };
