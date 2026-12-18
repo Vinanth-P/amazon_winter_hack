@@ -1,6 +1,6 @@
-# Local verification and optional AWS deployment
+# Local verification and AWS deployment
 
-This release runs locally. The AWS files describe a small demonstration with synthetic participants. No cloud stack, hosted URL or cloud billing is needed for the steps in this section.
+The tests and the local proof run on your machine with no AWS account. `npm run deploy` puts the same app on AWS, and it changes nothing until you pass `--yes`.
 
 ## Reproduce the local proof
 
@@ -27,15 +27,72 @@ npm run proof
 
 For the optional real road check in PowerShell, set `$env:LIVE_MAP='1'` before the field test. It requests street tiles and driving times for fictional public stops. Browser coordinates remain simulated. The default field test blocks map tiles and exercises the routing failure path. The proof invokes the packaged Lambda in a local container and reads the same DynamoDB Local table using `sam-env.json`. The UI suite adds a separate seven-item QR donation after the 230-item race, so the final proof can show a ledger of 237.
 
-## Prepare an AWS demo later
+## Deploy to AWS
 
-The following steps are for a future decision to incur AWS charges and expose a public demo. Keep the local sign-in endpoint out of hosted builds.
+`scripts/deploy.ts` calls the AWS CLI directly, with no CloudFormation stack. It reads what exists, prints one line per resource, and with `--yes` creates or updates only what differs. Every call names the region, which is `ap-south-1` unless you set `DEPLOY_REGION`.
 
-1. Review the group mapping and the public Cognito identifiers in `cognito.json`. For a different pool, update these public IDs before **both** builds. Match the SAM parameters to them. No AWS secret belongs in frontend variables. Skip `auth:setup` unless intentionally provisioning or repairing demo accounts.
-2. Reserve the Amplify app and branch domain, with automatic public builds disabled until the API is configured. Use its exact HTTPS origin, without a path or trailing slash, for `WebOrigin`. The SAM local default allows the local test UI.
-3. Build with `npm run build`. The template packages `lambda/index.cjs`. With explicit cloud authorization, use `sam deploy --guided --template-file template.yaml --region ap-south-1`. Set a fresh stack name, enter the origin and review the changeset before confirming. The template configures API Gateway stage throttles, Lambda, the DynamoDB table, item expiry and scoped table permissions.
-4. Use the stack’s `Api` output, including `/Prod`, as `VITE_API` in Amplify Hosting. The build specification rejects a missing API URL or a test Cognito endpoint. Use Node 22. Build with `amplify.yml`. Check that the domain matches `WebOrigin`. The API seeds its fictional board on first access. Local reset is disabled there.
-5. Smoke-test a single synthetic offer, receipt, claim and handoff. Verify an unauthenticated stock write is refused. Confirm the release no longer points to localhost. Review billing, disable the hosting app and remove only the intended demonstration stack after judging if its data is disposable.
+1. Sign in with the AWS CLI as a user that can create the resources in the table below.
+2. Check that `cognito.json` holds the user pool the live site should use. The Lambda function reads its IDs from there.
+3. Put the first coordinators' emails in `coordinators.txt`, one per line. Git ignores that file.
+4. Preview the changes. This command only reads.
+
+	```sh
+	npm run deploy -- --plan
+	```
+
+5. Set `ALARM_EMAIL` to the address that receives alarm and budget emails, then deploy. In PowerShell, run `$env:ALARM_EMAIL='you@example.org'` first.
+
+	```sh
+	ALARM_EMAIL=you@example.org npm run deploy -- --yes
+	```
+
+6. Open the subscription email from Amazon SNS and confirm it. Alarms reach you only after that.
+7. Open the address on the last line, `https://main.<app id>.amplifyapp.com`.
+
+Every `--yes` run builds the site and the Lambda bundle, uploads the Lambda code, and uploads `dist/` to Amplify, even when no resource changed. The build gets `VITE_API=/api`, `VITE_LOCATION_KEY` and `VITE_LOCATION_REGION`. The map key, IDs and URLs go to `.deploy.json`, which git ignores. `ALARM_EMAIL` is never written to a file in the repo.
+
+These flags change what `--yes` does:
+
+- `--budget` adds a $10 monthly cost budget that emails at 80% of actual spend and at 100% of forecast spend. Without it, the plan prints the budget as skipped.
+- `--lock` puts Amplify basic auth on the site with the user name `blanket` and a generated password. The password is kept only in `.deploy.json`. Later runs keep the lock until you pass `--unlock`.
+- `--name <name>` names every resource from `<name>` in place of `blanket-run`, so a second group can run its own copy in the same account.
+
+`template.yaml` and `amplify.yml` are not used by this script. `npm run proof` still uses `template.yaml` locally.
+
+### What the script creates
+
+The script creates these resources in this order. Names assume the default `--name blanket-run`.
+
+| Resource | Name | Settings |
+| --- | --- | --- |
+| DynamoDB table | `blanket-run` | On demand, key `pk`, TTL on `expiresAt` |
+| IAM role | `blanket-run-lambda` | Inline policy for this table, five Amazon Location reads and its own log group |
+| Lambda function | `blanket-run` | `lambda/index.cjs`, Node.js 22, arm64, 512 MB, 10 s, no reserved concurrency |
+| HTTP API | `blanket-run` | `ANY /{proxy+}` to the function with payload format 1.0, `$default` stage with auto-deploy, 100 requests a second with a burst of 200 |
+| Amplify Hosting app | `blanket-run`, branch `main` | `/api/<*>` rewrites to the HTTP API, unknown paths fall back to `/index.html` |
+| Amazon Location API key | `blanket-run-maps` | Map tiles, styles, glyphs, sprites and static maps, from the Amplify address and `http://localhost:*`, no expiry |
+| SNS topic | `blanket-run-alarms` | Email subscription to `ALARM_EMAIL` |
+| CloudWatch alarm | `blanket-run-errors` | Lambda `Errors` of 5 or more in 5 minutes |
+| AWS Budgets budget | `blanket-run` | Only with `--budget` |
+
+The Lambda environment is `TABLE`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COORDINATORS` when `coordinators.txt` exists, `SEED=empty` and `LOCATION_REGION`.
+
+### Rough monthly cost
+
+Every signed-in screen polls `GET /api/board` every 2 seconds (`main.tsx`), which is 1,800 requests an hour. Each poll is one HTTP API request, one Lambda invocation and one strongly consistent read of the board item. At the 12 KB board size that night-sim measured, the read costs 3 read units. The table prices one busy month of 30 screens for 4 hours a night on 30 nights, which is 3,600 screen-hours and 6.5 million requests.
+
+| Item | Busy month | Label and basis |
+| --- | --- | --- |
+| Requests | 6.5 million | Inferred from 2-second polling. Night-sim measured 16.67 requests a second for 30 screens. |
+| HTTP API | $6.50 | Guess at $1.00 a million requests. The first million each month is free for 12 months. |
+| Lambda | $1.10 | Guess at $0.20 a million requests after 1 million free. Compute stays inside the free 400,000 GB-seconds if the average call takes under 100 ms (guess). |
+| DynamoDB | $3.20 | Reads $2.70, a guess at $0.14 a million read units for 19.4 million units. Writes $0.50, inferred from 200 runs a night with 5 writes each, at 26 write units for each transactional write of the 12 KB board, priced at a guessed $0.70 a million. |
+| Amplify Hosting | $0.30 | Inferred from 9,120 bytes a screen a minute for unchanged polls (measured on the wire for unit A1), priced at a guessed $0.15 a GB. |
+| Alarm, SNS, budget, storage | $0.00 | Guess. Each falls inside its free tier. |
+| Amazon Location | Not measured | Billed for each map tile, route and place lookup. Measure it on the live site before a busy month. |
+| Total without maps | About $11 | Inferred. That is $0.003 a screen-hour, so 10 screens for 3 hours on 20 nights costs about $2. |
+
+Most of the cost comes from polling. A 5-second poll would cut the HTTP API, Lambda and DynamoDB read costs by about 60%.
 
 ## Limits before a community pilot
 
