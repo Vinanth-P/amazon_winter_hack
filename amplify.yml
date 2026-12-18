@@ -6,6 +6,8 @@ frontend:
         - npm ci
     build:
       commands:
+        - >-
+          node -e "if (!/^https:\/\/[^/]+\/Prod$/.test(process.env.VITE_API || '') || process.env.VITE_COGNITO_ENDPOINT) throw Error('Set VITE_API to the SAM Api output and unset the local sign-in endpoint')"
         - npm run build
   artifacts:
     baseDirectory: dist

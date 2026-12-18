@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
+import { fastest, directions, companions } from "./roads";
+import { seal, unseal, makeSecret } from "./positions";
 import { randomUUID } from "node:crypto";
-import { account, accounts, counts, get, people, seed, type Board } from "./model";
-import { apply } from "./engine";
+import {
+  account,
+  accounts,
+  counts,
+  get,
+  people,
+  seed,
+  type Board,
+} from "./model";
+import { apply, expire } from "./engine";
+import { pickupPlan, incoming } from "./model";
 import {
   findByCode,
   journey,
@@ -14,6 +25,85 @@ import { accessClaims, issuer } from "./scripts/cognito-local";
 
 const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
+{
+  const s = seed(),
+    plan = pickupPlan(s, get(s.bundles, "b2"));
+  assert.deepEqual(plan, { n0: 10, n1: 6 });
+  assert.deepEqual(pickupPlan(s, get(s.bundles, "b5")), {});
+  const claim = (alloc: Record<string, number>) =>
+    apply(s, "/bundles/b2/claim", { ...volunteer, op: "two-stops", alloc }, t0);
+  assert.throws(() => claim({ n0: 10, n1: 7 }));
+  claim(plan);
+  assert.equal(incoming(s, "n1"), 6);
+  assert.equal(incoming(s, "n0"), 10);
+  apply(s, "/requests/n1", { role: "Shelter", who: "s1", v: 2, q: 3 }, t0 + 1);
+  assert.equal(get(s.bundles, "b2").state, "Available");
+  assert.equal(incoming(s, "n0"), 0);
+  assert.throws(() => claim(plan));
+  assert.equal(counts(s)[4], 230);
+  apply(
+    s,
+    "/offers",
+    {
+      op: "night",
+      role: "Donor",
+      point: "p0",
+      q: 1,
+      item: "Blankets",
+      window: "Today",
+      confirmed: true,
+    },
+    Date.parse("2026-12-18T18:29:00Z"),
+  );
+  assert(expire(s, Date.parse("2026-12-18T18:30:00Z")));
+  assert.equal(s.offers![0].state, "Expired");
+  console.log(
+    "PASS multi-shelter pickup, changed capacity, full release and Delhi midnight expiry",
+  );
+}
+{
+  const s = seed();
+  assert.deepEqual(
+    fastest([
+      [0, 1, 3],
+      [2, 0, 60],
+      [2, 3, 0],
+    ]),
+    [2, 1],
+  );
+  assert.deepEqual(
+    fastest([
+      [0, null, 4],
+      [1, 0, 1],
+      [1, 6, 0],
+    ]),
+    [2, 1],
+  );
+  assert.throws(() =>
+    fastest([
+      [0, null],
+      [2, 0],
+    ]),
+  );
+  const url = new URL(directions(s.sites.slice(0, 3), s.points[0]));
+  assert.equal(url.searchParams.get("origin"), "28.651,77.19");
+  assert.equal(
+    url.searchParams.get("waypoints"),
+    "28.644,77.216|28.628,77.251",
+  );
+  assert.equal(url.searchParams.get("destination"), "28.625,77.195");
+  assert.equal(companions(s, s.runs[1])[0].name, "Kabir");
+  const key = makeSecret(),
+    fix = { lat: 28.651, lng: 77.19, accuracy: 10, at: t0 };
+  const data = await seal(key, "r1", fix);
+  assert(!data.includes("28.651"));
+  assert.deepEqual(await unseal(key, "r1", data), fix);
+  await assert.rejects(unseal(key, "r2", data));
+  await assert.rejects(unseal(makeSecret(), "r1", data));
+  console.log(
+    "PASS asymmetric road times, unreachable roads, directions, same-stop pairing and encrypted positions",
+  );
+}
 
 // The 10 → 4 + 6 story from the brief, applied in memory.
 function storyBoard(steps = 6) {
@@ -81,17 +171,39 @@ function storyBoard(steps = 6) {
   apply(
     s,
     "/donations",
-    { role: "Coordinator", who: "Ananya", item: "Blankets", point: "p0", q: 7, op: "gift1" },
+    {
+      role: "Coordinator",
+      who: "Ananya",
+      item: "Blankets",
+      point: "p0",
+      q: 7,
+      op: "gift1",
+    },
     t0 + 500,
   );
   assert.equal(s.bundles[0].id, "gift1");
   assert.equal(s.bundles[0].time, t0 + 500);
   assert.equal(s.bundles[0].from, undefined);
 
-  apply(s, "/bundles/b0/claim", { ...volunteer, need: "n0", op: "run1" }, t0 + 1000);
+  apply(
+    s,
+    "/bundles/b0/claim",
+    { ...volunteer, need: "n0", op: "run1" },
+    t0 + 1000,
+  );
   apply(s, "/runs/run1/pickup", { ...volunteer, v: 1 }, t0 + 2000);
-  apply(s, "/requests/n0", { role: "Shelter", who: "s0", q: 4, v: 3 }, t0 + 3000);
-  apply(s, "/requests/n1", { role: "Shelter", who: "s1", q: 0, v: 1 }, t0 + 3500);
+  apply(
+    s,
+    "/requests/n0",
+    { role: "Shelter", who: "s0", q: 4, v: 3 },
+    t0 + 3000,
+  );
+  apply(
+    s,
+    "/requests/n1",
+    { role: "Shelter", who: "s1", q: 0, v: 1 },
+    t0 + 3500,
+  );
   const total = counts(s)[4];
   apply(s, "/runs/run1/return", { ...volunteer, v: 3, op: "back1" }, t0 + 4000);
   const back = s.bundles.find((b) => b.id === "back1")!;
@@ -101,18 +213,25 @@ function storyBoard(steps = 6) {
   );
   assert.equal(counts(s)[4], total);
   const last = s.runs[0].log!.at(-1)!;
-  assert.deepEqual([last.what, last.q, last.at], ["return", 6, "Karol Bagh Hub"]);
+  assert.deepEqual(
+    [last.what, last.q, last.at],
+    ["return", 6, "Karol Bagh Hub"],
+  );
   console.log("PASS donation and return carry time and origin");
 }
 
 {
   const s = seed();
-  const claimed = (b: Board) => b.runs.filter((r) => r.log?.[0]?.what === "claim");
+  const claimed = (b: Board) =>
+    b.runs.filter((r) => r.log?.[0]?.what === "claim");
   assert.equal(claimed(s).length, s.runs.length);
   assert(s.bundles.every((b) => typeof b.time === "number" && b.time < t0 + 1));
   for (const r of s.runs) {
     const donated = s.bundles.find((b) => b.id === r.b)!.time!;
-    assert(r.log!.every((e) => e.time > donated), "custody after donation");
+    assert(
+      r.log!.every((e) => e.time > donated),
+      "custody after donation",
+    );
   }
   assert.deepEqual(
     s.runs.map((r) => r.log!.map((e) => e.what).join(" ")),
@@ -125,7 +244,10 @@ function storyBoard(steps = 6) {
   const s = seed();
   const pattern = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
   const codes = s.bundles.map((b) => trackingCode(b.id));
-  assert(codes.every((c) => pattern.test(c)), codes.join(" "));
+  assert(
+    codes.every((c) => pattern.test(c)),
+    codes.join(" "),
+  );
   assert.equal(trackingCode("b0"), trackingCode("b0"));
   const many = [
     ...codes,
@@ -172,7 +294,9 @@ function storyBoard(steps = 6) {
     ["donate", "claim", "pickup", "reduce", "reroute", "deliver", "deliver"],
   );
   assert(!JSON.stringify(story).includes("Aarav"));
-  console.log("PASS journey tells the 10 → 4 + 6 story without volunteer names");
+  console.log(
+    "PASS journey tells the 10 → 4 + 6 story without volunteer names",
+  );
 }
 
 {
@@ -198,18 +322,41 @@ function storyBoard(steps = 6) {
 
 {
   const s = seed();
-  apply(s, "/bundles/b0/claim", { ...volunteer, need: "n0", op: "run1" }, t0 + 1000);
+  apply(
+    s,
+    "/bundles/b0/claim",
+    { ...volunteer, need: "n0", op: "run1" },
+    t0 + 1000,
+  );
   apply(s, "/runs/run1/pickup", { ...volunteer, v: 1 }, t0 + 2000);
-  apply(s, "/requests/n0", { role: "Shelter", who: "s0", q: 4, v: 3 }, t0 + 3000);
-  apply(s, "/requests/n1", { role: "Shelter", who: "s1", q: 0, v: 1 }, t0 + 3500);
-  apply(s, "/runs/run1/deliver", { role: "Shelter", who: "s0", need: "n0", v: 3 }, t0 + 4000);
+  apply(
+    s,
+    "/requests/n0",
+    { role: "Shelter", who: "s0", q: 4, v: 3 },
+    t0 + 3000,
+  );
+  apply(
+    s,
+    "/requests/n1",
+    { role: "Shelter", who: "s1", q: 0, v: 1 },
+    t0 + 3500,
+  );
+  apply(
+    s,
+    "/runs/run1/deliver",
+    { role: "Shelter", who: "s0", need: "n0", v: 3 },
+    t0 + 4000,
+  );
   apply(s, "/runs/run1/return", { ...volunteer, v: 4, op: "back1" }, t0 + 5000);
   const b0 = get(s.bundles, "b0");
   assert.equal(
     status(s, b0),
     "Delivered · 4 to Paharganj Shelter · 6 back in stock at Karol Bagh Hub",
   );
-  assert.equal(journey(s, b0).at(-1)!.text, "6 back in stock at Karol Bagh Hub");
+  assert.equal(
+    journey(s, b0).at(-1)!.text,
+    "6 back in stock at Karol Bagh Hub",
+  );
   const back = findByCode(s, trackingCode("back1"))!;
   assert.equal(back.id, "back1");
   assert.deepEqual(journey(s, back), journey(s, b0));
@@ -271,7 +418,8 @@ function storyBoard(steps = 6) {
     { username: "aarav", who: "Aarav", role: "Volunteer", name: "Aarav" },
   );
   assert.equal(
-    identityFromClaims({ username: "paharganj", "cognito:groups": ["Shelter"] }).who,
+    identityFromClaims({ username: "paharganj", "cognito:groups": ["Shelter"] })
+      .who,
     "s0",
   );
   for (const claims of [
@@ -318,7 +466,9 @@ function storyBoard(steps = 6) {
     "another app": keys.sign(claims({ client_id: "otherclient" })),
     "ID token": keys.sign(claims({ token_use: "id" })),
     "another pool": keys.sign(
-      claims({ iss: "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_other" }),
+      claims({
+        iss: "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_other",
+      }),
     ),
     tampered: head + "." + raised + "." + sig,
     "wrong key": impostor.sign(claims()),
@@ -331,7 +481,12 @@ function storyBoard(steps = 6) {
 
 {
   const { handler } = await import("./api");
-  const body = JSON.stringify({ item: "Blankets", point: "p0", q: 5, op: randomUUID() });
+  const body = JSON.stringify({
+    item: "Blankets",
+    point: "p0",
+    q: 5,
+    op: randomUUID(),
+  });
   const none = await handler({ path: "/donations", httpMethod: "POST", body });
   assert.equal(none.statusCode, 401);
   assert.deepEqual(JSON.parse(none.body), { error: "Sign in to continue" });
@@ -362,7 +517,11 @@ function storyBoard(steps = 6) {
     userPoolId: "ap-south-1_testpool1",
     clientId: "testclient123",
   };
-  const local = await startCognitoLocal({ port: 0, password: "pw-for-test", cfg });
+  const local = await startCognitoLocal({
+    port: 0,
+    password: "pw-for-test",
+    cfg,
+  });
   const auth = (flow: string, params: object, clientId = cfg.clientId) =>
     fetch("http://127.0.0.1:" + local.port + "/", {
       method: "POST",
@@ -370,20 +529,40 @@ function storyBoard(steps = 6) {
         "Content-Type": "application/x-amz-json-1.1",
         "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth",
       },
-      body: JSON.stringify({ AuthFlow: flow, ClientId: clientId, AuthParameters: params }),
+      body: JSON.stringify({
+        AuthFlow: flow,
+        ClientId: clientId,
+        AuthParameters: params,
+      }),
     });
   const verifier = createVerifier(cfg);
   verifier.cacheJwks(local.jwks);
-  let r = await auth("USER_PASSWORD_AUTH", { USERNAME: "Aarav", PASSWORD: "pw-for-test" });
+  let r = await auth("USER_PASSWORD_AUTH", {
+    USERNAME: "Aarav",
+    PASSWORD: "pw-for-test",
+  });
   assert.equal(r.status, 200);
   const first = (await r.json()).AuthenticationResult;
   assert.equal(first.ExpiresIn, 3600);
   assert.equal((await verifier.verify(first.AccessToken)).who, "Aarav");
   r = await auth("USER_PASSWORD_AUTH", { USERNAME: "aarav", PASSWORD: "nope" });
-  assert.deepEqual([r.status, (await r.json()).__type], [400, "NotAuthorizedException"]);
-  r = await auth("USER_PASSWORD_AUTH", { USERNAME: "mallory", PASSWORD: "pw-for-test" });
-  assert.deepEqual([r.status, (await r.json()).__type], [400, "NotAuthorizedException"]);
-  r = await auth("USER_PASSWORD_AUTH", { USERNAME: "aarav", PASSWORD: "pw-for-test" }, "other");
+  assert.deepEqual(
+    [r.status, (await r.json()).__type],
+    [400, "NotAuthorizedException"],
+  );
+  r = await auth("USER_PASSWORD_AUTH", {
+    USERNAME: "mallory",
+    PASSWORD: "pw-for-test",
+  });
+  assert.deepEqual(
+    [r.status, (await r.json()).__type],
+    [400, "NotAuthorizedException"],
+  );
+  r = await auth(
+    "USER_PASSWORD_AUTH",
+    { USERNAME: "aarav", PASSWORD: "pw-for-test" },
+    "other",
+  );
   assert.equal(r.status, 400);
   r = await auth("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: first.RefreshToken });
   const renewed = (await r.json()).AuthenticationResult;
@@ -391,12 +570,20 @@ function storyBoard(steps = 6) {
   assert.equal(renewed.RefreshToken, undefined);
   r = await auth("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: "made-up" });
   assert.equal(r.status, 400);
-  const jwks = await (await fetch(
-    "http://127.0.0.1:" + local.port + "/" + cfg.userPoolId + "/.well-known/jwks.json",
-  )).json();
+  const jwks = await (
+    await fetch(
+      "http://127.0.0.1:" +
+        local.port +
+        "/" +
+        cfg.userPoolId +
+        "/.well-known/jwks.json",
+    )
+  ).json();
   assert.deepEqual(jwks, local.jwks);
   local.server.close();
-  console.log("PASS local Cognito stand-in signs in, renews and refuses wrong passwords");
+  console.log(
+    "PASS local Cognito stand-in signs in, renews and refuses wrong passwords",
+  );
 }
 
 {
@@ -404,7 +591,10 @@ function storyBoard(steps = 6) {
   const before = storyBoard(2); // collected, every item has a stop
   const after = storyBoard(3); // Paharganj cut from 10 to 4
   const changed = routeChanges(before, after, "Aarav");
-  assert.deepEqual(changed.map((r) => r.id), ["run1"]);
+  assert.deepEqual(
+    changed.map((r) => r.id),
+    ["run1"],
+  );
   assert.equal(routeChanges(before, after, "Meera").length, 0);
   assert.equal(routeChanges(after, after, "Aarav").length, 0);
   assert.equal(routeChanges(null, after, "Aarav").length, 0);
@@ -413,7 +603,9 @@ function storyBoard(steps = 6) {
     routeMessage(before, after, changed[0]),
     "Route changed · Paharganj Shelter now needs 4 · 6 blankets need a new stop",
   );
-  console.log("PASS routeChanges flags only the carrier's newly unassigned run");
+  console.log(
+    "PASS routeChanges flags only the carrier's newly unassigned run",
+  );
 }
 
 export { storyBoard };

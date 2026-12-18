@@ -1,38 +1,19 @@
 Blanket Run | Local verification | 18 December 2026
 
-Windows 11, Node.js v22.12.0, npm 11.3.0, Chrome 159.0.8154.112, DynamoDB Local 3.3.2, SAM CLI, version 1.175.0, aws-cli/2.44.1
-Every donation, volunteer and handoff in these runs is fictional.
-The browser test signed in through the local Cognito stand-in (npm run dev:local).
-No automated test signed in to the real Amazon Cognito user pool.
+All users and locations are synthetic. Browser automation used Chrome, Node 22, a local Cognito stand-in and DynamoDB Local on Windows. These are separate exercises, each starting with a demo board. No human impact is inferred.
 
-1. Production build: npm run build
-TypeScript check, Vite web build and esbuild Lambda bundle. Font asset lines omitted.
+Build and configuration
+npm run build completed, including TypeScript, Vite and the packaged Lambda. The main JavaScript chunk is 565.68 kB before gzip and 181.13 kB compressed. Vite reported its chunk-size warning and skipped two Lucide "use client" directives.
+sam validate --template-file template.yaml --region ap-south-1 --lint passed.
+PASS persistent 5188 preview, public donation form, street tiles, local sign-in, coordinator driving route and no AWS calls
+PASS evidence copy, local identity disclosure and mobile landing page
 
-> blanket-run@1.0.0 build
-> tsc --noEmit && vite build && esbuild api.ts --platform=node --bundle --outfile=lambda/index.cjs
-vite v6.4.6 building for production...
-transforming...
-node_modules/lucide-react/dist/esm/context.mjs (2:0): Module level directives cause errors when bundled, "use client" in "node_modules/lucide-react/dist/esm/context.mjs" was ignored.
-node_modules/lucide-react/dist/esm/Icon.mjs (2:0): Module level directives cause errors when bundled, "use client" in "node_modules/lucide-react/dist/esm/Icon.mjs" was ignored.
-✓ 2318 modules transformed.
-rendering chunks...
-computing gzip size...
-dist/index.html                                                     1.47 kB │ gzip:   0.73 kB
-dist/assets/index-ZbmZDZ14.css                                     60.44 kB │ gzip:  17.82 kB
-dist/assets/leaflet-zdHhRoWp.js                                   149.70 kB │ gzip:  43.39 kB
-dist/assets/index-CpETNjWj.js                                     539.23 kB │ gzip: 172.40 kB
-(!) Some chunks are larger than 500 kB after minification. Consider:
-- Using dynamic import() to code-split the application
-- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
-- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 5.70s
-  lambda\index.cjs  1.4mb
-Done in 110ms
-
-2. Unit and DynamoDB Local tests: npm test
-
+Engine, API, concurrency
 > blanket-run@1.0.0 test
 > tsx unit-test.ts && tsx test.ts
+
+PASS multi-shelter pickup, changed capacity, full release and Delhi midnight expiry
+PASS asymmetric road times, unreachable roads, directions, same-stop pairing and encrypted positions
 PASS custody log records the 10 → 4 + 6 story
 PASS donation and return carry time and origin
 PASS sample data has donation times and matching custody logs
@@ -87,34 +68,60 @@ DynamoDB transaction 20 Demo reset
 DynamoDB transaction 21 Pickup claimed
 DynamoDB transaction 22 On the way
 DynamoDB transaction 23 Delivery confirmed
+DynamoDB transaction 24 Demo reset
+DynamoDB transaction 25 Offer updated
+DynamoDB transaction 26 Offer updated
+DynamoDB transaction 27 Donation added
+DynamoDB transaction 28 Offer updated
+DynamoDB transaction 29 Offer updated
+PASS offers, cancellation, private status, verified stock credited once
+DynamoDB transaction 30 Pickup claimed
+DynamoDB transaction 31 Team updated
+DynamoDB transaction 32 Team updated
+DynamoDB transaction 33 Team updated
+DynamoDB transaction 34 On the way
+DynamoDB transaction 35 Delivery confirmed
+PASS team consent, private chat, single carrier, location stop and handoff cutoff
 PASS signed-in identity overrides the request body
 
-3. Browser test in Chrome: npm run test:ui
-Five tabs signed in through the page. The winning volunteer can vary between runs.
-
-> blanket-run@1.0.0 test:ui
-> node browser.cjs
-PASS sign-in, wrong password, mobile inventory, receipt grammar, seeded reroute and cross-session reset
-Pickup claimed · Aarav · 10 blankets · Karol Bagh Hub Already claimed. Choose another pickup below.
-route change alert in 1931 ms
-UI PASS
-
-4. Offline practice page: npm run standalone, then npm run test:practice
-
+Offline exercise
 > blanket-run@1.0.0 standalone
 > node standalone.mjs
+
 Standalone practice saved in dist/practice.html
+
 > blanket-run@1.0.0 test:practice
 > node practice-test.cjs dist/practice.html
+
 PASS comparison thresholds and coordinator approval, practice 10 → 4 + 6, timing export, clean reload and no backend traffic
 
-5. AWS SAM proof: npm run proof
-The packaged Lambda read the board left by the browser test. Output of receipt.ts; SAM runtime logs omitted.
-The ledger is 237 because the browser test also logged a 7-blanket donation.
+Field workflow with external map requests blocked
+> blanket-run@1.0.0 test:field
+> node field-test.cjs
 
-> sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json | tsx receipt.ts
-HTTP 200  |  Board revision 195
-Receipt D0F9EB97  |  Aarav
+PASS donor geolocation, one blanket, coordinated intake, QR receipt and matching donor code
+PASS run invitation, partner acceptance, chat, dial link, sole carrier controls and unavailable router fallback
+PASS two simulated GPS fixes decrypted across browsers, then explicit revocation
+PASS one blanket delivered and tracked, chat closed, 360px layouts
+
+Optional live road checks with LIVE_MAP=1
+PASS live dashboard route and two-stop road matrix 15.6 km · about 20 min by road
+PASS live OSRM route and street tiles 3.7 km · about 6 min by road
+Timing reflects the road service response for example points, without live traffic. Browser fixes were simulated. The dialer link was checked without placing a phone call.
+
+Five-session browser test
+> blanket-run@1.0.0 test:ui
+> node browser.cjs
+
+PASS sign-in, wrong password, mobile inventory, receipt grammar, seeded reroute and cross-session reset
+Pickup claimed · Aarav · 10 blankets · Karol Bagh Hub Already claimed. Choose another pickup below.
+route change alert in 1397 ms
+UI PASS
+
+Local Lambda readback after the five-session test
+The isolated SAM invocation used the same packaged handler with a local table override. Only receipt.ts output is included below. The seven-item QR exercise follows the 230-item race. The resulting count is 237. The earlier recorded race in the video used a separate board, without the QR exercise.
+HTTP 200  |  Board revision 73
+Receipt B451897D  |  Aarav
 Paharganj Shelter       4 received
 Yamuna Night Shelter    6 received
 Total received          10 blankets

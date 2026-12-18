@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   Warehouse,
-  HeartHandshake,
-  Truck,
+  Route,
   Maximize2,
   Minimize2,
   Minus,
@@ -13,6 +12,8 @@ import {
   Heart,
 } from "lucide-react";
 import { type Board, get, sum, incoming, type Place } from "./model";
+import { tiles } from "./street";
+import { roadPlan, routeStops } from "./roads";
 import { practice } from "./practice";
 export default function Delhi({
   s,
@@ -25,8 +26,40 @@ export default function Delhi({
 }) {
   const ref = useRef<HTMLDivElement>(null),
     map = useRef<L.Map | null>(null),
+    [missing, warn] = useState(false),
     [big, set] = useState(false),
     [layer, choose] = useState("All");
+  const trips = s.runs.filter((r) => r.left && Object.keys(r.alloc).length);
+  const selected = trips.find((r) => r.id === layer);
+  const stops = selected ? routeStops(s, selected) : undefined;
+  const key = JSON.stringify(stops);
+  const [route, show] = useState<Awaited<ReturnType<typeof roadPlan>>>();
+  const [problem, fail] = useState(false);
+  useEffect(() => {
+    let live = true;
+    show(undefined);
+    fail(false);
+    if (stops)
+      roadPlan(stops.start, stops.stops)
+        .then((data) => {
+          if (live) show(data);
+        })
+        .catch(() => {
+          if (live) fail(true);
+        });
+    else if (!["All", "Collections", "Shelters", "In transit"].includes(layer))
+      choose("All");
+    return () => {
+      live = false;
+    };
+  }, [key, layer]);
+  const geography = JSON.stringify([
+    s.points,
+    s.sites,
+    s.bundles,
+    s.needs,
+    s.runs.map((r) => [r.id, r.v]),
+  ]);
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key === "Escape") set(false);
@@ -45,13 +78,17 @@ export default function Delhi({
     }));
     L.control.attribution({ prefix: false }).addTo(m);
     if (!practice)
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution:
-          '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
-        maxZoom: 19,
-      }).addTo(m);
+      tiles(
+        m,
+        () => warn(true),
+        () => warn(false),
+      );
     const coords = (p: Place): L.LatLngTuple => [p.lat, p.lng];
-    const all = [...s.points, ...s.sites].map(coords);
+    const all = stops
+      ? [...(route?.path || []), stops.start, ...stops.stops].map((p) =>
+          Array.isArray(p) ? p : coords(p),
+        )
+      : [...s.points, ...s.sites].map(coords);
     const fit = () => {
       m.invalidateSize();
       m.fitBounds(all, {
@@ -69,7 +106,7 @@ export default function Delhi({
       label: string,
       id?: string,
     ) {
-      if (layer === "In transit" && type !== "truck") return;
+      if (layer === "In transit" && !id) return;
       L.marker(coords(p), {
         title: label,
         icon: L.divIcon({
@@ -91,38 +128,47 @@ export default function Delhi({
         for (let id of Object.keys(r.alloc)) {
           let a = get(s.points, b.point),
             z = get(s.sites, get(s.needs, id).site);
-          const curve = Array.from({ length: 41 }, (_, i): L.LatLngTuple => {
-            let t = i / 40;
-            return [
-              a.lat +
-                (z.lat - a.lat) * t +
-                (Math.abs(z.lat - a.lat) < 0.02 ? 0.019 : 0.003) *
-                  Math.sin(t * Math.PI),
-              a.lng +
-                (z.lng - a.lng) * t +
-                (Math.abs(z.lat - a.lat) < 0.02 ? -0.008 : 0.016) *
-                  Math.sin(t * Math.PI),
-            ];
-          });
-          all.push(...curve);
-          L.polyline(curve, { color: "white", opacity: 0.94, weight: 6 }).addTo(
-            m,
-          );
-          L.polyline(curve, {
+          const link = L.polyline([coords(a), coords(z)], {
             color: "#ad5228",
-            dashArray: "5 6",
-            weight: 3,
+            dashArray: "6 6",
+            weight: 4,
           }).addTo(m);
-          marker(
-            { ...z, lat: curve[20][0], lng: curve[20][1] },
-            "truck",
-            <Truck size={17} />,
-            r.who + " → " + z.name,
-            r.id,
-          );
+          link
+            .bindTooltip(
+              Object.assign(document.createElement("span"), {
+                textContent: r.who + " → " + z.name + " · View run",
+              }),
+            )
+            .on("click", () => run(r.id));
+          if (layer === "In transit")
+            marker(
+              z,
+              "home",
+              <Route size={17} />,
+              r.who + " → " + z.name,
+              r.id,
+            );
         }
       }
-    if (layer !== "Shelters")
+    if (stops && selected) {
+      if (route) {
+        L.polyline(route.path, { weight: 8, color: "white" }).addTo(m);
+        L.polyline(route.path, { weight: 5, color: "#1763bf" })
+          .addTo(m)
+          .on("click", () => run(selected.id));
+      }
+      marker(
+        stops.start,
+        "hub",
+        <Route size={17} />,
+        stops.start.name,
+        selected.id,
+      );
+      (route?.sorted || stops.stops).forEach((p, i) =>
+        marker(p, "home", <b>{i + 1}</b>, p.name, selected.id),
+      );
+    }
+    if (!stops && layer !== "Shelters")
       s.points.forEach((p) =>
         marker(
           p,
@@ -138,7 +184,7 @@ export default function Delhi({
             " available",
         ),
       );
-    if (layer !== "Collections")
+    if (!stops && layer !== "Collections")
       s.sites.forEach((p) =>
         marker(
           p,
@@ -160,7 +206,7 @@ export default function Delhi({
       obs.disconnect();
       m.remove();
     };
-  }, [s.rev, layer]);
+  }, [geography, layer, route]);
   return (
     <section className={"panel map " + (big ? "full" : "")}>
       <div className="heading">
@@ -174,6 +220,15 @@ export default function Delhi({
           <option>Collections</option>
           <option>Shelters</option>
           <option>In transit</option>
+          {!practice && trips.length > 0 && (
+            <optgroup label="Driving routes">
+              {trips.map((r) => (
+                <option value={r.id} key={r.id}>
+                  Roads · {r.who} · {r.left} items
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <button
           className="icon"
@@ -194,20 +249,37 @@ export default function Delhi({
           </button>
         </div>
       </div>
-      <div className="legend">
-        <span>
-          <Warehouse />
-          Collection point
-        </span>
-        <span>
-          <Heart fill="currentColor" />
-          Shelter
-        </span>
-        <span>
-          <Truck />
-          In transit
-        </span>
-      </div>
+      {missing && (
+        <small role="status">
+          Street tiles unavailable. Open a run for directions.
+        </small>
+      )}
+      {selected ? (
+        <button className="legend roadLabel" onClick={() => run(selected.id)}>
+          <Route />
+          {selected.who} ·{" "}
+          {route
+            ? route.km + " km · ~" + route.minutes + " min · OSRM"
+            : problem
+              ? "Roads unavailable · View run"
+              : "Finding roads…"}
+        </button>
+      ) : (
+        <div className="legend">
+          <span>
+            <Warehouse />
+            Collection point
+          </span>
+          <span>
+            <Heart fill="currentColor" />
+            Shelter
+          </span>
+          <span>
+            <Route />
+            Assigned stops
+          </span>
+        </div>
+      )}
     </section>
   );
 }

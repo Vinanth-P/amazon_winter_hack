@@ -1,0 +1,240 @@
+.give,
+.follow {
+  width: min(100%, 1110px);
+  margin: 0 auto;
+  padding: clamp(32px, 5vw, 80px) var(--land-pad);
+  display: grid;
+  gap: clamp(28px, 6vw, 76px);
+  grid-template-columns: 1.1fr 1fr;
+  align-items: start;
+  align-content: start;
+}
+.give > *,
+.fieldStack > *,
+.tripTools > * {
+  min-width: 0;
+}
+.give h1,
+.follow h1 {
+  font:
+    650 clamp(34px, 4vw, 56px)/1.07 "Instrument Sans Variable",
+    sans-serif;
+  letter-spacing: -0.045em;
+  margin: 10px 0 22px;
+}
+.give p,
+.desk p,
+.fieldStack small,
+.tripTools small,
+.follow p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.eyebrow,
+.offerCode {
+  font:
+    14px "DM Mono",
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.offerCode {
+  font-size: 32px;
+}
+.fieldStack,
+.tripTools,
+.runChat,
+.legList {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.fieldStack label:not(.consent) {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.fieldStack :is(input:not([type="checkbox"]), select),
+.tripTools input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--field);
+  background: var(--paper);
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.fieldStack small,
+.tripTools small {
+  font-size: 12px;
+  display: block;
+}
+.giftFields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(85px, 1fr);
+  gap: 15px;
+}
+.consent,
+.desk h2,
+.give h2,
+.textLink,
+.tripLinks {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.consent {
+  align-items: flex-start;
+  line-height: 1.55;
+}
+.consent input {
+  height: 18px;
+  width: 18px;
+  flex: none;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+.give aside,
+.desk {
+  padding: clamp(16px, 2vw, 25px);
+}
+.desk {
+  margin-bottom: 22px;
+}
+.desk h2 {
+  margin-bottom: 5px;
+}
+.deskRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.deskRow .actions,
+.give .actions {
+  flex-wrap: wrap;
+}
+.textLink {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--accent);
+  min-height: 32px;
+  text-align: left;
+}
+.textLink:hover {
+  text-decoration: underline;
+}
+.streetMap {
+  border-radius: 10px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.streetMap > div {
+  height: clamp(200px, 29vh, 350px);
+  width: 100%;
+}
+.give .streetMap > div,
+.follow .streetMap > div {
+  height: clamp(265px, 39vh, 480px);
+}
+.streetPin {
+  background: #104092;
+  border: 2px solid white;
+  border-radius: 50%;
+  color: white;
+  display: grid;
+  place-items: center;
+  font:
+    bold 13px Inter,
+    sans-serif;
+  box-shadow: 0 2px 8px #0005;
+}
+.tripTools {
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  font-size: 13px;
+  align-content: start;
+}
+.tripTools summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+  padding-block: 6px;
+}
+.tripTools summary svg {
+  display: inline;
+  margin-right: 4px;
+}
+.tripTools[open] > summary {
+  margin-bottom: 10px;
+}
+.tripLinks {
+  flex-wrap: wrap;
+}
+.tripLinks input {
+  flex: 1;
+}
+.legList {
+  gap: 6px;
+}
+.legList span {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.runChat {
+  gap: 6px;
+}
+.runChat > div {
+  background: var(--raised);
+  border-radius: 10px;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+}
+.runChat b {
+  font-size: 11px;
+  color: var(--accent);
+}
+.follow {
+  grid-template-columns: 1fr;
+  max-width: 740px;
+  gap: 16px;
+}
+.runCard {
+  align-content: start;
+}
+@media (max-width: 780px) {
+  .give {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .give aside {
+    margin-bottom: 32px;
+  }
+  .tripTools input,
+  .fieldStack input {
+    font-size: 16px;
+  }
+}
+.land a.link.primary {
+  color: var(--on-action);
+}
+.map .heading select {
+  max-width: 42%;
+  min-width: 0;
+}
+.roadLabel {
+  justify-content: center;
+  color: var(--accent);
+  gap: 8px;
+}
+.give .textLink {
+  justify-content: flex-start;
+}

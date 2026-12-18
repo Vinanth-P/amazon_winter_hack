@@ -46,3 +46,11 @@ The browser used a local Node server. Now AWS SAM invokes the packaged Lambda ag
 
 Forty blankets available, ten delivered. All two hundred and thirty items accounted for. One pickup, two shelters, and a receipt for every blanket.
 
+## Donor drop-off
+
+A separate trial starts with one blanket. A donor picks a hub. Only a verified drop-off adds stock and unlocks the tracking receipt.
+
+## Two people, one carrier
+
+Aarav invites Meera. They agree where to meet and get driving directions. Two volunteers can travel together, while one stays accountable.
+

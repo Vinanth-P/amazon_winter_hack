@@ -29,7 +29,12 @@ const shelterUsers = [
 ];
 /** Sign-in accounts. Cognito usernames map to the identities the engine checks. */
 export const accounts: Account[] = [
-  { username: "ananya", who: "Ananya", role: "Coordinator", name: "Ananya Singh" },
+  {
+    username: "ananya",
+    who: "Ananya",
+    role: "Coordinator",
+    name: "Ananya Singh",
+  },
   ...people.map((p) => ({
     username: p.toLowerCase(),
     who: p,
@@ -81,6 +86,11 @@ export type Need = {
   time: number;
 };
 export type Run = {
+  team?: {
+    partner: string;
+    joined: boolean;
+    chat: { who: string; text: string; time: number }[];
+  };
   id: string;
   b: string;
   who: string;
@@ -92,7 +102,18 @@ export type Run = {
   returned: number;
   log?: LogEntry[];
 };
+export type Offer = {
+  id: string;
+  item: string;
+  q: number;
+  point: string;
+  due: number;
+  bundle?: string;
+  state:
+    "Pending" | "Accepted" | "Declined" | "Cancelled" | "Received" | "Expired";
+};
 export type Board = {
+  offers?: Offer[];
   points: Place[];
   sites: Place[];
   bundles: Bundle[];
@@ -128,15 +149,24 @@ export function matches(s: Board, b: Bundle) {
         a.n.time - b.n.time,
     );
 }
-export function propose(s: Board, r: Run) {
-  let left = free(r),
-    add: Record<string, number> = {};
-  for (let { room, n } of matches(s, get(s.bundles, r.b))) {
+function allocate(candidates: ReturnType<typeof matches>, left: number) {
+  const add: Record<string, number> = {};
+  for (const { room, n } of candidates) {
     if (!left) break;
     add[n.id] = Math.min(left, room);
     left -= add[n.id];
   }
   return add;
+}
+export function propose(s: Board, r: Run) {
+  return allocate(matches(s, get(s.bundles, r.b)), free(r));
+}
+export function pickupPlan(s: Board, b: Bundle): Record<string, number> {
+  const options = matches(s, b);
+  const one = options.find((x) => x.room >= b.q);
+  if (one) return { [one.n.id]: b.q };
+  const plan = allocate(options, b.q);
+  return sum(Object.values(plan)) === b.q ? plan : {};
 }
 export function counts(s: Board, item?: string) {
   const bundles = s.bundles.filter((b) => !item || b.item === item),
@@ -198,8 +228,7 @@ export function seed(): Board {
   // combine duplicate shelter/item needs
   needs[5].site = "s3";
   needs[8].site = "s2";
-  const siteOf = (n: string) =>
-    get(sites, get(needs, n).site).name;
+  const siteOf = (n: string) => get(sites, get(needs, n).site).name;
   const runs: Run[] = bundles.slice(7).map((b, i) => {
     const to = i === 4 ? sites[3].name : siteOf("n" + (5 + i));
     const [claimed, collected] = [[1], [2], [20, 6], [25, 10], [40, 30]][i];
