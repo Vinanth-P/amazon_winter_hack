@@ -410,7 +410,7 @@ console.log("Completed runs:", completedRuns, "/", targetRuns);
 console.log("Error / non-2xx count:", errorCount);
 console.log("Final board size (bytes):", finalBoard.plainBytes);
 console.log(
-  "Wire bytes / signed-in screen / min (unchanged):",
+  "Response body bytes / signed-in screen / min (unchanged):",
   wireBytesPerScreenPerMin,
   "(" + (wireBytesPerScreenPerMin / 1024).toFixed(2) + " KB across " + quietPolls + " quiet polls)",
 );
