@@ -101,6 +101,7 @@ async function login(p, role, name) {
       );
     }
     await btn(a, "Release claim").click();
+    await btn(a, "Confirm release").click();
     await a
       .getByText(/Claim released/)
       .first()

@@ -128,6 +128,22 @@ const resetRes = await request("POST", "/api/reset", {
 if (resetRes.status !== 200)
   throw new Error("Reset failed: " + JSON.stringify(resetRes.data));
 
+const initial = await request("GET", "/api/board", {
+  token: await token(coordinator.username),
+});
+if (initial.status !== 200) throw new Error("Night setup could not read the board");
+const seed = initial.data as Board;
+for (const run of seed.runs) {
+  if (!run.left || !seed.bundles.some(b=>b.id===run.b && b.state==="Reserved")) continue;
+  const owner = volunteers.find(v=>v.who===run.who);
+  if (!owner) throw new Error("Demo claim has no matching owner");
+  const released=await request("POST","/api/runs/"+run.id+"/release",{
+    token: await token(owner.username),
+    body: {op:randomUUID(), v:run.v},
+  });
+  if(released.status!==200)throw new Error("Could not release the demo reservation");
+}
+
 const probe = await request("GET", "/api/board?rev=0", {
   token: await token(coordinator.username),
 });

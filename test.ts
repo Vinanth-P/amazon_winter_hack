@@ -13,6 +13,7 @@ import {
   propose,
   incoming,
   get,
+  people,
   type Board,
   seed,
 } from "./model";
@@ -104,6 +105,19 @@ assert.deepEqual(counts(await read()), [118, 26, 36, 50, 230]);
 console.log(
   "PASS 10 → 4 + 6, custody, shelter identity, idempotent pickup and handoff",
 );
+await post("/reset", {}, "admin");
+{
+  const results = await Promise.allSettled([
+    claim(),
+    post("/bundles/b1/claim", { need: "n3" }),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const conflict = results.find((r) => r.status === "rejected")!;
+  assert.equal(conflict.reason.message, "Finish or release your current pickup first.");
+  const board = await read();
+  assert.equal(board.runs.filter((r) => r.who === "Aarav" && r.left).length, 1);
+  console.log("PASS simultaneous claims by one volunteer reserve just one bundle");
+}
 await post("/reset", {}, "admin");
 const other = randomUUID();
 await post(
@@ -293,6 +307,20 @@ assert.equal(
 );
 for (const user of [undefined, "isha", "paharganj"])
   assert.equal((await view("/board", user)).runs[0].team, undefined);
+{
+  const board: Board = await view("/board");
+  assert(board.runs.every((r) => r.who === "A volunteer"));
+  assert.match(board.events[0].detail, /^A volunteer · 10 blankets/);
+  const tracking = await view("/track/" + trackingCode("b0"));
+  for (const name of people) {
+    assert(!JSON.stringify(board).includes(name), "Public board disclosed " + name);
+    assert(!JSON.stringify(tracking).includes(name), "Tracking disclosed " + name);
+  }
+  const signedIn: Board = await view("/board", "ananya");
+  assert.equal(signedIn.runs[0].who, "Aarav");
+  assert.match(signedIn.events[0].detail, /^Aarav · 10 blankets/);
+  console.log("PASS anonymous runs, activity and tracking hide volunteer names");
+}
 assert.equal(
   (await view("/board", "aarav")).runs[0].team.chat[0].text,
   "At the hub",
@@ -413,6 +441,7 @@ console.log(
   });
   assert.equal(archTrackRes.statusCode, 200);
   const archSlice: Board = JSON.parse(archTrackRes.body);
+  assert(!archTrackRes.body.includes("Asha"));
   assert.equal(
     status(archSlice, findByCode(archSlice, b11Code)!),
     "Delivered · 40 to Nizamuddin Shelter",

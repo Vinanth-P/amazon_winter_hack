@@ -21,6 +21,8 @@ export const needsRenewal = (expires: number, now: number) =>
   expires - now < 60_000;
 
 type Tokens = { AccessToken: string; RefreshToken?: string; ExpiresIn: number };
+class NotAuthorized extends Error {}
+export class RenewalUnavailable extends Error {}
 
 async function initiate(
   flow: "USER_PASSWORD_AUTH" | "REFRESH_TOKEN_AUTH",
@@ -45,15 +47,23 @@ async function initiate(
     throw new Error("Can't reach sign-in. Check your connection and try again.");
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok)
+  if (!res.ok) {
+    const code = String(body?.__type).split("#").at(-1);
+    if (code === "NotAuthorizedException")
+      throw new NotAuthorized("Wrong account or password");
     throw new Error(
-      /NotAuthorized|UserNotFound/.test(String(body.__type))
+      code === "UserNotFoundException"
         ? "Wrong account or password"
         : "Sign-in isn't available right now. Try again.",
     );
-  if (body.ChallengeName || !body.AuthenticationResult)
+  }
+  const tokens = body?.AuthenticationResult;
+  if (body?.ChallengeName || !tokens)
     throw new Error("This account needs setup. Run npm run auth:setup.");
-  return body.AuthenticationResult;
+  if (!tokens.AccessToken || typeof tokens.AccessToken !== "string" ||
+      !Number.isFinite(tokens.ExpiresIn) || tokens.ExpiresIn <= 0)
+    throw new Error("Sign-in isn't available right now. Try again.");
+  return tokens;
 }
 
 /** Signs in with Cognito. The caller saves the session. */
@@ -82,29 +92,53 @@ export function loadSession(): Session | null {
     return null;
   }
 }
-export const saveSession = (s: Session) =>
-  sessionStorage.setItem(key, JSON.stringify(s));
-export const clearSession = () => sessionStorage.removeItem(key);
+type Renewal = {
+  pending?: Promise<string | null>;
+  retryAt: number;
+  delay: number;
+};
+let renewal: Renewal | undefined;
 
-let renewing: Promise<string | null> | null = null;
+export function saveSession(s: Session) {
+  sessionStorage.setItem(key, JSON.stringify(s));
+  renewal = undefined;
+}
+export function clearSession() {
+  sessionStorage.removeItem(key);
+  renewal = undefined;
+}
+
 /** A current access token, renewed quietly when it is about to expire. */
 export async function accessToken(): Promise<string | null> {
   const s = loadSession();
   if (!s) return null;
   if (!needsRenewal(s.expires, Date.now())) return s.access;
   if (!s.refresh) return null;
-  renewing ??= initiate("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: s.refresh })
+  const current: Renewal = renewal ??= { retryAt: 0, delay: 1000 };
+  if (Date.now() < current.retryAt) throw new RenewalUnavailable();
+  current.pending ??= initiate("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: s.refresh })
     .then((t) => {
+      if (current !== renewal) return null;
       saveSession({
         ...s,
         access: t.AccessToken,
+        refresh: t.RefreshToken ?? s.refresh,
         expires: Date.now() + t.ExpiresIn * 1000,
       });
       return t.AccessToken;
     })
-    .catch(() => null)
+    .catch((cause) => {
+      if (current !== renewal) return null;
+      if (cause instanceof NotAuthorized) {
+        clearSession();
+        return null;
+      }
+      current.retryAt = Date.now() + current.delay;
+      current.delay = Math.min(current.delay * 2, 8000);
+      throw new RenewalUnavailable("Reconnecting", { cause });
+    })
     .finally(() => {
-      renewing = null;
+      current.pending = undefined;
     });
-  return renewing;
+  return current.pending;
 }

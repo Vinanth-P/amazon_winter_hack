@@ -234,6 +234,12 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       b.state === "Available",
       "Already claimed. Choose another pickup below.",
     );
+    check(
+      !s.runs.some(
+        (r) => r.who === who && r.left && get(s.bundles, r.b).state === "Reserved",
+      ),
+      "Finish or release your current pickup first.",
+    );
     let alloc: Record<string, number>;
     if (x.alloc) {
       alloc = pickupPlan(s, b);

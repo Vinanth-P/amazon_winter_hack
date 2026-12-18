@@ -240,14 +240,20 @@ export async function dispatch(path: string, x: any = {}) {
   }
   throw Error("Busy. Retry shortly.");
 }
+const named = ["Pickup claimed", "Claim released", "Claim expired", "On the way", "Volunteer arrived", "Arrival cancelled", "Route updated", "Return confirmed"];
 function boardFor(s: Board, me?: Account) {
   if (me?.role === "Coordinator") return s;
   const { offers, ...board } = s;
+  const anonymous = "A volunteer";
   return {
     ...board,
+    events: me ? s.events : s.events.map((e) =>
+      named.includes(e.title) ? { ...e, detail: e.detail.replace(/^.*?(?= · |$)/, anonymous) } : e,
+    ),
     runs: s.runs.map(({ team, ...r }) => {
+      if (!me) return { ...r, who: anonymous };
       if (
-        me?.role === "Volunteer" &&
+        me.role === "Volunteer" &&
         team &&
         (me.who === r.who || me.who === team.partner)
       )

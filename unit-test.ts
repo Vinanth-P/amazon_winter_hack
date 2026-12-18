@@ -29,6 +29,25 @@ const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
 {
   const s = seed();
+  const reserve = (id: string, need: string, op: string, who = "Aarav") =>
+    apply(s, "/bundles/" + id + "/claim", { ...volunteer, who, need, op }, t0);
+  reserve("b0", "n0", "first");
+  assert.throws(
+    () => reserve("b1", "n3", "second"),
+    { message: "Finish or release your current pickup first." },
+  );
+  assert.equal(get(s.bundles, "b1").state, "Available");
+  apply(s, "/runs/first/release", { ...volunteer, v: 1 }, t0);
+  reserve("b0", "n0", "other", "Meera");
+  reserve("b1", "n3", "second");
+  apply(s, "/runs/second/pickup", { ...volunteer, v: 1 }, t0);
+  reserve("b3", "n4", "third");
+  assert.equal(get(s.bundles, "b1").state, "In transit");
+  assert.equal(get(s.bundles, "b3").state, "Reserved");
+  console.log("PASS one reservation per volunteer until release or pickup");
+}
+{
+  const s = seed();
   apply(s, "/bundles/b0/claim", {...volunteer, need: "n0", op: "arrival-test"}, t0);
   const run = get(s.runs, "arrival-test");
   const step = (action: string, who = volunteer.who, need = "n0") =>
@@ -535,6 +554,58 @@ function storyBoard(steps = 6) {
   assert.equal(needsRenewal(now + 61_000, now), false);
   assert.equal(needsRenewal(now - 1, now), true);
   console.log("PASS sessions renew within a minute of expiry");
+}
+
+{
+  const { accessToken, clearSession, loadSession, saveSession, RenewalUnavailable } =
+    await import("./session");
+  const expired = { username: "aarav", access: "old", refresh: "valid", expires: 0 };
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const originalFetch = globalThis.fetch;
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+  try {
+    for (const failure of [
+      async () => { throw new TypeError("offline"); },
+      async () => Response.json({ __type: "TooManyRequestsException" }, { status: 400 }),
+      async () => Response.json({ __type: "UserNotFoundException" }, { status: 400 }),
+    ]) {
+      saveSession(expired);
+      globalThis.fetch = failure;
+      await assert.rejects(accessToken(), RenewalUnavailable);
+      assert.deepEqual(loadSession(), expired);
+    }
+    saveSession(expired);
+    globalThis.fetch = async () =>
+      Response.json({ __type: "NotAuthorizedException" }, { status: 400 });
+    assert.equal(await accessToken(), null);
+    assert.equal(loadSession(), null);
+
+    saveSession(expired);
+    const accepted = () =>
+      Response.json({ AuthenticationResult: { AccessToken: "new", ExpiresIn: 3600 } });
+    globalThis.fetch = async () => accepted();
+    const pending = accessToken();
+    clearSession();
+    assert.equal(await pending, null);
+    assert.equal(loadSession(), null);
+    saveSession(expired);
+    assert.equal(await accessToken(), "new");
+    assert.equal(loadSession()?.refresh, "valid");
+    console.log("PASS temporary renewal failures keep sessions and late replies cannot undo sign-out");
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearSession();
+    if (storage) Object.defineProperty(globalThis, "sessionStorage", storage);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
 }
 
 {

@@ -48,12 +48,14 @@
 .tripSteps .complete strong {font-size: 14px; color:var(--muted)}
 .tripSteps li b {font-size: 20px; padding-inline: 6px}
 .tripSteps .current small,.tripSteps .current b {color: var(--accent)}
-.tripDeadline,.chooseStop {grid-column: 2 / -1; justify-self:start}
-.tripDeadline {display:flex; align-items:center; gap:5px; color:var(--warm); font-size:13px; margin-top:6px}
+.chooseStop {grid-column: 2 / -1; justify-self:start}
+.tripReservation {display:flex; align-items:center; justify-content:space-between; gap:0 10px; flex-wrap:wrap; border-bottom:1px solid var(--line)}
+.tripReservation .link {color:var(--muted); font-size:13px}
+.tripDeadline {display:flex; align-items:center; gap:5px; color:var(--warm); font-size:13px}
 .tripDeadline svg {width:15px;height:15px}
-.tripButtons {display:grid;gap:6px}
-.tripButtons button,.tripSteps button,.tripNavigate {min-height:44px}
-.tripButtons button:not(.primary) {color: var(--muted)}
+.releaseConfirm {flex-basis:100%; display:grid; gap:10px; background:var(--raised); border-radius:12px; padding:12px; margin-bottom:12px}
+.releaseConfirm button {color:var(--alert)}
+.tripSteps button,.tripNavigate {min-height:44px}
 .tripNavigate {
   display:flex;
   align-items:center;

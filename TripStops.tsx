@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, Clock3, MapPin, Navigation, Warehouse } from "lucide-react";
 import { get, type Board, type Run } from "./model";
 import { directions, routeStops } from "./roads";
@@ -17,6 +18,7 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
   const bundle = get(board.bundles, run.b);
   const hub = get(board.points, bundle.point);
   const reserved = bundle.state === "Reserved";
+  const [releasing, setReleasing] = useState(false);
   const stops = Object.keys(run.alloc).sort((a,b) => Number(b === current) - Number(a === current));
   const site = (id: string) => get(board.sites, get(board.needs, id).site);
   const target = reserved ? hub : current ? site(current) : undefined;
@@ -24,6 +26,23 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
 
   return (
     <div className="tripSteps">
+      {reserved && (
+        <div className="tripReservation">
+          <span className="tripDeadline"><Clock3 />{hi ? `${deadline} IST तक` : `Collect by ${deadline} IST`}</span>
+          <button className="link" aria-expanded={releasing} onClick={() => setReleasing(!releasing)}>
+            {label(releasing ? "Keep claim" : "Release claim")}
+          </button>
+          {releasing && (
+            <div className="releaseConfirm">
+              <p>{hi ? "इस पिकअप को दूसरे स्वयंसेवकों के लिए उपलब्ध करें?" : "Make this pickup available to other volunteers?"}</p>
+              <button className="secondary" onClick={() => {
+                setReleasing(false);
+                act("release");
+              }}>{label("Confirm release")}</button>
+            </div>
+          )}
+        </div>
+      )}
       <ol>
         <li className={reserved ? "current" : "complete"}>
           <i>{reserved ? <Warehouse /> : <Check />}</i>
@@ -31,7 +50,6 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
             <small>{reserved ? (hi ? "यहाँ से सामान लें" : "Pick up at") : (hi ? "सामान ले लिया" : "Collected")}</small>
             <strong>{label(hub.name)}</strong>
           </div>
-          {reserved && <span className="tripDeadline"><Clock3 />{hi ? `${deadline} IST तक` : `Collect by ${deadline} IST`}</span>}
         </li>
         {run.drops.map((drop, i) => (
           <li key={i} className="complete">
@@ -67,10 +85,7 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
         </div>
       )}
       {reserved ? (
-        <div className="tripButtons">
-          <button className="primary" onClick={() => act("pickup")}>{label("Confirm pickup")}</button>
-          <button onClick={() => act("release")}>{label("Release claim")}</button>
-        </div>
+        <button className="primary" onClick={() => act("pickup")}>{label("Confirm pickup")}</button>
       ) : run.arrivedAtNeed && current ? (
         <div className="waitingReceipt" role="status">
           <Clock3 />

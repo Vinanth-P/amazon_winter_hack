@@ -62,6 +62,7 @@ import {
   accessToken,
   clearSession,
   loadSession,
+  RenewalUnavailable,
   saveSession,
   type Session,
 } from "./session";
@@ -172,8 +173,7 @@ function App({
 
   const [s, set] = useState<Board>(seed),
     [ready, readySet] = useState(practice),
-    [offline, off] = useState(false),
-    [throttled, setThrottled] = useState(false),
+    [connection, setConnection] = useState<"online" | "offline" | "throttled" | "reconnecting">("online"),
     [busy, wait] = useState(false),
     [page, go] = useState(me?.role === "Shelter" ? 3 : 0),
     [role, R] = useState<string>(me ? me.role : roles[1]),
@@ -187,6 +187,7 @@ function App({
   const [search, query] = useState(""),
     [category, categorySet] = useState("All items"),
     [runState, runSet] = useState("All");
+  const offline = connection === "offline" || connection === "reconnecting";
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState("");
   const [pickupArea, setPickupArea] = useState("");
@@ -310,20 +311,23 @@ function App({
       notify("This run is no longer on the board. Showing the latest data.");
     }
   }, [modal, selectedRun]);
+  const mounted = useRef(true);
+  function endSession() {
+    if (mounted.current) onSignOut(sessionEnded);
+  }
   async function refresh() {
     try {
       const token = await accessToken();
-      if (!token) return onSignOut(sessionEnded);
+      if (!token) return endSession();
       const q =
         lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
       const resp = await fetch(api + "/board" + q, {
         headers: { Authorization: "Bearer " + token },
         signal: AbortSignal.timeout(5000),
       });
-      if (resp.status === 401) return onSignOut(sessionEnded);
+      if (resp.status === 401) return endSession();
       if (resp.status === 429 || resp.status === 503) {
-        setThrottled(true);
-        off(false);
+        setConnection("throttled");
         return;
       }
       if (!resp.ok) throw Error();
@@ -338,15 +342,14 @@ function App({
         set((old) => (old.rev > data.rev ? old : data));
       }
       readySet(true);
-      setThrottled(false);
-      off(false);
+      setConnection("online");
       T(Date.now());
-    } catch {
-      setThrottled(false);
-      off(true);
+    } catch (error) {
+      setConnection(error instanceof RenewalUnavailable ? "reconnecting" : "offline");
     }
   }
   useEffect(() => {
+    mounted.current = true;
     if (!practice) refresh();
     const i = practice ? undefined : setInterval(refresh, 2000);
     function close(e: KeyboardEvent) {
@@ -354,6 +357,7 @@ function App({
     }
     window.addEventListener("keydown", close);
     return () => {
+      mounted.current = false;
       clearInterval(i);
       window.removeEventListener("keydown", close);
     };
@@ -413,7 +417,7 @@ function App({
       retry.current = { key, op: crypto.randomUUID() };
     try {
       const token = await accessToken();
-      if (!token) return onSignOut(sessionEnded);
+      if (!token) return endSession();
       const res = await fetch(api + path, {
         method: /^\/(requests|points)\//.test(path) ? "PATCH" : "POST",
         headers: {
@@ -423,7 +427,7 @@ function App({
         body: JSON.stringify({ ...x, op: retry.current.op }),
         signal: AbortSignal.timeout(8000),
       });
-      if (res.status === 401) return onSignOut(sessionEnded);
+      if (res.status === 401) return endSession();
       const body = await res.json();
       if (res.status >= 500) throw Error();
       retry.current.key = "";
@@ -438,21 +442,26 @@ function App({
       if (res.ok && (path === "/donations" || path.endsWith("/receive")))
         open("Donation receipt", body.op);
       return res.ok;
-    } catch {
-      off(true);
+    } catch (error) {
+      if (error instanceof RenewalUnavailable) return setConnection("reconnecting");
+      setConnection("offline");
       notify("No confirmation received. Check the board before retrying.");
     } finally {
       wait(false);
     }
   }
+  const connectionNotice = {
+    online: "",
+    reconnecting: t("Reconnecting"),
+    throttled: t("Busy, retrying"),
+    offline: ready
+      ? t("Offline · Showing saved data. Actions paused until reconnection.")
+      : "Dispatch unavailable. Check the local server and DynamoDB.",
+  }[connection];
   if (!ready)
     return (
-      <div className="p-12">
-        {throttled
-          ? "Busy, retrying"
-          : offline
-            ? "Dispatch unavailable. Check the local server and DynamoDB."
-            : "Connecting to Delhi dispatch…"}
+      <div className="p-12" role="status">
+        {connectionNotice || "Connecting to Delhi dispatch…"}
       </div>
     );
   const display = sh ? get(s.sites, who).name : who;
@@ -1083,12 +1092,8 @@ function App({
             </button>
           </div>
         </div>}
-        {(throttled || offline) && (
-          <div className="notice">
-            {throttled
-              ? t("Busy, retrying")
-              : t("Offline · Showing saved data. Actions paused until reconnection.")}
-          </div>
+        {connectionNotice && (
+          <div className="notice" role="status">{connectionNotice}</div>
         )}
         {practice && !vol && <PracticeProgress board={s} steps={steps} hi={hi} />}
         {practice && sh && <button className="secondary mb-4" onClick={() => {
@@ -1114,7 +1119,7 @@ function App({
                   ][page])
                 }
               </h1>
-              {!offline && !throttled && !practice && (
+              {connection === "online" && !practice && (
                 <span className="live">
                   <i />
                   {t("Live")}

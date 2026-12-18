@@ -184,6 +184,26 @@ const { chromium } = require("playwright-core"),
     "PASS sign-in, wrong password, mobile inventory, receipt grammar, seeded reroute and cross-session reset",
   );
   await signIn(w, "meera");
+  const target = (p) =>
+    p
+      .locator(".card")
+      .filter({ hasText: "Karol Bagh Hub" })
+      .filter({ hasText: "10 blankets" })
+      .getByText("Claim pickup");
+  await target(w).click();
+  await btn(w, "Release claim").click();
+  await btn(w, "Keep claim").click();
+  await btn(w, "Confirm pickup").waitFor();
+  await btn(w, "Release claim").click();
+  await btn(w, "Confirm release").waitFor();
+  const publicBoard = await (await fetch(base + "/api/board")).json();
+  assert.equal(publicBoard.bundles.find((b) => b.id === "b0").state, "Reserved");
+  await btn(w, "Confirm release").click();
+  await w.getByRole("status").filter({ hasText: "Claim released" }).waitFor();
+  await btn(w, "Pickups").click();
+  await target(w).waitFor();
+  console.log("PASS release requires confirmation and can be cancelled");
+  await reset();
   await Promise.all(
     pages.map(async (p) => {
       await p.reload();
@@ -199,12 +219,6 @@ const { chromium } = require("playwright-core"),
   await btn(c, "Inventory").click();
   await shot(c, "inventory");
   await btn(c, "Dispatch").click();
-  const target = (p) =>
-    p
-      .locator(".card")
-      .filter({ hasText: "Karol Bagh Hub" })
-      .filter({ hasText: "10 blankets" })
-      .getByText("Claim pickup");
   await pair("before", v, w);
   await Promise.all([target(v).click(), target(w).click()]);
   await Promise.all([v.waitForSelector(".toast"), w.waitForSelector(".toast")]);
@@ -227,6 +241,25 @@ const { chromium } = require("playwright-core"),
     .filter({ hasText: "46 items" })
     .waitFor({ timeout: 3000 });
   await pair("pickup");
+  const session = () => v.evaluate(() => JSON.parse(sessionStorage.getItem("blanket-session")));
+  const before = await session();
+  const reconnecting = v.getByText("Reconnecting", { exact: true });
+  await v.context().setOffline(true);
+  await v.evaluate(() => {
+    const s = JSON.parse(sessionStorage.getItem("blanket-session"));
+    sessionStorage.setItem("blanket-session", JSON.stringify({ ...s, expires: Date.now() - 1 }));
+  });
+  await Promise.all([sleep(20_000), reconnecting.waitFor()]);
+  assert.equal((await session()).username, before.username);
+  assert(await reconnecting.isVisible());
+  assert(await btn(v, "I’ve arrived at the shelter").isDisabled());
+  await v.context().setOffline(false);
+  await reconnecting.waitFor({ state: "hidden" });
+  const renewed = await session();
+  assert.equal(renewed.username, before.username);
+  assert.notEqual(renewed.access, before.access);
+  assert(renewed.expires > Date.now());
+  console.log("PASS expired session renewed after 20 seconds offline");
   // The carrier is looking at another page when the shelter's need drops.
   await btn(v, "Pickups").click();
   await h
@@ -262,6 +295,8 @@ const { chromium } = require("playwright-core"),
   assert(await btn(h, "Confirm receipt · 4").isDisabled());
   await shot(h, "offline");
   await h.context().setOffline(false);
+  await btn(v, "I’ve arrived at the shelter").click();
+  await h.getByText("Volunteer arrived · Check the count").waitFor();
   await btn(h, "Confirm receipt · 4").click();
   await v.getByText(/4 received/).waitFor();
   await pair("first");
