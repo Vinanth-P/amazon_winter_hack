@@ -286,6 +286,12 @@ const { chromium } = require("playwright-core"),
   const donor = await browser.newPage({ viewport: { width: 720, height: 840 } });
   donor.on("pageerror", (e) => errors.push(e.message));
   await donor.goto(base);
+  // The landing must not claim AWS hosting while it runs on this machine.
+  await donor
+    .getByText(
+      "This demo runs the handler on this computer, with DynamoDB Local.",
+    )
+    .waitFor({ timeout: 5000 });
   const sample = await donor
     .getByRole("link", { name: /Follow the sample donation/ })
     .getAttribute("href");

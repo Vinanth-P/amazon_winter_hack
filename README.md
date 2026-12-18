@@ -75,7 +75,7 @@ When the coordinator adds a donation, a receipt shows its tracking code, a QR co
 - Every change sends the access token. The API checks the token's signature against the pool's public keys, and its issuer, client and expiry, with AWS's `aws-jwt-verify`. It also checks that the user is in the group for their role. Who is acting comes from the token, never from the request.
 - The engine then enforces who may do what. Only the volunteer holding a run can collect, reroute or return it, and only the receiving shelter can confirm a delivery.
 
-These limits are deliberate for a judged demo. Reading the board is public, because the landing and tracking pages use it. The demo password is published so anyone can try every role. A signed-in user could change their own demo password; running `npm run auth:setup` again restores every account.
+These limits are deliberate for a judged demo. Reading the board is public, because the landing and tracking pages use it. The demo password is published so anyone can try every role. A signed-in user could use Cognito's API to change their own demo password or delete their account; running `npm run auth:setup` again restores every account.
 
 ## How the data moves
 

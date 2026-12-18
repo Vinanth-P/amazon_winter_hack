@@ -260,6 +260,8 @@ export function Landing({
             Built on AWS: Amazon Cognito signs everyone in, and the API is an
             AWS Lambda handler that saves each change to Amazon DynamoDB in one
             transaction.
+            {api === "/api" &&
+              " This demo runs the handler on this computer, with DynamoDB Local."}
           </p>
         </section>
       </main>
