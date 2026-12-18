@@ -2214,6 +2214,11 @@ footer {
   --wool: #f3e7d3;
   --wool-ink: #1c2434;
   --wool-muted: #596171;
+  --step-ink: #1c2434;
+  --step-muted: #596171;
+  --step-warm: #b8650f;
+  --step-route: #2160bd;
+  --step-done: #0c7d63;
   position: relative;
   z-index: 1;
   width: min(100%, 430px);
@@ -2292,21 +2297,24 @@ footer {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--wool-ink);
+  background: var(--step-ink, var(--ink));
 }
-.steps .reduce::before {
-  background: #b8650f;
+.steps .reduce::before,
+.steps .release::before,
+.steps .expire::before {
+  background: var(--step-warm, var(--warm));
   border-radius: 2px;
   rotate: 45deg;
 }
-.steps .reroute::before {
-  background: #2160bd;
+.steps .reroute::before,
+.steps .return::before {
+  background: var(--step-route, var(--accent));
 }
 .steps .deliver::before {
-  background: #0c7d63;
+  background: var(--step-done, var(--success));
 }
 .steps time {
-  color: var(--wool-muted);
+  color: var(--step-muted, var(--muted));
   font-size: 12px;
 }
 .ticket .status {
@@ -2588,4 +2596,85 @@ footer {
   .steps time {
     display: none;
   }
+}
+
+/* Donor tracking page and the coordinator's donation receipt. */
+.landNav a.primary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 16px;
+  margin-left: 6px;
+  color: var(--on-action);
+}
+.landNav a.primary:hover {
+  background: var(--hover);
+  color: var(--on-action);
+}
+.trackPage {
+  width: min(100% - 2 * var(--land-pad), 640px);
+  margin: 0 auto;
+  padding: clamp(36px, 6vw, 80px) 0 64px;
+}
+.trackPage h1 {
+  font-size: clamp(30px, 4vw, 44px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.trackPage .lede {
+  margin-top: 14px;
+  font-size: 16px;
+}
+.trackPage .ticket {
+  width: 100%;
+  margin-top: 30px;
+  rotate: 0deg;
+}
+.trackPage .track {
+  margin-top: 44px;
+}
+.checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.checked i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.privacy {
+  margin-top: 14px;
+  font-size: 12.5px;
+}
+.ticket.flat {
+  width: 100%;
+  rotate: 0deg;
+  box-shadow: none;
+}
+.qr {
+  display: block;
+  width: 180px;
+  height: 180px;
+  margin: 18px auto 4px;
+  border-radius: 6px;
+}
+.linkText {
+  margin-top: 10px;
+  font-size: 12px;
+  word-break: break-all;
+}
+.runHistory {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.runHistory h3 {
+  margin-bottom: 12px;
+}
+.runHistory .link {
+  margin-top: 14px;
 }

@@ -1,23 +1,10 @@
 // The public front door: what Blanket Run is, who it serves, and sign-in.
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type FormEvent,
-} from "react";
-import {
-  HandHeart,
-  House,
-  Moon,
-  Route,
-  Sun,
-  Warehouse,
-  X,
-} from "lucide-react";
-import { Emblem, Skyline } from "./art";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { HandHeart, House, Route, Warehouse, X } from "lucide-react";
+import { Skyline } from "./art";
+import { Brand, Journey, TrackForm, useThemeButton } from "./parts";
 import { apply } from "./engine";
-import { journey, quantityText, status, trackingCode } from "./journey";
+import { quantityText, status, trackingCode } from "./journey";
 import {
   accounts,
   counts,
@@ -30,14 +17,7 @@ import { signIn, type Session } from "./session";
 
 const api = import.meta.env.VITE_API || "/api";
 const localSignIn = Boolean(import.meta.env.VITE_COGNITO_ENDPOINT);
-export const sampleCode = trackingCode("b0");
 const roles: Account["role"][] = ["Coordinator", "Volunteer", "Shelter"];
-const clock = (t: number) =>
-  new Date(t).toLocaleTimeString("en-IN", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "Asia/Kolkata",
-  });
 
 // The 10 → 4 + 6 story, worked out by the same engine the server runs.
 function exampleReceipt() {
@@ -61,77 +41,12 @@ function exampleReceipt() {
   apply(s, "/runs/example-run/deliver", { role: "Shelter", who: "s1", need: "n1", v: 5 }, at(51));
   const gift = s.bundles.find((b) => b.id === "example-gift")!;
   return {
+    s,
+    gift,
     code: trackingCode(gift.id),
     what: quantityText(gift.q, gift.item) + " from Karol Bagh Hub",
-    steps: journey(s, gift),
     status: status(s, gift),
   };
-}
-
-export function useThemeButton() {
-  const [night, setNight] = useState(
-    document.documentElement.dataset.theme !== "day",
-  );
-  function flip() {
-    const mode = night ? "day" : "night";
-    document.documentElement.dataset.theme = mode;
-    try {
-      localStorage.setItem("blanket-theme", mode);
-    } catch {}
-    setNight(!night);
-  }
-  return (
-    <button
-      type="button"
-      className="theme"
-      title={night ? "Use light mode" : "Use dark mode"}
-      aria-label={night ? "Use light mode" : "Use dark mode"}
-      onClick={flip}
-    >
-      {night ? <Sun /> : <Moon />}
-    </button>
-  );
-}
-
-export function Brand() {
-  return (
-    <a className="landBrand" href="./">
-      <Emblem />
-      Blanket Run
-    </a>
-  );
-}
-
-export function TrackForm({ initial = "" }: { initial?: string }) {
-  const [code, setCode] = useState(initial);
-  function go(e: FormEvent) {
-    e.preventDefault();
-    if (code.trim())
-      location.href = "?track=" + encodeURIComponent(code.trim());
-  }
-  return (
-    <form className="track" id="track" onSubmit={go}>
-      <label>
-        Track a donation
-        <span className="trackRow">
-          <input
-            name="code"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder={"Tracking code, like " + sampleCode}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button className="secondary" type="submit">
-            Track
-          </button>
-        </span>
-      </label>
-      <a className="link" href={"?track=" + sampleCode}>
-        Follow the sample donation {sampleCode}
-      </a>
-    </form>
-  );
 }
 
 export function Landing({
@@ -218,18 +133,7 @@ export function Landing({
               <p className="code">{receipt.code}</p>
               <p className="what">{receipt.what}</p>
               <div className="perf" aria-hidden="true" />
-              <ol className="steps">
-                {receipt.steps.map((step, i) => (
-                  <li
-                    key={i}
-                    className={step.kind}
-                    style={{ "--i": i } as CSSProperties}
-                  >
-                    <span>{step.text}</span>
-                    <time>{clock(step.time)}</time>
-                  </li>
-                ))}
-              </ol>
+              <Journey s={receipt.s} bundle={receipt.gift} />
               <p className="status">{receipt.status}</p>
             </div>
             <figcaption>

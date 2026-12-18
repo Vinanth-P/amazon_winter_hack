@@ -49,6 +49,9 @@ import {
   type Step,
 } from "./practice";
 import { Landing } from "./landing";
+import { Journey } from "./parts";
+import { DonationReceipt, Tracker } from "./track";
+import { trackingCode } from "./journey";
 import {
   accessToken,
   clearSession,
@@ -310,6 +313,7 @@ function App({
       } else notify(body.error);
       M("");
       await refresh();
+      if (res.ok && path === "/donations") open("Donation receipt", body.op);
     } catch {
       off(true);
       notify("No confirmation received. Check the board before retrying.");
@@ -1333,8 +1337,29 @@ function App({
                 </div>
               ) : modal === "Activity history" ? (
                 feed(true)
+              ) : modal === "Donation receipt" ? (
+                <DonationReceipt s={s} id={selected} />
               ) : modal === "Run details" ? (
-                selectedRun && run(selectedRun)
+                selectedRun && (
+                  <>
+                    {run(selectedRun)}
+                    <div className="runHistory">
+                      <h3>Custody history</h3>
+                      <Journey s={s} bundle={get(s.bundles, selectedRun.b)} />
+                      {!practice && (
+                        <a
+                          className="link"
+                          href={"?track=" + trackingCode(selectedRun.b)}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          Track donation {trackingCode(selectedRun.b)}{" "}
+                          <ArrowUpRight />
+                        </a>
+                      )}
+                    </div>
+                  </>
+                )
               ) : modal === pt?.name ? (
                 point(pt!)
               ) : s.sites.some((p) => p.name === modal) ? (
@@ -1452,6 +1477,8 @@ function Workspace() {
     ) : (
       <PracticeStart start={() => begin(true)} />
     );
+  const tracking = new URLSearchParams(location.search).get("track");
+  if (tracking !== null) return <Tracker code={tracking} />;
   const me = session ? account(session.username) : undefined;
   if (!me)
     return (

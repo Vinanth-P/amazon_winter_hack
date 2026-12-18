@@ -270,6 +270,46 @@ const { chromium } = require("playwright-core"),
     ["All items", "118", "26", "36", "50", "230"],
   );
   await shot(c, "audit");
+  // Donors follow a donation by its code, without signing in or seeing names.
+  const donor = await browser.newPage({ viewport: { width: 720, height: 840 } });
+  donor.on("pageerror", (e) => errors.push(e.message));
+  await donor.goto(base);
+  const sample = await donor
+    .getByRole("link", { name: /Follow the sample donation/ })
+    .getAttribute("href");
+  await donor.goto(base + "/" + sample);
+  await donor
+    .getByRole("heading", {
+      level: 1,
+      name: "Delivered · 4 to Paharganj Shelter, 6 to Yamuna Night Shelter",
+    })
+    .waitFor();
+  assert.equal(
+    await donor.locator(".ticket .code").innerText(),
+    decodeURIComponent(sample.split("=")[1]),
+  );
+  await donor.getByText("6 received at Yamuna Night Shelter").first().waitFor();
+  const page = await donor.locator("body").innerText();
+  for (const name of ["Aarav", "Meera"])
+    assert(!page.includes(name), "Tracking page shows a volunteer's name");
+  await shot(donor, "tracker");
+  await donor.goto(base + "/?track=zzzz zzzz");
+  await donor.getByText("No donation found for that code.").waitFor();
+  await donor.close();
+  // A new donation gets a receipt with a tracking code and QR code.
+  await btn(c, "Dispatch").click();
+  await btn(c, "Add donation").first().click();
+  const form = c.getByRole("dialog", { name: "Add donation" });
+  await form.getByLabel("Collection point").selectOption({ label: "Lodhi Road Centre" });
+  await form.getByLabel("Bundle quantity").fill("7");
+  await btn(form, "Add donation").click();
+  const receipt = c.getByRole("dialog", { name: "Donation receipt" });
+  await receipt.getByText(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/).waitFor();
+  await receipt.getByText("7 blankets at Lodhi Road Centre").waitFor();
+  await receipt.locator('img[alt="QR code for the tracking link"]').waitFor();
+  await btn(receipt, "Copy link").waitFor();
+  await shot(c, "receipt");
+  await btn(receipt, "Close").click();
   // A session the API no longer accepts sends the person back to sign in.
   await w.evaluate(() => {
     const s = JSON.parse(sessionStorage.getItem("blanket-session"));
