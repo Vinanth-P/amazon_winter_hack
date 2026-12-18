@@ -26,6 +26,8 @@ import {
 import { archive, familySlice } from "./api";
 import { AuthError, bearer, createVerifier, identityFromClaims } from "./auth";
 import { accessClaims, issuer } from "./scripts/cognito-local";
+import { point, recorded, reverse, route, suggest, useAsk, type Op } from "./location";
+import recordings from "./fixtures/location.json";
 
 const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
@@ -816,6 +818,104 @@ function storyBoard(steps = 6) {
   assert.equal(batch2.length, 6);
   assert.deepEqual(counts(many), beforeBulk);
   console.log("PASS 2h archiving, counts invariance, return families, live slice and 20-family cap");
+}
+
+{
+  const s = seed(),
+    [hub, , rajendra] = s.points,
+    [paharganj, yamuna] = s.sites;
+  let sent: { op: Op; input: any }[] = [],
+    fail = false;
+  useAsk(async (op, input) => {
+    sent.push({ op, input });
+    if (fail) throw Object.assign(Error("Rate exceeded"), { name: "ThrottlingException" });
+    return recorded(op, input);
+  });
+  const raw = (recordings.calls as any[]).filter((c) => c.op === "routes");
+  const near = (a: number[], b: { lat: number; lng: number }) =>
+    Math.hypot(a[0] - b.lat, a[1] - b.lng) < 0.002;
+  const minutes = (c: any) => Math.ceil(c.output.Routes[0].Summary.Duration / 60);
+
+  const [car, first] = route(hub, [paharganj], "car");
+  const r = await car;
+  assert.equal(first, false);
+  assert.equal(r.km, Math.round(raw[0].output.Routes[0].Summary.Distance / 100) / 10);
+  assert.equal(r.minutes, minutes(raw[0]));
+  assert.deepEqual(r.legs, [r.minutes]);
+  assert.deepEqual(r.order, [0]);
+  assert(r.path.length > 50 && near(r.path[0], hub) && near(r.path.at(-1)!, paharganj));
+  assert.deepEqual(
+    sent.map((x) => x.op),
+    ["routes"],
+  );
+  const asked = sent[0].input;
+  assert.deepEqual(
+    [asked.TravelMode, asked.DepartNow, asked.Traffic.Usage, asked.TravelStepType],
+    ["Car", true, "UseTrafficData", "TurnByTurn"],
+  );
+  assert(asked.Languages.includes("en") && asked.Languages.includes("hi"));
+  const exit = raw[0].output.Routes[0].Legs[0].VehicleLegDetails.TravelSteps.find(
+    (x: any) => x.RoundaboutExitStepDetails,
+  );
+  const turn = r.steps[0].find((x) => x.type === "RoundaboutExit")!;
+  assert.deepEqual(
+    [turn.m, turn.exit, turn.en],
+    [exit.Distance, exit.RoundaboutExitStepDetails.RelativeExit, exit.NextRoad.RoadName[0].Value],
+  );
+  assert.match(turn.hi!, /^[\u0900-\u097F ]+$/);
+  assert(r.steps[0].every((x) => x.type && x.m >= 0));
+  assert.equal((await route(hub, [paharganj], "scooter")[0]).minutes, minutes(raw[1]));
+
+  sent = [];
+  const [again, hit] = route(point("28.65103,77.19002"), [paharganj], "car");
+  assert.equal(hit, true);
+  assert.deepEqual(await again, r);
+  assert.equal(sent.length, 0);
+  const now = Date.now;
+  Date.now = () => now() + 301000;
+  assert.equal(route(hub, [paharganj], "car")[1], false);
+  Date.now = now;
+  assert.equal(sent.length, 1);
+
+  sent = [];
+  const best = await route(rajendra, [paharganj, yamuna], "car")[0];
+  assert.deepEqual(
+    sent.map((x) => x.op),
+    ["optimize", "routes"],
+  );
+  assert.deepEqual([...best.order].sort(), [0, 1]);
+  assert.equal(best.legs.length, 2);
+  assert.equal(best.minutes, minutes(raw[2]));
+  assert(near(best.path[0], rajendra) && near(best.path.at(-1)!, [paharganj, yamuna][best.order[1]]));
+  assert.deepEqual(sent[1].input.Origin, [rajendra.lng, rajendra.lat]);
+  assert(best.steps.every((leg) => leg.length > 0));
+  sent = [];
+  const kept = await route(rajendra, [yamuna, paharganj], "car", true)[0];
+  assert.deepEqual(kept.order, [0, 1]);
+  assert.deepEqual(
+    sent.map((x) => [x.op, x.input.Waypoints?.[0].Position]),
+    [["routes", [yamuna.lng, yamuna.lat]]],
+  );
+  assert(near(kept.path[0], rajendra));
+
+  fail = true;
+  await assert.rejects(route(hub, [yamuna], "scooter")[0], { name: "ThrottlingException" });
+  fail = false;
+  const [retry, cachedFailure] = route(hub, [yamuna], "scooter");
+  assert.equal(cachedFailure, false);
+  assert.equal((await retry).legs.length, 1);
+
+  sent = [];
+  const spots = await suggest("Lajpat Nagar")[0];
+  assert(spots.length > 0 && spots.every((x) => x.title && x.lat > 28.4 && x.lat < 28.9 && x.lng > 76.8 && x.lng < 77.4));
+  assert.deepEqual(sent[0].input.Filter.IncludeCountries, ["IND"]);
+  assert(near([sent[0].input.BiasPosition[1], sent[0].input.BiasPosition[0]], { lat: 28.614, lng: 77.209 }));
+  const where = await reverse(paharganj)[0];
+  assert.match(where!.address, /Delhi/);
+  assert.deepEqual(point("28.651049,77.190049"), { lat: 28.651, lng: 77.19 });
+  assert.throws(() => point("51.5,-0.12"), /outside India/);
+  assert.throws(() => point("28.6"), /Invalid location/);
+  console.log("PASS recorded Amazon routes, optimized stops, Hindi steps, 5-minute cache, failures and places");
 }
 
 export { storyBoard };

@@ -16,6 +16,7 @@ import { get, seed, sum, type Board, type Bundle, type Account } from "./model";
 import { apply, expire, check } from "./engine";
 import { family, findByCode, normalizeCode, trackingCode } from "./journey";
 import { authenticate, bearer } from "./auth";
+import { point, reverse, route, suggest } from "./location";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
 const client = new DynamoDBClient(
@@ -318,6 +319,7 @@ export async function handler(event: any) {
   const respond = (
     statusCode: number,
     value: unknown,
+    extra: Record<string, string> = {},
   ): {
     headers: typeof headers & Record<string, string>;
     statusCode: number;
@@ -329,6 +331,7 @@ export async function handler(event: any) {
       return {
         headers: {
           ...headers,
+          ...extra,
           "Content-Encoding": "gzip",
           Vary: "Accept-Encoding",
         },
@@ -336,12 +339,14 @@ export async function handler(event: any) {
         body: gzipSync(json).toString("base64"),
         isBase64Encoded: true,
       };
-    return { headers, statusCode, body: json };
+    return { headers: { ...headers, ...extra }, statusCode, body: json };
   };
   try {
     check(
       method === "GET"
         ? path === "/board" ||
+          path === "/route" ||
+          /^\/places\/(suggest|reverse)$/.test(path) ||
           /^\/(offers|beacons)\/[\w-]+$/.test(path) ||
           (/^\/track\/[^/]*$/.test(path) && path.length <= 80)
         : method === "PATCH"
@@ -361,6 +366,35 @@ export async function handler(event: any) {
     }
     check(x && typeof x === "object" && !Array.isArray(x), "Invalid request");
     const ok = (value: unknown) => respond(200, value);
+    if (path === "/route") {
+      await authenticate(event.headers);
+      const start = point(query.start),
+        stops = String(query.stops).split("|").map(point),
+        mode = query.mode || "car";
+      check(stops.length <= 8, "Too many stops");
+      check(mode === "car" || mode === "scooter", "Choose car or scooter");
+      const [answer, hit] = route(start, stops, mode, query.keep === "1");
+      try {
+        return respond(200, await answer, { "X-Cache": hit ? "hit" : "miss" });
+      } catch (e) {
+        console.error(e);
+        return respond(503, { error: "Road route unavailable" });
+      }
+    }
+    if (path.startsWith("/places/")) {
+      const text = String(query.q ?? "").trim();
+      if (path.endsWith("/suggest"))
+        check(text.length >= 3 && text.length <= 80, "Type at least 3 letters");
+      const [answer, hit] = path.endsWith("/suggest")
+        ? suggest(text)
+        : reverse(point(query.at));
+      try {
+        return respond(200, await answer, { "X-Cache": hit ? "hit" : "miss" });
+      } catch (e) {
+        console.error(e);
+        return respond(503, { error: "Address search unavailable" });
+      }
+    }
     if (path.startsWith("/beacons/")) {
       const id = path.split("/")[2];
       return ok(

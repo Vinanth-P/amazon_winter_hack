@@ -20,4 +20,5 @@ process.env.TABLE = "BlanketPreview";
 process.env.AWS_SAM_LOCAL = "true";
 process.env.PORT = "5188";
 process.env.COGNITO_LOCAL_PORT = "9245";
+process.env.LOCATION ||= "amazon";
 await import("./dev-local");

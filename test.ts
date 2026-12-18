@@ -536,5 +536,48 @@ console.log(
   console.log("PASS SEED=places omits demo runs and bundles while /reset keeps demo seed");
 }
 
+{
+  const { recorded, useAsk } = await import("./location");
+  let down = false;
+  useAsk(async (op, input) => {
+    if (down) throw Object.assign(Error("No route"), { name: "ValidationException" });
+    return recorded(op, input);
+  });
+  const load = (path: string, query: Record<string, string>, user?: string) =>
+    handler({
+      path,
+      httpMethod: "GET",
+      queryStringParameters: query,
+      headers: user ? { authorization: "Bearer " + user } : {},
+    });
+  const trip = { start: "28.651,77.19", stops: "28.644,77.216", mode: "scooter" };
+  assert.equal((await load("/route", trip)).statusCode, 401);
+  const fresh = await load("/route", trip, "aarav");
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  assert.equal(fresh.headers["X-Cache"], "miss");
+  const answer = JSON.parse(fresh.body);
+  assert(answer.minutes > 0 && answer.km > 0 && answer.path.length && answer.steps[0].length);
+  const again = await load("/route", { ...trip, start: "28.65102,77.19004" }, "riya");
+  assert.deepEqual([again.headers["X-Cache"], again.body], ["hit", fresh.body]);
+  for (const bad of [{ stops: "" }, { start: "51.5,-0.12" }, { mode: "truck" }]) {
+    const res = await load("/route", { ...trip, ...bad }, "aarav");
+    assert.equal(res.statusCode, 409, res.body);
+  }
+  down = true;
+  const failed = await load("/route", { ...trip, mode: "car" }, "aarav");
+  assert.deepEqual(
+    [failed.statusCode, JSON.parse(failed.body).error],
+    [503, "Road route unavailable"],
+  );
+  down = false;
+  const found = await load("/places/suggest", { q: "Lajpat Nagar" });
+  assert.equal(found.statusCode, 200);
+  assert(JSON.parse(found.body)[0].lat > 28);
+  assert.equal((await load("/places/suggest", { q: "La" })).statusCode, 409);
+  const address = await load("/places/reverse", { at: "28.644,77.216" });
+  assert.match(JSON.parse(address.body).address, /Delhi/);
+  console.log("PASS signed-in routes, shared 5-minute cache, bad input, route failure and anonymous address search");
+}
+
 useVerifier(null);
 console.log("PASS signed-in identity overrides the request body");
