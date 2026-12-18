@@ -227,6 +227,8 @@ const { chromium } = require("playwright-core"),
     .filter({ hasText: "46 items" })
     .waitFor({ timeout: 3000 });
   await pair("pickup");
+  // The carrier is looking at another page when the shelter's need drops.
+  await btn(v, "Pickups").click();
   await h
     .locator(".card")
     .filter({ hasText: "10 outstanding" })
@@ -236,8 +238,18 @@ const { chromium } = require("playwright-core"),
   await pair("edit");
   const start = Date.now();
   await btn(h, "Save changes").click();
-  await btn(v, "Accept new route").waitFor({ timeout: 3000 });
-  console.log("redistribution visible in", Date.now() - start, "ms");
+  await v
+    .getByRole("status")
+    .filter({
+      hasText:
+        "Route changed · Paharganj Shelter now needs 4 · 6 blankets need a new stop",
+    })
+    .waitFor({ timeout: 3000 });
+  console.log("route change alert in", Date.now() - start, "ms");
+  assert.match(await v.title(), /^● Route changed/);
+  await btn(v, "Shelter needs changed · Review your route").click();
+  await btn(v, "Accept new route").waitFor();
+  assert.doesNotMatch(await v.title(), /^●/);
   await pair("change");
   await btn(v, "Accept new route").click();
   await v.getByText("Yamuna Night Shelter", { exact: true }).waitFor();

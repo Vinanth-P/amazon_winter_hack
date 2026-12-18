@@ -399,4 +399,21 @@ function storyBoard(steps = 6) {
   console.log("PASS local Cognito stand-in signs in, renews and refuses wrong passwords");
 }
 
+{
+  const { routeChanges, routeMessage } = await import("./alert");
+  const before = storyBoard(2); // collected, every item has a stop
+  const after = storyBoard(3); // Paharganj cut from 10 to 4
+  const changed = routeChanges(before, after, "Aarav");
+  assert.deepEqual(changed.map((r) => r.id), ["run1"]);
+  assert.equal(routeChanges(before, after, "Meera").length, 0);
+  assert.equal(routeChanges(after, after, "Aarav").length, 0);
+  assert.equal(routeChanges(null, after, "Aarav").length, 0);
+  assert.equal(routeChanges(storyBoard(1), storyBoard(1), "Aarav").length, 0);
+  assert.equal(
+    routeMessage(before, after, changed[0]),
+    "Route changed · Paharganj Shelter now needs 4 · 6 blankets need a new stop",
+  );
+  console.log("PASS routeChanges flags only the carrier's newly unassigned run");
+}
+
 export { storyBoard };

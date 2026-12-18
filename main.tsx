@@ -52,6 +52,7 @@ import { Landing } from "./landing";
 import { Journey } from "./parts";
 import { DonationReceipt, Tracker } from "./track";
 import { trackingCode } from "./journey";
+import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
 import {
   accessToken,
   clearSession,
@@ -207,6 +208,37 @@ function App({
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => tell(""), 4800);
   }
+  // Tell a carrier the moment a shelter's cut leaves items without a stop.
+  const seen = useRef<Board | null>(null);
+  const [flagged, flag] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const prev = seen.current;
+    seen.current = s;
+    if (!prev || !vol || practice) return;
+    const changed = routeChanges(prev, s, who);
+    if (!changed.length) return;
+    buzz();
+    chime();
+    notify(routeMessage(prev, s, changed[0]));
+    if (document.hidden || page !== 2) flag(true);
+  }, [s, ready]);
+  useEffect(() => {
+    const clear = () => {
+      if (!document.hidden && page === 2) flag(false);
+    };
+    clear();
+    document.addEventListener("visibilitychange", clear);
+    return () => document.removeEventListener("visibilitychange", clear);
+  }, [page]);
+  useEffect(() => {
+    document.title =
+      (flagged ? "● Route changed · " : "") + "Blanket Run · Delhi dispatch";
+  }, [flagged]);
+  useEffect(() => {
+    document.addEventListener("pointerdown", unlockAudio);
+    return () => document.removeEventListener("pointerdown", unlockAudio);
+  }, []);
   const selectedRun =
     modal === "Run details" ? s.runs.find((r) => r.id === selected) : undefined;
   useEffect(() => {
