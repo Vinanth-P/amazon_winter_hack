@@ -15,6 +15,7 @@
     "test:field": "node field-test.cjs",
     "standalone": "node standalone.mjs",
     "test:practice": "node practice-test.cjs dist/practice.html",
+    "night-sim": "tsx scripts/night-sim.ts",
     "proof": "sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json | tsx receipt.ts"
   },
   "keywords": [],
