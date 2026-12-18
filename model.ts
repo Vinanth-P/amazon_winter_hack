@@ -14,6 +14,22 @@ export type Bundle = {
   item: string;
   q: number;
   state: "Available" | "Reserved" | "In transit" | "Closed";
+  time?: number;
+  from?: string;
+};
+export type LogEntry = {
+  time: number;
+  what:
+    | "claim"
+    | "pickup"
+    | "reduce"
+    | "reroute"
+    | "deliver"
+    | "return"
+    | "release"
+    | "expire";
+  q?: number;
+  at?: string;
 };
 export type Need = {
   id: string;
@@ -34,6 +50,7 @@ export type Run = {
   v: number;
   drops: { name: string; q: number; time: number }[];
   returned: number;
+  log?: LogEntry[];
 };
 export type Board = {
   points: Place[];
@@ -127,6 +144,7 @@ export function seed(): Board {
       point: "p" + [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3][i],
       item: items[[0, 2, 0, 3, 1, 0, 4, 0, 2, 0, 0, 1][i]],
       q,
+      time: i === 6 ? t - 180000 : t - (120 - i * 5) * 60000,
       state:
         i < 7
           ? "Available"
@@ -149,9 +167,23 @@ export function seed(): Board {
   // combine duplicate shelter/item needs
   needs[5].site = "s3";
   needs[8].site = "s2";
-  const runs: Run[] = bundles
-    .slice(7)
-    .map((b, i) => ({
+  const siteOf = (n: string) =>
+    get(sites, get(needs, n).site).name;
+  const runs: Run[] = bundles.slice(7).map((b, i) => {
+    const to = i === 4 ? sites[3].name : siteOf("n" + (5 + i));
+    const [claimed, collected] = [[1], [2], [20, 6], [25, 10], [40, 30]][i];
+    const log: LogEntry[] = [
+      { time: t - claimed * 60000, what: "claim", q: b.q, at: to },
+    ];
+    if (collected)
+      log.push({
+        time: t - collected * 60000,
+        what: "pickup",
+        q: b.q,
+        at: get(points, b.point).name,
+      });
+    if (i === 4) log.push({ time: t - 720000, what: "deliver", q: 40, at: to });
+    return {
       id: "r" + i,
       b: b.id,
       who: initialDrivers[i],
@@ -161,7 +193,9 @@ export function seed(): Board {
       v: 1,
       returned: 0,
       drops: i === 4 ? [{ q: 40, name: sites[3].name, time: t - 720000 }] : [],
-    }));
+      log,
+    };
+  });
   const events = [
     ["Pickup claimed", "Kavya · 8 blankets · Daryaganj Hub", "claim"],
     ["Donation added", "32 jackets · Rajendra Place", "donation"],

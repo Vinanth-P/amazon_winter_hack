@@ -8,7 +8,10 @@ import {
   people,
   type Board,
   type Run,
+  type LogEntry,
 } from "./model";
+const note = (r: Run, e: Omit<LogEntry, "time">, time: number) =>
+  (r.log ??= []).push({ time, ...e });
 export function check(
   ok: unknown,
   msg = "This changed. Refresh and try again.",
@@ -19,6 +22,7 @@ export function expire(s: Board, t: number) {
   let changed = false;
   for (const r of s.runs)
     if (r.left && r.expires <= t && get(s.bundles, r.b).state === "Reserved") {
+      note(r, { what: "expire", q: r.left }, t);
       get(s.bundles, r.b).state = "Available";
       r.left = 0;
       r.alloc = {};
@@ -77,7 +81,14 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
     valid();
     check(q && items.includes(item), "Choose an item and positive quantity");
     const p = get(s.points, x.point);
-    s.bundles.unshift({ id: op, q, item, point: p.id, state: "Available" });
+    s.bundles.unshift({
+      id: op,
+      q,
+      item,
+      point: p.id,
+      state: "Available",
+      time,
+    });
     log(
       "Donation added",
       q + " " + item.toLowerCase() + " · " + p.name,
@@ -122,6 +133,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         if (excess <= 0) break;
         const b = get(s.bundles, r.b);
         if (b.state === "Reserved") {
+          note(r, { what: "release", q: r.left, at: place.name }, time);
           excess -= r.alloc[id];
           r.left = 0;
           r.alloc = {};
@@ -129,6 +141,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
           log("Claim released", r.who + " · Demand changed", "release");
         } else {
           let d = Math.min(excess, r.alloc[id]);
+          note(r, { what: "reduce", q: d, at: place.name }, time);
           r.alloc[id] -= d;
           excess -= d;
           if (!r.alloc[id]) delete r.alloc[id];
@@ -169,6 +182,9 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       v: 1,
       drops: [],
       returned: 0,
+      log: [
+        { time, what: "claim", q: b.q, at: get(s.sites, n.site).name },
+      ],
     });
     log(
       "Pickup claimed",
@@ -196,12 +212,18 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
     if (action === "release" || action === "pickup") {
       check(reserved);
       if (action === "release") {
+        note(r, { what: "release", q: r.left }, time);
         r.left = 0;
         r.alloc = {};
         b.state = "Available";
         log("Claim released", who + " · " + b.item, "release");
       } else {
         b.state = "In transit";
+        note(
+          r,
+          { what: "pickup", q: r.left, at: get(s.points, b.point).name },
+          time,
+        );
         log(
           "On the way",
           who + " · " + r.left + " " + b.item.toLowerCase(),
@@ -220,6 +242,11 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         for (const [k, v] of Object.entries(add)) {
           r.alloc[k] = (r.alloc[k] || 0) + v;
           get(s.needs, k).v++;
+          note(
+            r,
+            { what: "reroute", q: v, at: get(s.sites, get(s.needs, k).site).name },
+            time,
+          );
         }
         log(
           "Route updated",
@@ -234,7 +261,19 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         check(amount > 0);
         r.left -= amount;
         r.returned += amount;
-        s.bundles.unshift({ ...b, id: op, state: "Available", q: amount });
+        s.bundles.unshift({
+          ...b,
+          id: op,
+          state: "Available",
+          q: amount,
+          from: b.from ?? b.id,
+          time,
+        });
+        note(
+          r,
+          { what: "return", q: amount, at: get(s.points, b.point).name },
+          time,
+        );
         log(
           "Return confirmed",
           who + " · " + amount + " at " + get(s.points, b.point).name,
@@ -250,6 +289,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         r.left -= amount;
         delete r.alloc[n.id];
         r.drops.push({ name, q: amount, time });
+        note(r, { what: "deliver", q: amount, at: name }, time);
         log(
           "Delivery confirmed",
           amount + " " + b.item.toLowerCase() + " · " + name,
