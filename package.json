@@ -12,6 +12,7 @@
     "sam-ui": "vite --host 127.0.0.1 --port 5179",
     "init": "tsx init.ts",
     "auth:setup": "tsx scripts/auth-setup.ts",
+    "deploy": "tsx scripts/deploy.ts",
     "test:ui": "node browser.cjs",
     "test:field": "node field-test.cjs",
     "standalone": "node standalone.mjs",

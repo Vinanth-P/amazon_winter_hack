@@ -5,3 +5,5 @@ lambda/
 .env*
 samconfig.toml
 *.log
+.deploy.json
+coordinators.txt
