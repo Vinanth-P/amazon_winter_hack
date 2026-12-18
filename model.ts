@@ -7,6 +7,44 @@ export const items = [
 ];
 const initialDrivers = ["Kavya", "Dev", "Riya", "Kabir", "Asha"];
 export const people = ["Aarav", "Meera", "Rahul", "Isha", ...initialDrivers];
+const siteList: [string, number, number][] = [
+  ["Paharganj Shelter", 28.644, 77.216],
+  ["Yamuna Night Shelter", 28.628, 77.251],
+  ["Mandir Marg Home", 28.625, 77.195],
+  ["Nizamuddin Shelter", 28.593, 77.251],
+  ["Gole Market Home", 28.633, 77.205],
+];
+export type Account = {
+  username: string;
+  who: string;
+  role: "Coordinator" | "Volunteer" | "Shelter";
+  name: string;
+};
+const shelterUsers = [
+  "paharganj",
+  "yamuna",
+  "mandir-marg",
+  "nizamuddin",
+  "gole-market",
+];
+/** Sign-in accounts. Cognito usernames map to the identities the engine checks. */
+export const accounts: Account[] = [
+  { username: "ananya", who: "Ananya", role: "Coordinator", name: "Ananya Singh" },
+  ...people.map((p) => ({
+    username: p.toLowerCase(),
+    who: p,
+    role: "Volunteer" as const,
+    name: p,
+  })),
+  ...siteList.map(([name], i) => ({
+    username: shelterUsers[i],
+    who: "s" + i,
+    role: "Shelter" as const,
+    name,
+  })),
+];
+export const account = (username: string) =>
+  accounts.find((a) => a.username === username.toLowerCase());
 export type Place = { id: string; name: string; lat: number; lng: number };
 export type Bundle = {
   id: string;
@@ -128,16 +166,7 @@ export function seed(): Board {
     ],
     "p",
   );
-  const sites = places(
-    [
-      ["Paharganj Shelter", 28.644, 77.216],
-      ["Yamuna Night Shelter", 28.628, 77.251],
-      ["Mandir Marg Home", 28.625, 77.195],
-      ["Nizamuddin Shelter", 28.593, 77.251],
-      ["Gole Market Home", 28.633, 77.205],
-    ],
-    "s",
-  );
+  const sites = places(siteList, "s");
   const bundles: Bundle[] = [10, 12, 16, 20, 14, 24, 32, 8, 18, 12, 24, 40].map(
     (q, i) => ({
       id: "b" + i,

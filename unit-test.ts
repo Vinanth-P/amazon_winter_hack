@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { counts, get, seed, type Board } from "./model";
+import { account, accounts, counts, get, people, seed, type Board } from "./model";
 import { apply } from "./engine";
 import {
   findByCode,
@@ -223,6 +223,37 @@ function storyBoard(steps = 6) {
   assert(texts.includes("4 received at Paharganj Shelter"), texts.join(" | "));
   assert.equal(texts[0], "Donated at Karol Bagh Hub · 10 blankets");
   console.log("PASS journey falls back to drops on older boards");
+}
+
+{
+  assert.equal(accounts.length, 15);
+  const names = accounts.map((a) => a.username);
+  assert.equal(new Set(names).size, 15);
+  assert(names.every((u) => u === u.toLowerCase() && /^[a-z-]+$/.test(u)));
+  for (const p of people)
+    assert.deepEqual(
+      [account(p.toLowerCase())?.who, account(p.toLowerCase())?.role],
+      [p, "Volunteer"],
+    );
+  const sites = seed().sites;
+  const shelters = accounts.filter((a) => a.role === "Shelter");
+  assert.deepEqual(
+    shelters.map((a) => [a.who, a.name]),
+    sites.map((x) => [x.id, x.name]),
+  );
+  assert.deepEqual(
+    shelters.map((a) => a.username),
+    ["paharganj", "yamuna", "mandir-marg", "nizamuddin", "gole-market"],
+  );
+  assert.deepEqual(account("ananya"), {
+    username: "ananya",
+    who: "Ananya",
+    role: "Coordinator",
+    name: "Ananya Singh",
+  });
+  assert.equal(account("AARAV")?.who, "Aarav");
+  assert.equal(account("nobody"), undefined);
+  console.log("PASS roster maps every app identity once");
 }
 
 export { storyBoard };
