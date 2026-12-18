@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { counts, seed, type Board } from "./model";
+import { randomUUID } from "node:crypto";
+import { counts, get, seed, type Board } from "./model";
 import { apply } from "./engine";
+import {
+  findByCode,
+  journey,
+  normalizeCode,
+  status,
+  trackingCode,
+} from "./journey";
 
 const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
@@ -109,6 +117,112 @@ function storyBoard(steps = 6) {
     ["claim", "claim", "claim pickup", "claim pickup", "claim pickup deliver"],
   );
   console.log("PASS sample data has donation times and matching custody logs");
+}
+
+{
+  const s = seed();
+  const pattern = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+  const codes = s.bundles.map((b) => trackingCode(b.id));
+  assert(codes.every((c) => pattern.test(c)), codes.join(" "));
+  assert.equal(trackingCode("b0"), trackingCode("b0"));
+  const many = [
+    ...codes,
+    ...Array.from({ length: 1000 }, () => trackingCode(randomUUID())),
+  ];
+  assert(many.every((c) => pattern.test(c)));
+  assert.equal(new Set(many).size, many.length);
+  console.log("PASS tracking codes are stable and distinct");
+}
+
+{
+  assert.equal(normalizeCode(" ab-o1 IL "), "AB0111");
+  const s = seed();
+  const code = trackingCode("b0");
+  assert.equal(findByCode(s, code.toLowerCase().replace("-", " "))?.id, "b0");
+  assert.equal(
+    findByCode(s, code.replace(/0/g, "o").replace(/1/g, "I"))?.id,
+    "b0",
+  );
+  const unknown = "ZZZZ-ZZZZ";
+  if (!s.bundles.some((b) => trackingCode(b.id) === unknown))
+    assert.equal(findByCode(s, unknown), undefined);
+  assert.equal(findByCode(s, ""), undefined);
+  console.log("PASS findByCode normalises input");
+}
+
+{
+  const s = storyBoard();
+  const story = journey(s, get(s.bundles, "b0"));
+  assert.deepEqual(
+    story.map((e) => e.text),
+    [
+      "Donated at Karol Bagh Hub · 10 blankets",
+      "Claimed by a volunteer for Paharganj Shelter",
+      "Collected by a volunteer",
+      "Paharganj Shelter now needs fewer · 6 waiting for a new stop",
+      "6 rerouted to Yamuna Night Shelter",
+      "4 received at Paharganj Shelter",
+      "6 received at Yamuna Night Shelter",
+    ],
+  );
+  assert.deepEqual(
+    story.map((e) => e.kind),
+    ["donate", "claim", "pickup", "reduce", "reroute", "deliver", "deliver"],
+  );
+  assert(!JSON.stringify(story).includes("Aarav"));
+  console.log("PASS journey tells the 10 → 4 + 6 story without volunteer names");
+}
+
+{
+  const s = seed();
+  const at = (b: Board) => status(b, get(b.bundles, "b0"));
+  assert.equal(at(s), "Waiting for a volunteer");
+  assert.equal(at(storyBoard(1)), "Claimed · collection pending");
+  assert.equal(at(storyBoard(2)), "On the way to Paharganj Shelter");
+  assert.equal(
+    at(storyBoard(3)),
+    "On the way to Paharganj Shelter · 6 waiting for a new stop",
+  );
+  assert.equal(
+    at(storyBoard(5)),
+    "On the way to Yamuna Night Shelter · 4 delivered",
+  );
+  assert.equal(
+    at(storyBoard()),
+    "Delivered · 4 to Paharganj Shelter, 6 to Yamuna Night Shelter",
+  );
+  console.log("PASS status lines");
+}
+
+{
+  const s = seed();
+  apply(s, "/bundles/b0/claim", { ...volunteer, need: "n0", op: "run1" }, t0 + 1000);
+  apply(s, "/runs/run1/pickup", { ...volunteer, v: 1 }, t0 + 2000);
+  apply(s, "/requests/n0", { role: "Shelter", who: "s0", q: 4, v: 3 }, t0 + 3000);
+  apply(s, "/requests/n1", { role: "Shelter", who: "s1", q: 0, v: 1 }, t0 + 3500);
+  apply(s, "/runs/run1/deliver", { role: "Shelter", who: "s0", need: "n0", v: 3 }, t0 + 4000);
+  apply(s, "/runs/run1/return", { ...volunteer, v: 4, op: "back1" }, t0 + 5000);
+  const b0 = get(s.bundles, "b0");
+  assert.equal(
+    status(s, b0),
+    "Delivered · 4 to Paharganj Shelter · 6 back in stock at Karol Bagh Hub",
+  );
+  assert.equal(journey(s, b0).at(-1)!.text, "6 back in stock at Karol Bagh Hub");
+  const back = findByCode(s, trackingCode("back1"))!;
+  assert.equal(back.id, "back1");
+  assert.deepEqual(journey(s, back), journey(s, b0));
+  console.log("PASS returned stock stays on the donor's journey");
+}
+
+{
+  const s = storyBoard();
+  const b0 = get(s.bundles, "b0");
+  delete b0.time;
+  delete s.runs[0].log;
+  const texts = journey(s, b0).map((e) => e.text);
+  assert(texts.includes("4 received at Paharganj Shelter"), texts.join(" | "));
+  assert.equal(texts[0], "Donated at Karol Bagh Hub · 10 blankets");
+  console.log("PASS journey falls back to drops on older boards");
 }
 
 export { storyBoard };
