@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 18141:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check and build the web app and Lambda bundle
+        run: npm run build
+      - name: Unit and DynamoDB Local tests
+        run: npm test
+      - name: Offline practice page
+        run: |
+          npm run standalone
+          npm run test:practice
+      - name: Browser test (sign-in served by the local Cognito stand-in)
+        run: |
+          npm run dev:local > dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:5178/api/board > /dev/null && break
+            sleep 1
+          done
+          npm run test:ui
+      - name: Dev server log
+        if: failure()
+        run: cat dev.log || true

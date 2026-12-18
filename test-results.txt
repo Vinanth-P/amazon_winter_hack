@@ -1,18 +1,59 @@
 Blanket Run | Local verification | 18 December 2026
 
-Windows, Node.js 22.12.0, npm 11.3.0, Chrome, DynamoDB Local 3.3.2, SAM CLI 1.175.0
-Database storage was temporary and isolated from the persistent demo.
-All donations, volunteers and handoffs in this run were fictional.
+Windows 11, Node.js v22.12.0, npm 11.3.0, Chrome 159.0.8154.112, DynamoDB Local 3.3.2, SAM CLI, version 1.175.0, aws-cli/2.44.1
+Every donation, volunteer and handoff in these runs is fictional.
+The browser test signed in through the local Cognito stand-in (npm run dev:local).
+No automated test signed in to the real Amazon Cognito user pool.
 
-Production build
-npm run build passed TypeScript checks, Vite bundling and the Lambda build.
-The two JavaScript files were 475.65 kB and 149.70 kB before compression.
-Vite ignored the React client directives in two Lucide modules.
+1. Production build: npm run build
+TypeScript check, Vite web build and esbuild Lambda bundle. Font asset lines omitted.
 
-DynamoDB Local
+> blanket-run@1.0.0 build
+> tsc --noEmit && vite build && esbuild api.ts --platform=node --bundle --outfile=lambda/index.cjs
+vite v6.4.6 building for production...
+transforming...
+node_modules/lucide-react/dist/esm/context.mjs (2:0): Module level directives cause errors when bundled, "use client" in "node_modules/lucide-react/dist/esm/context.mjs" was ignored.
+node_modules/lucide-react/dist/esm/Icon.mjs (2:0): Module level directives cause errors when bundled, "use client" in "node_modules/lucide-react/dist/esm/Icon.mjs" was ignored.
+✓ 2318 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                     1.47 kB │ gzip:   0.73 kB
+dist/assets/index-ZbmZDZ14.css                                     60.44 kB │ gzip:  17.82 kB
+dist/assets/leaflet-zdHhRoWp.js                                   149.70 kB │ gzip:  43.39 kB
+dist/assets/index-CpETNjWj.js                                     539.23 kB │ gzip: 172.40 kB
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 5.70s
+  lambda\index.cjs  1.4mb
+Done in 110ms
+
+2. Unit and DynamoDB Local tests: npm test
+
 > blanket-run@1.0.0 test
-> tsx test.ts
-
+> tsx unit-test.ts && tsx test.ts
+PASS custody log records the 10 → 4 + 6 story
+PASS donation and return carry time and origin
+PASS sample data has donation times and matching custody logs
+PASS tracking codes are stable and distinct
+PASS findByCode normalises input
+PASS journey tells the 10 → 4 + 6 story without volunteer names
+PASS status lines
+PASS returned stock stays on the donor's journey
+PASS journey falls back to drops on older boards
+PASS roster maps every app identity once
+PASS bearer tokens and Cognito claims map to app identities
+PASS access tokens are verified against the pool's keys
+PASS changes without a valid sign-in get 401
+PASS sessions renew within a minute of expiry
+PASS local Cognito stand-in signs in, renews and refuses wrong passwords
+PASS routeChanges flags only the carrier's newly unassigned run
+Simulation | 0s delay | double commitments / 11: chat 0, coordinator 0, Blanket Run 0
+Simulation | 1s delay | double commitments / 11: chat 1, coordinator 0, Blanket Run 0
+Simulation | 3s delay | double commitments / 11: chat 3, coordinator 0, Blanket Run 0
+Simulation | 5s delay | double commitments / 11: chat 5, coordinator 0, Blanket Run 0
+Simulation | 10s delay | double commitments / 11: chat 10, coordinator 0, Blanket Run 0
 DynamoDB transaction 1 Pickup claimed
 20 simultaneous writes → 1 committed, 19 conflicts
 DynamoDB transaction 2 On the way
@@ -39,48 +80,43 @@ DynamoDB transaction 16 On the way
 DynamoDB transaction 17 Request updated
 DynamoDB transaction 18 Route updated
 2 simultaneous writes → 1 committed, 1 conflicts
-PASS separate runs competing for the last six spaces
+PASS final 6 spaces | assigned once | 6 still in custody
+DynamoDB transaction 19 Return confirmed
+PASS physical return | 6 restored | 236 items accounted for
+DynamoDB transaction 20 Demo reset
+DynamoDB transaction 21 Pickup claimed
+DynamoDB transaction 22 On the way
+DynamoDB transaction 23 Delivery confirmed
+PASS signed-in identity overrides the request body
 
-Browser workflow
-The built frontend and packaged handler ran together locally in five Chrome contexts.
-The mobile checks covered 320, 375, 376, 378, 380, 390 and 412 CSS pixels.
-The winning volunteer and refresh time vary across runs.
+3. Browser test in Chrome: npm run test:ui
+Five tabs signed in through the page. The winning volunteer can vary between runs.
 
 > blanket-run@1.0.0 test:ui
 > node browser.cjs
-
-PASS mobile inventory, profiles, receipt grammar, seeded reroute and cross-session reset
+PASS sign-in, wrong password, mobile inventory, receipt grammar, seeded reroute and cross-session reset
 Pickup claimed · Aarav · 10 blankets · Karol Bagh Hub Already claimed. Choose another pickup below.
-redistribution visible in 876 ms
+route change alert in 1931 ms
 UI PASS
 
-The final ledger contained 118 available, 26 reserved, 36 in transit and
-50 delivered items. The total remained 230. Ten of the deliveries were blankets.
+4. Offline practice page: npm run standalone, then npm run test:practice
 
-AWS SAM
-sam validate --template-file template.yaml --region ap-south-1 --lint
-The SAM template passed validation.
+> blanket-run@1.0.0 standalone
+> node standalone.mjs
+Standalone practice saved in dist/practice.html
+> blanket-run@1.0.0 test:practice
+> node practice-test.cjs dist/practice.html
+PASS comparison thresholds and coordinator approval, practice 10 → 4 + 6, timing export, clean reload and no backend traffic
 
-sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json
-Selected fields from the local response, including the same run shown in Chrome
+5. AWS SAM proof: npm run proof
+The packaged Lambda read the board left by the browser test. Output of receipt.ts; SAM runtime logs omitted.
+The ledger is 237 because the browser test also logged a 7-blanket donation.
 
-{
-  "statusCode": 200,
-  "rev": 46,
-  "id": "83a27d4d-18c2-4fa3-ac76-2b373fa5b627",
-  "who": "Aarav",
-  "drops": [
-    {
-      "name": "Paharganj Shelter",
-      "q": 4,
-      "time": 1797581449217
-    },
-    {
-      "name": "Yamuna Night Shelter",
-      "q": 6,
-      "time": 1797581452369
-    }
-  ]
-}
-
-No resources were deployed to AWS.
+> sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json | tsx receipt.ts
+HTTP 200  |  Board revision 195
+Receipt D0F9EB97  |  Aarav
+Paharganj Shelter       4 received
+Yamuna Night Shelter    6 received
+Total received          10 blankets
+Ledger 125 + 26 + 36 + 50 = 237
+PASS  Both handoffs verified in the SAM response

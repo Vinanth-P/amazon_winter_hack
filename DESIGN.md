@@ -6,3 +6,4 @@ Group stock in one strip. Keep geography and chronology side by side where space
 
 On compact screens move navigation to the bottom, stack map and events, and present active rows as individual runs. Use native inputs, keyboard-visible focus, Escape dismissal and reduced motion. Use blue for primary actions, coral for shortages and mint for successful handoffs. Always name the receiving shelter and preserve the distinction between pledged and received items.
 
+The public pages (landing, sign-in and donation tracking) put one warm object on the night canvas: a wool-coloured paper receipt with a perforated edge, a DM Mono tracking code and the donation's journey. Amber diamonds mark a changed need, blue a reroute and green a receipt. Keep everything around the receipt quiet and left-aligned. The receipt's steps unfold once on load, and not at all with reduced motion.
