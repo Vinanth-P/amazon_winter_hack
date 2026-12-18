@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import {
+  DeleteCommand,
+  DynamoDBDocumentClient,
+  PutCommand,
+} from "@aws-sdk/lib-dynamodb";
 import {
   counts,
   free,
@@ -10,6 +17,7 @@ import {
   seed,
 } from "./model";
 import { apply, expire } from "./engine";
+import { findByCode, status, trackingCode } from "./journey";
 import { comparePickups } from "./comparison";
 
 for (const delay of [0, 1, 3, 5, 10]) {
@@ -32,7 +40,7 @@ for (const delay of [0, 1, 3, 5, 10]) {
 assert.throws(() => comparePickups(-1), /delay/);
 process.env.TABLE = "Test" + Date.now();
 process.env.AWS_SAM_LOCAL = "true";
-const { dispatch, init } = await import("./api");
+const { dispatch, init, read: readRow } = await import("./api");
 await init();
 const read = async () => (await dispatch("/board")) as Board;
 const post = (path: string, x: any, who = "Aarav", op: string = randomUUID()) =>
@@ -312,5 +320,192 @@ assert.equal((await read()).runs[0].team, undefined);
 console.log(
   "PASS team consent, private chat, single carrier, location stop and handoff cutoff",
 );
+
+{
+  await post("/reset", {}, "admin");
+  const cur = await view("/board");
+  const sameV1 = await handler({
+    path: "/board",
+    httpMethod: "GET",
+    queryStringParameters: { rev: String(cur.rev) },
+    headers: { "Accept-Encoding": "gzip" },
+  });
+  assert.equal(sameV1.statusCode, 200);
+  assert.equal(sameV1.isBase64Encoded, undefined);
+  assert.deepEqual(JSON.parse(sameV1.body), { rev: cur.rev, same: true });
+
+  const sameV2 = await handler({
+    rawPath: "/api/board",
+    requestContext: { http: { method: "GET" } },
+    queryStringParameters: { rev: String(cur.rev) },
+  });
+  assert.equal(sameV2.statusCode, 200);
+  assert.deepEqual(JSON.parse(sameV2.body), { rev: cur.rev, same: true });
+
+  const older = await handler({
+    path: "/board",
+    httpMethod: "GET",
+    queryStringParameters: { rev: String(cur.rev - 1) },
+  });
+  assert.equal(older.statusCode, 200);
+  assert.equal(JSON.parse(older.body).rev, cur.rev);
+  assert.equal(older.isBase64Encoded, undefined);
+
+  const gz = await handler({
+    path: "/board",
+    httpMethod: "GET",
+    headers: { "accept-encoding": "deflate, GZIP" },
+  });
+  assert.equal(gz.statusCode, 200);
+  assert.equal(gz.isBase64Encoded, true);
+  assert.equal(gz.headers["Content-Encoding"], "gzip");
+  assert.equal(gz.headers.Vary, "Accept-Encoding");
+  const unpacked = JSON.parse(
+    gunzipSync(Buffer.from(gz.body, "base64")).toString("utf8"),
+  );
+  assert.equal(unpacked.rev, cur.rev);
+  assert.equal(unpacked.bundles.length, 12);
+
+  const noGz = await handler({
+    path: "/board",
+    httpMethod: "GET",
+    headers: { "Accept-Encoding": "gzip;q=0" },
+  });
+  assert.equal(noGz.isBase64Encoded, undefined);
+  assert.equal(JSON.parse(noGz.body).rev, cur.rev);
+  console.log("PASS ?rev=N short-circuit, HTTP API v2 paths and >1KB gzip negotiation");
+
+  process.env.ARCHIVE_AFTER_MIN = "1";
+  const cleanRead = await view("/board");
+  assert(cleanRead.bundles.some((b: any) => b.id === "b11"));
+  const beforeCounts = counts(cleanRead);
+
+  const b0Code = trackingCode("b0");
+  const b11Code = trackingCode("b11");
+  const claimOp = (await http("/bundles/b0/claim", { need: "n0" }, "aarav")).body.op;
+  const afterWrite = await read();
+  assert(!afterWrite.bundles.some((b) => b.id === "b11"));
+  assert.equal(afterWrite.archived?.["Jackets · S"], 40);
+  assert.deepEqual(counts(afterWrite), [
+    beforeCounts[0] - 10,
+    beforeCounts[1] + 10,
+    beforeCounts[2],
+    beforeCounts[3],
+    beforeCounts[4],
+  ]);
+
+  await http("/runs/" + claimOp + "/pickup", { v: 1 }, "aarav");
+  const liveTrackRes = await handler({
+    rawPath: "/api/track/" + encodeURIComponent(b0Code.toLowerCase()),
+    requestContext: { http: { method: "GET" } },
+  });
+  assert.equal(liveTrackRes.statusCode, 200);
+  const liveSlice: Board = JSON.parse(liveTrackRes.body);
+  assert.equal(
+    status(liveSlice, findByCode(liveSlice, b0Code)!),
+    "On the way to Paharganj Shelter",
+  );
+  assert(liveSlice.runs.every((r) => r.who === "" && r.team === undefined));
+
+  const archTrackRes = await handler({
+    path: "/track/" + b11Code,
+    httpMethod: "GET",
+  });
+  assert.equal(archTrackRes.statusCode, 200);
+  const archSlice: Board = JSON.parse(archTrackRes.body);
+  assert.equal(
+    status(archSlice, findByCode(archSlice, b11Code)!),
+    "Delivered · 40 to Nizamuddin Shelter",
+  );
+  const archSame = await handler({
+    path: "/track/" + b11Code,
+    httpMethod: "GET",
+    queryStringParameters: { rev: String(archSlice.rev) },
+  });
+  assert.deepEqual(JSON.parse(archSame.body), {
+    rev: archSlice.rev,
+    same: true,
+  });
+
+  for (const bad of ["zzzz%20zzzz", "short", ""]) {
+    const miss = await handler({ path: "/track/" + bad, httpMethod: "GET" });
+    assert.equal(miss.statusCode, 404);
+    assert.deepEqual(JSON.parse(miss.body), { error: "No donation found" });
+  }
+
+  const storedTrack = await readRow("track#" + b11Code.replace("-", ""));
+  assert(storedTrack?.data);
+  assert.equal(storedTrack.expiresAt, undefined);
+
+  await post("/reset", {}, "admin");
+  assert((await read()).bundles.some((b) => b.id === "b11"));
+  const donOp = randomUUID();
+  const secondWrite = await handler({
+    path: "/donations",
+    httpMethod: "POST",
+    headers: { authorization: "Bearer ananya" },
+    body: JSON.stringify({ op: donOp, item: "Blankets", point: "p0", q: 3 }),
+  });
+  assert.equal(secondWrite.statusCode, 200);
+  assert(!(await read()).bundles.some((b) => b.id === "b11"));
+  const archAgain = await handler({
+    path: "/track/" + b11Code,
+    httpMethod: "GET",
+  });
+  assert.equal(archAgain.statusCode, 200);
+  delete process.env.ARCHIVE_AFTER_MIN;
+  console.log("PASS live/archived /track/<code>, counts equality and /reset idempotence on b11");
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const opItem = await readRow("op#" + donOp);
+  assert(
+    opItem && Math.abs(opItem.expiresAt - (nowSec + 7 * 86400)) < 30,
+    "op# missing 7-day TTL",
+  );
+
+  const testDb = DynamoDBDocumentClient.from(
+    new DynamoDBClient({
+      endpoint: process.env.DB_URL || "http://127.0.0.1:18141",
+      region: "ap-south-1",
+      credentials: { accessKeyId: "local", secretAccessKey: "local" },
+    }),
+  );
+  const staleSnap = await read();
+  const expClaim = (await http("/bundles/b0/claim", { need: "n0" }, "aarav")).body.op;
+  const boardWithClaim = await read();
+  get(boardWithClaim.runs, expClaim).expires = Date.now() - 1000;
+  await testDb.send(
+    new PutCommand({
+      TableName: process.env.TABLE!,
+      Item: { pk: "board", data: boardWithClaim },
+    }),
+  );
+  assert(staleSnap.rev < boardWithClaim.rev);
+  const cleaned = await read();
+  const expiryItem = await readRow("expiry#" + cleaned.rev);
+  assert(
+    expiryItem && Math.abs(expiryItem.expiresAt - (Math.floor(Date.now() / 1000) + 7 * 86400)) < 30,
+    "expiry# missing 7-day TTL",
+  );
+  console.log("PASS op# and expiry# carry 7-day TTL while track# does not expire");
+
+  process.env.SEED = "places";
+  await testDb.send(
+    new DeleteCommand({ TableName: process.env.TABLE!, Key: { pk: "board" } }),
+  );
+  const placesOnly = await read();
+  assert.equal(placesOnly.points.length, 4);
+  assert.equal(placesOnly.sites.length, 5);
+  assert.equal(placesOnly.needs.length, 10);
+  assert.deepEqual(
+    [placesOnly.bundles.length, placesOnly.runs.length, placesOnly.events.length, placesOnly.rev],
+    [0, 0, 0, 0],
+  );
+  delete process.env.SEED;
+  await post("/reset", {}, "admin");
+  assert.equal((await read()).bundles.length, 12);
+  console.log("PASS SEED=places omits demo runs and bundles while /reset keeps demo seed");
+}
+
 useVerifier(null);
 console.log("PASS signed-in identity overrides the request body");

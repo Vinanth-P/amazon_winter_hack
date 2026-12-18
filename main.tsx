@@ -173,6 +173,7 @@ function App({
   const [s, set] = useState<Board>(seed),
     [ready, readySet] = useState(practice),
     [offline, off] = useState(false),
+    [throttled, setThrottled] = useState(false),
     [busy, wait] = useState(false),
     [page, go] = useState(me?.role === "Shelter" ? 3 : 0),
     [role, R] = useState<string>(me ? me.role : roles[1]),
@@ -190,7 +191,8 @@ function App({
   const [preview, setPreview] = useState("");
   const [pickupArea, setPickupArea] = useState("");
   const [focusRun, setFocusRun] = useState("");
-  const initialBoard = useRef(true);
+  const initialBoard = useRef(true),
+    lastRev = useRef<number | undefined>(undefined);
   const [selectedStops, setSelectedStops] = useState<Record<string, string>>({});
   const sheet = useRef<HTMLElement>(null);
   const scrollHome = () => {
@@ -201,6 +203,9 @@ function App({
     category === "All items" || item.startsWith(category);
   const contains = (text: string) =>
     text.toLowerCase().includes(search.trim().toLowerCase());
+  useEffect(() => {
+    lastRev.current = undefined;
+  }, [role, who]);
   useEffect(() => {
     query("");
     categorySet("All items");
@@ -309,22 +314,35 @@ function App({
     try {
       const token = await accessToken();
       if (!token) return onSignOut(sessionEnded);
-      const resp = await fetch(api + "/board", {
+      const q =
+        lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
+      const resp = await fetch(api + "/board" + q, {
         headers: { Authorization: "Bearer " + token },
         signal: AbortSignal.timeout(5000),
       });
       if (resp.status === 401) return onSignOut(sessionEnded);
-      if (!resp.ok) throw Error();
-      const data: Board = await resp.json();
-      if (initialBoard.current) {
-        initialBoard.current = false;
-        if (vol && data.runs.some((r: Run) => r.who === who && r.left)) go(2);
+      if (resp.status === 429 || resp.status === 503) {
+        setThrottled(true);
+        off(false);
+        return;
       }
-      set((old) => (old.rev > data.rev ? old : data));
+      if (!resp.ok) throw Error();
+      const data: Board | { rev: number; same: true } = await resp.json();
+      lastRev.current = data.rev;
+      if (!("same" in data)) {
+        if (initialBoard.current) {
+          initialBoard.current = false;
+          if (vol && data.runs.some((r: Run) => r.who === who && r.left))
+            go(2);
+        }
+        set((old) => (old.rev > data.rev ? old : data));
+      }
       readySet(true);
+      setThrottled(false);
       off(false);
       T(Date.now());
     } catch {
+      setThrottled(false);
       off(true);
     }
   }
@@ -341,6 +359,7 @@ function App({
     };
   }, []);
   function switchTo(r: string, w: string) {
+    lastRev.current = undefined;
     setPaused(false);
     setPickupArea("");
     setFocusRun("");
@@ -429,9 +448,11 @@ function App({
   if (!ready)
     return (
       <div className="p-12">
-        {offline
-          ? "Dispatch unavailable. Check the local server and DynamoDB."
-          : "Connecting to Delhi dispatch…"}
+        {throttled
+          ? "Busy, retrying"
+          : offline
+            ? "Dispatch unavailable. Check the local server and DynamoDB."
+            : "Connecting to Delhi dispatch…"}
       </div>
     );
   const display = sh ? get(s.sites, who).name : who;
@@ -1062,9 +1083,11 @@ function App({
             </button>
           </div>
         </div>}
-        {offline && (
+        {(throttled || offline) && (
           <div className="notice">
-            {t("Offline · Showing saved data. Actions paused until reconnection.")}
+            {throttled
+              ? t("Busy, retrying")
+              : t("Offline · Showing saved data. Actions paused until reconnection.")}
           </div>
         )}
         {practice && !vol && <PracticeProgress board={s} steps={steps} hi={hi} />}
@@ -1091,7 +1114,7 @@ function App({
                   ][page])
                 }
               </h1>
-              {!offline && !practice && (
+              {!offline && !throttled && !practice && (
                 <span className="live">
                   <i />
                   {t("Live")}

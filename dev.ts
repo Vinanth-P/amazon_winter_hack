@@ -11,16 +11,22 @@ const app = await vite({
 });
 createServer(async (req, res) => {
   if (!req.url?.startsWith("/api/")) return app.middlewares(req, res);
+  const u = new URL(req.url, "http://127.0.0.1");
   let body = "";
   for await (const chunk of req) body += chunk;
   const out = await handler({
-    path: req.url.slice(4),
+    path: u.pathname.slice(4),
+    queryStringParameters: Object.fromEntries(u.searchParams),
     httpMethod: req.method,
     headers: req.headers as Record<string, string | undefined>,
     body,
   });
   res.writeHead(out.statusCode, out.headers);
-  res.end(out.body);
+  res.end(
+    (out as { isBase64Encoded?: boolean }).isBase64Encoded
+      ? Buffer.from(out.body, "base64")
+      : out.body,
+  );
 }).listen(Number(process.env.PORT || 5178), "127.0.0.1", () =>
   console.log("http://127.0.0.1:" + (process.env.PORT || 5178)),
 );

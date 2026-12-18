@@ -1,5 +1,5 @@
 // The public front door: what Blanket Run is, who it serves, and sign-in.
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { HandHeart, House, Route, Warehouse, X } from "lucide-react";
 import { Delivery } from "./Delivery";
 import { MapPin, CirclePlay, ArrowRight, Check, Search, Eye, EyeOff, Package, Truck, CircleCheck, ClipboardCheck, Layers } from "lucide-react";
@@ -58,6 +58,8 @@ export function Landing({
   onSignedIn: (s: Session) => void;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
+  const [throttled, setThrottled] = useState(false);
+  const lastRev = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(
     () => !!notice || new URLSearchParams(location.search).has("signin"),
   );
@@ -73,11 +75,36 @@ export function Landing({
   }, [notice]);
   useEffect(() => {
     let live = true;
-    const load = () =>
-      fetch(api + "/board", { signal: AbortSignal.timeout(5000) })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((b) => live && setBoard(b))
-        .catch(() => live && setBoard(null));
+    const load = async () => {
+      try {
+        const q =
+          lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
+        const r = await fetch(api + "/board" + q, {
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!live) return;
+        if (r.status === 429 || r.status === 503) {
+          setThrottled(true);
+          return;
+        }
+        if (!r.ok) {
+          lastRev.current = undefined;
+          setThrottled(false);
+          setBoard(null);
+          return;
+        }
+        const b: Board | { rev: number; same: true } = await r.json();
+        if (!live) return;
+        lastRev.current = b.rev;
+        setThrottled(false);
+        if (!("same" in b)) setBoard(b);
+      } catch {
+        if (!live) return;
+        lastRev.current = undefined;
+        setThrottled(false);
+        setBoard(null);
+      }
+    };
     load();
     const timer = setInterval(load, 5000);
     return () => {
@@ -127,7 +154,7 @@ export function Landing({
           <Delivery />
         </section>
         <section className="stockStrip" aria-label="Delhi inventory">
-          <div className="stockTitle" data-live={!!board}><strong>Delhi inventory</strong><span>{board ? "Live demo" : "Data unavailable"}</span></div>
+          <div className="stockTitle" data-live={!!board}><strong>Delhi inventory</strong><span>{throttled ? "Busy, retrying" : board ? "Live demo" : "Data unavailable"}</span></div>
           {[
             {icon: Layers, label: "Donated", value: donated},
             {icon: Package, label: "Available", value: available},
@@ -247,7 +274,7 @@ export function Landing({
                   <b>{delivered}</b> delivered
                 </p>
               ) : (
-                <p>The live board isn’t reachable right now.</p>
+                <p>{throttled ? "Busy, retrying" : "The live board isn’t reachable right now."}</p>
               )}
               <p>
                 Every change is checked against this sum before it’s saved. A

@@ -63,9 +63,12 @@ export function quantityText(q: number, item: string) {
 }
 
 // A donation and any stock returned from it share one journey.
-function family(s: Board, b: Bundle) {
+export function family(s: Board, b: Bundle) {
   const root = (b.from && s.bundles.find((x) => x.id === b.from)) || b;
-  const members = [root, ...s.bundles.filter((x) => x.from === root.id)];
+  const members = [
+    root,
+    ...s.bundles.filter((x) => x.from === root.id && x.id !== root.id),
+  ];
   const runs = s.runs.filter((r) => members.some((m) => m.id === r.b));
   return { root, members, runs };
 }

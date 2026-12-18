@@ -105,7 +105,8 @@ const guidance = {
 
 export function Give({ id }: { id: string }) {
   const theme = useThemeButton(),
-    retry = useRef({ key: "", op: "" });
+    retry = useRef({ key: "", op: "" }),
+    lastRev = useRef<number | undefined>(undefined);
   const [points, setPoints] = useState<Place[]>([]),
     [offer, setOffer] = useState<Offer>(),
     [point, choose] = useState(""),
@@ -115,6 +116,7 @@ export function Give({ id }: { id: string }) {
     [near, locate] = useState("");
   useEffect(() => {
     let live = true;
+    lastRev.current = undefined;
     const load = async () => {
       try {
         const read = async (path: string) => {
@@ -123,19 +125,28 @@ export function Give({ id }: { id: string }) {
           });
           if (!res.ok)
             throw Error(
-              res.status === 409
-                ? "Offer unavailable. Check the saved link or start again."
-                : "Connection interrupted. Retrying…",
+              res.status === 429 || res.status === 503
+                ? "Busy, retrying"
+                : res.status === 409
+                  ? "Offer unavailable. Check the saved link or start again."
+                  : "Connection interrupted. Retrying…",
             );
           return res.json();
         };
+        const q =
+          lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
         const [board, entry] = await Promise.all([
-          read("/board"),
+          read("/board" + q),
           id ? read("/offers/" + encodeURIComponent(id)) : undefined,
         ]);
         if (!live) return;
-        setPoints(board.points);
-        choose((old) => entry?.point || old || board.points[0]?.id);
+        lastRev.current = board.rev;
+        if (!("same" in board)) {
+          setPoints(board.points);
+          choose((old) => entry?.point || old || board.points[0]?.id);
+        } else if (entry?.point) {
+          choose(entry.point);
+        }
         setOffer(entry);
         fail("");
       } catch (e) {

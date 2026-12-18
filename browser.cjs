@@ -171,8 +171,8 @@ const { chromium } = require("playwright-core"),
   await c.getByRole("dialog", { name: "Run details" }).waitFor();
   const refreshed = c.waitForResponse(
     async (r) =>
-      r.url() === base + "/api/board" &&
-      !(await r.json()).runs.some((run) => run.who === "Aarav"),
+      r.url().split("?")[0] === base + "/api/board" &&
+      (await r.json()).runs?.every((run) => run.who !== "Aarav") === true,
   );
   await reset();
   await refreshed;

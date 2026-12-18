@@ -1,5 +1,5 @@
 // Public donation tracking, and the receipt a coordinator hands to a donor.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import {
@@ -88,28 +88,61 @@ export function DonationReceipt({ s, id }: { s: Board; id: string }) {
 
 /** The donor's page: where the items are now and how they got there. */
 export function Tracker({ code }: { code: string }) {
-  // undefined: loading; null: the board can't be reached.
+  // undefined: loading; null: the board can't be reached or code is missing.
   const [board, setBoard] = useState<Board | null | undefined>(undefined);
+  const [notFound, setNotFound] = useState(false);
+  const [throttled, setThrottled] = useState(false);
   const [checked, setChecked] = useState(0);
+  const lastRev = useRef<number | undefined>(undefined);
   const theme = useThemeButton();
   useEffect(() => {
     let live = true;
-    const load = () =>
-      fetch(api + "/board", { signal: AbortSignal.timeout(5000) })
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((b: Board) => {
-          if (!live) return;
-          setBoard(b);
-          setChecked(Date.now());
-        })
-        .catch(() => live && setBoard((old) => old ?? null));
+    lastRev.current = undefined;
+    setBoard(undefined);
+    setNotFound(false);
+    setThrottled(false);
+    const load = async () => {
+      try {
+        const q =
+          lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
+        const r = await fetch(
+          api + "/track/" + encodeURIComponent(code) + q,
+          { signal: AbortSignal.timeout(5000) },
+        );
+        if (!live) return;
+        if (r.status === 404) {
+          lastRev.current = undefined;
+          setNotFound(true);
+          setThrottled(false);
+          setBoard(null);
+          return;
+        }
+        if (r.status === 429 || r.status === 503) {
+          setThrottled(true);
+          setBoard((old) => old ?? null);
+          return;
+        }
+        if (!r.ok) throw Error();
+        const b: Board | { rev: number; same: true } = await r.json();
+        if (!live) return;
+        lastRev.current = b.rev;
+        setNotFound(false);
+        setThrottled(false);
+        if (!("same" in b)) setBoard(b);
+        setChecked(Date.now());
+      } catch {
+        if (!live) return;
+        setThrottled(false);
+        setBoard((old) => old ?? null);
+      }
+    };
     load();
     const timer = setInterval(load, 5000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [code]);
   const bundle = board ? findByCode(board, code) : undefined;
   useEffect(() => {
     document.title = bundle
@@ -131,20 +164,27 @@ export function Tracker({ code }: { code: string }) {
       <main className="trackPage">
         {board === undefined ? (
           <p className="lede">Looking up {code.toUpperCase()}…</p>
+        ) : notFound || (board && !bundle) ? (
+          <>
+            <h1>No donation found for that code.</h1>
+            <p className="lede">
+              Check the code on your receipt. Codes have eight letters and
+              numbers, like {sampleCode}.
+            </p>
+          </>
         ) : !bundle ? (
-          board === null ? (
+          throttled ? (
             <>
-              <h1>Can’t reach the board right now</h1>
+              <h1>Busy, retrying</h1>
               <p className="lede">
-                This page tries again every few seconds. Check your connection.
+                This page tries again every few seconds.
               </p>
             </>
           ) : (
             <>
-              <h1>No donation found for that code.</h1>
+              <h1>Can’t reach the board right now</h1>
               <p className="lede">
-                Check the code on your receipt. Codes have eight letters and
-                numbers, like {sampleCode}.
+                This page tries again every few seconds. Check your connection.
               </p>
             </>
           )
@@ -156,7 +196,10 @@ export function Tracker({ code }: { code: string }) {
               {get(board!.points, bundle.point).name}
               {bundle.time ? " on " + when(bundle.time, true) : ""}.{" "}
               <span className="checked">
-                <i /> Live · checked {when(checked)}
+                <i />{" "}
+                {throttled
+                  ? "Busy, retrying"
+                  : "Live · checked " + when(checked)}
               </span>
             </p>
             <div className="ticket">

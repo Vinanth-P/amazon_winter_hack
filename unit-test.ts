@@ -14,12 +14,14 @@ import {
 import { apply, expire } from "./engine";
 import { pickupPlan, incoming } from "./model";
 import {
+  family,
   findByCode,
   journey,
   normalizeCode,
   status,
   trackingCode,
 } from "./journey";
+import { archive, familySlice } from "./api";
 import { AuthError, bearer, createVerifier, identityFromClaims } from "./auth";
 import { accessClaims, issuer } from "./scripts/cognito-local";
 
@@ -631,6 +633,116 @@ function storyBoard(steps = 6) {
   console.log(
     "PASS routeChanges flags only the carrier's newly unassigned run",
   );
+}
+
+{
+  const s = storyBoard();
+  s.runs[0].team = {
+    partner: "Meera",
+    joined: true,
+    chat: [{ who: "Aarav", text: "Done", time: t0 + 5500 }],
+  };
+  s.rev = 12;
+  const code = trackingCode("b0");
+  const beforeAll = counts(s);
+  const beforePerItem = ["Blankets", "Jackets · S", "Jackets · M", "Jackets · L", "Jackets · XL"].map(
+    (it) => counts(s, it),
+  );
+  const early = storyBoard();
+  for (const b of early.bundles) b.time = t0;
+  for (const r of early.runs) {
+    for (const d of r.drops) d.time = t0 + 6000;
+    for (const e of r.log ?? []) e.time = t0 + 6000;
+  }
+  assert.equal(archive(early, t0 + 6000 + 119 * 60000, 120).length, 0);
+
+  get(s.bundles, "b11").time = t0 + 6000 + 60 * 60000;
+  for (const d of get(s.runs, "r4").drops) d.time = t0 + 6000 + 60 * 60000;
+  for (const e of get(s.runs, "r4").log ?? []) e.time = t0 + 6000 + 60 * 60000;
+  const archived = archive(s, t0 + 6000 + 121 * 60000, 120);
+  assert.equal(archived.length, 1);
+  assert.equal(archived[0].pk, "track#" + code.replace("-", ""));
+  assert.equal(findByCode(s, code), undefined);
+  assert.deepEqual(counts(s), beforeAll);
+  assert.deepEqual(
+    ["Blankets", "Jackets · S", "Jackets · M", "Jackets · L", "Jackets · XL"].map(
+      (it) => counts(s, it),
+    ),
+    beforePerItem,
+  );
+  apply(
+    s,
+    "/donations",
+    { role: "Coordinator", who: "Ananya", item: "Blankets", point: "p0", q: 3, op: "post-arch" },
+    t0 + 6000 + 122 * 60000,
+  );
+  assert.equal(counts(s)[4], beforeAll[4] + 3);
+
+  const slice = archived[0].data;
+  const found = findByCode(slice, code)!;
+  assert.equal(found.id, "b0");
+  assert.equal(
+    status(slice, found),
+    "Delivered · 4 to Paharganj Shelter, 6 to Yamuna Night Shelter",
+  );
+  assert(journey(slice, found).some((e) => e.text === "6 received at Yamuna Night Shelter"));
+  assert(slice.runs.every((r) => r.who === "" && r.team === undefined));
+  assert(!JSON.stringify(slice).includes("Aarav"));
+  assert(!JSON.stringify(slice).includes("Meera"));
+
+  const ret = seed();
+  for (const b of ret.bundles) b.time = t0;
+  for (const r of ret.runs) {
+    for (const d of r.drops) d.time = t0;
+    for (const e of r.log ?? []) e.time = t0;
+  }
+  apply(ret, "/bundles/b0/claim", { ...volunteer, need: "n0", op: "ret-r1" }, t0 + 1000);
+  apply(ret, "/runs/ret-r1/pickup", { ...volunteer, v: 1 }, t0 + 2000);
+  apply(ret, "/requests/n0", { role: "Shelter", who: "s0", q: 4, v: 3 }, t0 + 3000);
+  apply(ret, "/requests/n1", { role: "Shelter", who: "s1", q: 0, v: 1 }, t0 + 3500);
+  apply(ret, "/runs/ret-r1/deliver", { role: "Shelter", who: "s0", need: "n0", v: 3 }, t0 + 4000);
+  apply(ret, "/runs/ret-r1/return", { ...volunteer, v: 4, op: "ret-child" }, t0 + 5000);
+  assert.equal(family(ret, get(ret.bundles, "ret-child")).root.id, "b0");
+  get(ret.bundles, "b11").time = t0 + 3 * 3600000;
+  assert.equal(archive(ret, t0 + 3 * 3600000, 120).length, 0);
+  apply(ret, "/requests/n1", { role: "Shelter", who: "s1", q: 10, v: 2 }, t0 + 6000);
+  apply(ret, "/bundles/ret-child/claim", { ...volunteer, need: "n1", op: "ret-r2" }, t0 + 7000);
+  apply(ret, "/runs/ret-r2/pickup", { ...volunteer, v: 1 }, t0 + 8000);
+  apply(ret, "/runs/ret-r2/deliver", { role: "Shelter", who: "s1", need: "n1", v: 2 }, t0 + 9000);
+  const beforeRetCounts = counts(ret);
+  const beforeRetStatus = status(ret, get(ret.bundles, "b0"));
+  get(ret.bundles, "b11").time = t0 + 9000 + 121 * 60000;
+  const retArch = archive(ret, t0 + 9000 + 121 * 60000, 120);
+  assert.equal(retArch.length, 1);
+  assert.deepEqual(counts(ret), beforeRetCounts);
+  assert.equal(
+    status(retArch[0].data, findByCode(retArch[0].data, code)!),
+    beforeRetStatus,
+  );
+
+  const transit = storyBoard(2);
+  const liveSlice = familySlice(transit, get(transit.bundles, "b0"));
+  assert.equal(status(liveSlice, get(liveSlice.bundles, "b0")), "On the way to Paharganj Shelter");
+  assert.equal(liveSlice.runs[0].who, "");
+
+  const many = seed();
+  apply(many, "/requests/n0", { role: "Shelter", who: "s0", q: 500, v: 1 }, t0);
+  for (let i = 0; i < 25; i++) {
+    const bid = "bulk-b-" + i;
+    const rid = "bulk-r-" + i;
+    apply(many, "/donations", { role: "Coordinator", who: "Ananya", item: "Blankets", point: "p0", q: 2, op: bid }, t0 + i);
+    apply(many, "/bundles/" + bid + "/claim", { ...volunteer, need: "n0", op: rid }, t0 + i);
+    apply(many, "/runs/" + rid + "/pickup", { ...volunteer, v: 1 }, t0 + i);
+    apply(many, "/runs/" + rid + "/deliver", { role: "Shelter", who: "s0", need: "n0", v: 2 }, t0 + i);
+  }
+  const beforeBulk = counts(many);
+  const batch1 = archive(many, t0 + 200 * 60000, 120);
+  assert.equal(batch1.length, 20);
+  assert.deepEqual(counts(many), beforeBulk);
+  const batch2 = archive(many, t0 + 200 * 60000, 120);
+  assert.equal(batch2.length, 6);
+  assert.deepEqual(counts(many), beforeBulk);
+  console.log("PASS 2h archiving, counts invariance, return families, live slice and 20-family cap");
 }
 
 export { storyBoard };

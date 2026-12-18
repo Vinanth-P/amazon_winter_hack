@@ -11,8 +11,10 @@ import {
   DeleteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { createHash } from "node:crypto";
-import { get, seed, type Board, type Account } from "./model";
+import { gzipSync } from "node:zlib";
+import { get, seed, sum, type Board, type Bundle, type Account } from "./model";
 import { apply, expire, check } from "./engine";
+import { family, findByCode, normalizeCode, trackingCode } from "./journey";
 import { authenticate, bearer } from "./auth";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
@@ -41,12 +43,95 @@ export async function init() {
     if (e.name !== "ResourceInUseException") throw e;
   }
 }
-const read = async (pk: string) =>
+export const read = async (pk: string) =>
   (
     await db.send(
       new GetCommand({ TableName, Key: { pk }, ConsistentRead: true }),
     )
   ).Item;
+function initialBoard(): Board {
+  const s = seed();
+  return process.env.SEED === "places"
+    ? { ...s, bundles: [], runs: [], events: [], rev: 0 }
+    : s;
+}
+export function familySlice(
+  s: Board,
+  target: Bundle | ReturnType<typeof family>,
+): Board {
+  const { members, runs } = "root" in target ? target : family(s, target);
+  const needs = s.needs.filter((n) => runs.some((r) => n.id in r.alloc));
+  const points = s.points.filter((p) => members.some((m) => m.point === p.id));
+  const sites = s.sites.filter(
+    (site) =>
+      needs.some((n) => n.site === site.id) ||
+      runs.some((r) => r.drops.some((d) => d.name === site.name)),
+  );
+  return {
+    points,
+    sites,
+    needs,
+    bundles: members,
+    runs: runs.map(({ team, ...r }) => ({ ...r, who: "" })),
+    events: [],
+    rev: s.rev,
+  };
+}
+export function archive(s: Board, time: number, afterMin = 120) {
+  const afterMs = afterMin * 60000;
+  const seen = new Set<string>();
+  const candidates: (ReturnType<typeof family> & { last: number })[] = [];
+  for (const b of s.bundles) {
+    const f = family(s, b);
+    if (seen.has(f.root.id)) continue;
+    seen.add(f.root.id);
+    if (
+      f.members.some((m) =>
+        ["Available", "Reserved", "In transit"].includes(m.state),
+      ) ||
+      f.runs.some((r) => r.left !== 0)
+    )
+      continue;
+    const last = Math.max(
+      0,
+      ...f.members.map((m) => m.time ?? 0),
+      ...f.runs.flatMap((r) => [
+        ...r.drops.map((d) => d.time),
+        ...(r.log ?? []).map((e) => e.time),
+      ]),
+    );
+    if (time - last > afterMs) candidates.push({ ...f, last });
+  }
+  const codes = new Set<string>();
+  const picked = candidates
+    .sort((a, b) => a.last - b.last)
+    .filter((f) => {
+      const c = trackingCode(f.root.id).replace("-", "");
+      if (codes.has(c)) return false;
+      codes.add(c);
+      return true;
+    })
+    .slice(0, 20);
+  if (!picked.length) return [];
+  const rows = picked.map((f) => {
+    const delivered = sum(f.runs.flatMap((r) => r.drops.map((d) => d.q)));
+    if (delivered)
+      (s.archived ??= {})[f.root.item] =
+        (s.archived[f.root.item] ?? 0) + delivered;
+    return {
+      pk: "track#" + trackingCode(f.root.id).replace("-", ""),
+      data: familySlice(s, f),
+      archivedAt: time,
+    };
+  });
+  const dropBundles = new Set(
+    picked.flatMap((f) => f.members.map((m) => m.id)),
+  );
+  const dropRuns = new Set(picked.flatMap((f) => f.runs.map((r) => r.id)));
+  s.bundles = s.bundles.filter((b) => !dropBundles.has(b.id));
+  s.runs = s.runs.filter((r) => !dropRuns.has(r.id));
+  return rows;
+}
 export async function dispatch(path: string, x: any = {}) {
   const board = path === "/board";
   if (!board)
@@ -65,7 +150,7 @@ export async function dispatch(path: string, x: any = {}) {
         await db.send(
           new PutCommand({
             TableName,
-            Item: { pk: "board", data: seed() },
+            Item: { pk: "board", data: initialBoard() },
             ConditionExpression: "attribute_not_exists(pk)",
           }),
         );
@@ -113,6 +198,12 @@ export async function dispatch(path: string, x: any = {}) {
                 }
               : s.events[0],
     };
+    const rawMin = process.env.ARCHIVE_AFTER_MIN,
+      parsedMin =
+        rawMin !== undefined && rawMin !== "" ? Number(rawMin) : Number.NaN,
+      afterMin = Number.isFinite(parsedMin) ? parsedMin : 120,
+      archived = path === "/reset" ? [] : archive(s, time, afterMin),
+      expiresAt = Math.floor(time / 1000) + 7 * 86400;
     try {
       await db.send(
         new TransactWriteCommand({
@@ -130,11 +221,12 @@ export async function dispatch(path: string, x: any = {}) {
               Put: {
                 TableName,
                 Item: cleanup
-                  ? { pk: "expiry#" + s.rev, event: s.events[0] }
-                  : { pk: key, signature, result },
+                  ? { pk: "expiry#" + s.rev, event: s.events[0], expiresAt }
+                  : { pk: key, signature, result, expiresAt },
                 ConditionExpression: "attribute_not_exists(pk)",
               },
             },
+            ...archived.map((Item) => ({ Put: { TableName, Item } })),
           ],
         }),
       );
@@ -199,8 +291,10 @@ async function beacon(id: string, x?: any, me?: Account) {
   return { ok: true };
 }
 export async function handler(event: any) {
-  const path = event.path,
-    method = event.httpMethod;
+  const rawPath = event.path ?? event.rawPath ?? "",
+    path = rawPath.startsWith("/api/") ? rawPath.slice(4) : rawPath,
+    method = event.httpMethod ?? event.requestContext?.http?.method,
+    query = event.queryStringParameters ?? {};
   const headers = {
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
@@ -208,10 +302,42 @@ export async function handler(event: any) {
       process.env.WEB_ORIGIN || "http://127.0.0.1:5179",
     "Access-Control-Allow-Headers": "Content-Type,Authorization",
   };
+  const enc = Object.entries(event.headers ?? {}).find(
+    ([k]) => k.toLowerCase() === "accept-encoding",
+  )?.[1];
+  const wantsGzip =
+    typeof enc === "string" &&
+    enc.toLowerCase().includes("gzip") &&
+    !/gzip\s*;\s*q\s*=\s*0(?:\.0+)?\b/i.test(enc);
+  const respond = (
+    statusCode: number,
+    value: unknown,
+  ): {
+    headers: typeof headers & Record<string, string>;
+    statusCode: number;
+    body: string;
+    isBase64Encoded?: boolean;
+  } => {
+    const json = JSON.stringify(value);
+    if (wantsGzip && Buffer.byteLength(json) > 1024)
+      return {
+        headers: {
+          ...headers,
+          "Content-Encoding": "gzip",
+          Vary: "Accept-Encoding",
+        },
+        statusCode,
+        body: gzipSync(json).toString("base64"),
+        isBase64Encoded: true,
+      };
+    return { headers, statusCode, body: json };
+  };
   try {
     check(
       method === "GET"
-        ? path === "/board" || /^\/(offers|beacons)\/[\w-]+$/.test(path)
+        ? path === "/board" ||
+          /^\/(offers|beacons)\/[\w-]+$/.test(path) ||
+          (/^\/track\/[^/]*$/.test(path) && path.length <= 80)
         : method === "PATCH"
           ? /^\/(points|requests)\/[\w-]+$/.test(path)
           : method === "POST" &&
@@ -228,11 +354,7 @@ export async function handler(event: any) {
       throw Error("Invalid request");
     }
     check(x && typeof x === "object" && !Array.isArray(x), "Invalid request");
-    const ok = (value: unknown) => ({
-      headers,
-      statusCode: 200,
-      body: JSON.stringify(value),
-    });
+    const ok = (value: unknown) => respond(200, value);
     if (path.startsWith("/beacons/")) {
       const id = path.split("/")[2];
       return ok(
@@ -241,16 +363,45 @@ export async function handler(event: any) {
           : await beacon(id, x, await authenticate(event.headers)),
       );
     }
+    if (method === "GET" && path.startsWith("/track/")) {
+      let raw = path.slice(7);
+      try {
+        raw = decodeURIComponent(raw);
+      } catch {
+        return respond(404, { error: "No donation found" });
+      }
+      const code = normalizeCode(raw);
+      if (code.length !== 8) return respond(404, { error: "No donation found" });
+      const s: Board = await dispatch("/board");
+      const live = findByCode(s, code);
+      if (live)
+        return ok(
+          query.rev !== undefined && String(query.rev) === String(s.rev)
+            ? { rev: s.rev, same: true }
+            : familySlice(s, live),
+        );
+      const row = /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code)
+        ? await read("track#" + code)
+        : undefined;
+      if (!row?.data) return respond(404, { error: "No donation found" });
+      return ok(
+        query.rev !== undefined && String(query.rev) === String(row.data.rev)
+          ? { rev: row.data.rev, same: true }
+          : row.data,
+      );
+    }
     if (method === "GET") {
       const me = bearer(event.headers)
         ? await authenticate(event.headers)
         : undefined;
       const s: Board = await dispatch("/board");
-      return ok(
-        path === "/board"
-          ? boardFor(s, me)
-          : get(s.offers ?? [], path.split("/")[2]),
-      );
+      if (path === "/board")
+        return ok(
+          query.rev !== undefined && String(query.rev) === String(s.rev)
+            ? { rev: s.rev, same: true }
+            : boardFor(s, me),
+        );
+      return ok(get(s.offers ?? [], path.split("/")[2]));
     }
     if (path === "/offers" || path.endsWith("/cancel")) {
       check(
@@ -271,18 +422,10 @@ export async function handler(event: any) {
     return ok(await dispatch(path, x));
   } catch (e: any) {
     if (e.name === "AuthError")
-      return {
-        headers,
-        statusCode: 401,
-        body: JSON.stringify({ error: e.message }),
-      };
+      return respond(401, { error: e.message });
     if (e.name !== "Error") console.error(e);
-    return {
-      headers,
-      statusCode: e.name === "Error" ? 409 : 503,
-      body: JSON.stringify({
-        error: e.name === "Error" ? e.message : "Dispatch unavailable",
-      }),
-    };
+    return respond(e.name === "Error" ? 409 : 503, {
+      error: e.name === "Error" ? e.message : "Dispatch unavailable",
+    });
   }
 }

@@ -116,6 +116,7 @@ export type Offer = {
 };
 export type Board = {
   offers?: Offer[];
+  archived?: Record<string, number>;
   points: Place[];
   sites: Place[];
   bundles: Bundle[];
@@ -172,7 +173,10 @@ export function pickupPlan(s: Board, b: Bundle): Record<string, number> {
 }
 export function counts(s: Board, item?: string) {
   const bundles = s.bundles.filter((b) => !item || b.item === item),
-    runs = s.runs.filter((r) => bundles.some((b) => b.id === r.b));
+    runs = s.runs.filter((r) => bundles.some((b) => b.id === r.b)),
+    arch = item
+      ? (s.archived?.[item] ?? 0)
+      : sum(Object.values(s.archived ?? {}));
   const stock = (state: string) =>
     sum(bundles.filter((b) => b.state === state).map((b) => b.q));
   return [
@@ -183,8 +187,8 @@ export function counts(s: Board, item?: string) {
         .filter((r) => get(bundles, r.b).state === "In transit")
         .map((r) => r.left),
     ),
-    sum(runs.flatMap((r) => r.drops.map((d) => d.q))),
-    sum(bundles.map((b) => b.q)) - sum(runs.map((r) => r.returned)),
+    sum(runs.flatMap((r) => r.drops.map((d) => d.q))) + arch,
+    sum(bundles.map((b) => b.q)) - sum(runs.map((r) => r.returned)) + arch,
   ];
 }
 export function seed(): Board {
