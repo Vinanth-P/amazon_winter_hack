@@ -50,6 +50,7 @@ import {
 } from "./practice";
 import { Landing } from "./landing";
 import { Give, Intake } from "./intake";
+import { TripStops } from "./TripStops";
 import { RoadPlan } from "./street";
 import { Follow, Share, Team } from "./travel";
 import { directions } from "./roads";
@@ -86,9 +87,15 @@ import {
 import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/dm-mono/latin-400.css";
+import { hindi, hindiEvent } from "./volunteer";
 import "./style.css";
 import "./front.css";
 import "./field.css";
+import "./trip.css";
+import "./rider.css";
+import { RiderBar, PickupOffer, Availability, RiderEmpty } from "./Rider";
+import { RideMap } from "./RideMap";
+import { routeStops } from "./roads";
 const api = import.meta.env.VITE_API || "/api";
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
@@ -115,14 +122,14 @@ const time = (t: number) =>
     minute: "2-digit",
     timeZone: "Asia/Kolkata",
   });
-function SessionLinks({ href }: { href: string }) {
+function SessionLinks({ href, hi = false }: { href: string; hi?: boolean }) {
   return (
     <div className="sessionLinks mb-5">
       <a href={href} target="_blank" rel="noopener">
-        <ExternalLink /> Open another session
+        <ExternalLink /> {hi ? hindi("Open another session") : "Open another session"}
       </a>
       <a href="?practice" target="_blank" rel="noopener">
-        <ArrowUpRight /> Try a solo practice run
+        <ArrowUpRight /> {hi ? hindi("Try a solo practice run") : "Try a solo practice run"}
       </a>
     </div>
   );
@@ -148,11 +155,15 @@ function App({
     } catch {}
     toggle(!night);
   }
-  const modeButton = (
+  const [language, setLanguage] = useState(() => {
+    try { return localStorage.getItem("blanket-volunteer-language") || "en"; }
+    catch { return "en"; }
+  });
+  const themeControl = (hi: boolean) => (
     <button
       className="theme"
-      title={night ? "Use light mode" : "Use dark mode"}
-      aria-label={night ? "Use light mode" : "Use dark mode"}
+      title={hi ? hindi(night ? "Use light mode" : "Use dark mode") : night ? "Use light mode" : "Use dark mode"}
+      aria-label={hi ? hindi(night ? "Use light mode" : "Use dark mode") : night ? "Use light mode" : "Use dark mode"}
       onClick={switchTheme}
     >
       {night ? <Sun /> : <Moon />}
@@ -175,6 +186,17 @@ function App({
   const [search, query] = useState(""),
     [category, categorySet] = useState("All items"),
     [runState, runSet] = useState("All");
+  const [paused, setPaused] = useState(false);
+  const [preview, setPreview] = useState("");
+  const [pickupArea, setPickupArea] = useState("");
+  const [focusRun, setFocusRun] = useState("");
+  const initialBoard = useRef(true);
+  const [selectedStops, setSelectedStops] = useState<Record<string, string>>({});
+  const sheet = useRef<HTMLElement>(null);
+  const scrollHome = () => {
+    sheet.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  };
   const itemOK = (item: string) =>
     category === "All items" || item.startsWith(category);
   const contains = (text: string) =>
@@ -182,7 +204,7 @@ function App({
   useEffect(() => {
     query("");
     categorySet("All items");
-    window.scrollTo(0, 0);
+    scrollHome();
   }, [page, role, who]);
   useEffect(() => {
     if (!modal) return;
@@ -223,6 +245,22 @@ function App({
   const coord = role === roles[0],
     vol = role === roles[1],
     sh = role === roles[2];
+  const hi = vol && language === "hi";
+  const t = (text: string) => hi ? hindi(text) : text;
+  const modeButton = themeControl(hi);
+  const languageButton = vol && (
+    <button className="volLanguage" lang={hi ? "en" : "hi"} onClick={() => {
+      const next = hi ? "en" : "hi";
+      setLanguage(next);
+      try { localStorage.setItem("blanket-volunteer-language", next); } catch {}
+    }}>
+      {hi ? "English" : "हिन्दी"}
+    </button>
+  );
+  useEffect(() => {
+    document.documentElement.lang = hi ? "hi" : "en";
+    return () => { document.documentElement.lang = "en"; };
+  }, [hi]);
   function notify(text: string) {
     tell(text);
     clearTimeout(timer.current);
@@ -240,7 +278,7 @@ function App({
     if (!changed.length) return;
     buzz();
     chime();
-    notify(routeMessage(prev, s, changed[0]));
+    notify(routeMessage(prev, s, changed[0], hi));
     if (document.hidden || page !== 2) flag(true);
   }, [s, ready]);
   useEffect(() => {
@@ -253,8 +291,8 @@ function App({
   }, [page]);
   useEffect(() => {
     document.title =
-      (flagged ? "● Route changed · " : "") + "Blanket Run · Delhi dispatch";
-  }, [flagged]);
+      (flagged ? hi ? "● रास्ता बदला · " : "● Route changed · " : "") + (hi ? "Blanket Run · दिल्ली" : "Blanket Run · Delhi dispatch");
+  }, [flagged, hi]);
   useEffect(() => {
     document.addEventListener("pointerdown", unlockAudio);
     return () => document.removeEventListener("pointerdown", unlockAudio);
@@ -278,6 +316,10 @@ function App({
       if (resp.status === 401) return onSignOut(sessionEnded);
       if (!resp.ok) throw Error();
       const data: Board = await resp.json();
+      if (initialBoard.current) {
+        initialBoard.current = false;
+        if (vol && data.runs.some((r: Run) => r.who === who && r.left)) go(2);
+      }
       set((old) => (old.rev > data.rev ? old : data));
       readySet(true);
       off(false);
@@ -299,6 +341,9 @@ function App({
     };
   }, []);
   function switchTo(r: string, w: string) {
+    setPaused(false);
+    setPickupArea("");
+    setFocusRun("");
     tell("");
     R(r);
     W(w);
@@ -322,6 +367,7 @@ function App({
           op: crypto.randomUUID(),
         });
         set(result.next);
+        if (path.endsWith("/claim")) setFocusRun(result.next.runs[0].id);
         if (result.action)
           record([
             ...steps,
@@ -363,6 +409,7 @@ function App({
       if (res.status >= 500) throw Error();
       retry.current.key = "";
       if (res.ok) {
+        if (path.endsWith("/claim")) setFocusRun(body.op);
         notify(body.event.title + " · " + body.event.detail);
         go(next);
         F("All");
@@ -424,8 +471,8 @@ function App({
   const alertButton = (
     <button
       className="alerts"
-      aria-label={"Needs attention, " + alerts}
-      title="Needs attention"
+      aria-label={t("Needs attention") + ", " + alerts}
+      title={t("Needs attention")}
       onClick={() => open("Needs attention")}
     >
       <Bell />
@@ -434,49 +481,96 @@ function App({
   );
   const blankets = counts(s, "Blankets");
   const shownNeeds = needs
-    .filter((n) => itemOK(n.item) && contains(name(n.id) + " " + n.item))
+    .filter((n) => itemOK(n.item) && contains([name(n.id), n.item, t(name(n.id)), t(n.item)].join(" ")))
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
+  function serves(point: string, stops: string[], area: string) {
+    return !area || area === point || stops.some(id => get(s.needs, id).site === area);
+  }
   const shownChoices = choices.filter(
     ({ b, stops }) =>
-      itemOK(b.item) &&
+      serves(b.point, stops, pickupArea) && itemOK(b.item) &&
       contains(
-        b.item + " " + place(b.point).name + " " + stops.map(name).join(" "),
+        [b.item, place(b.point).name, ...stops.map(name)].flatMap(x => [x, t(x)]).join(" "),
       ),
   );
+  const offer = shownChoices.find(x => x.b.id === preview) ?? shownChoices[0];
+  const ranked = offer ? [offer, ...shownChoices.filter(x => x !== offer)] : [];
+  const visibleRuns = s.runs.filter(r =>
+    (!vol || r.who === who || r.team?.partner === who) &&
+    (filter !== "Active" || runState === "All" || get(s.bundles, r.b).state === runState) &&
+    (filter === "All" || (filter === "Active" ? r.left : r.drops.length))
+  ).sort((a,b) => Number(!!b.left) - Number(!!a.left) ||
+    Number(b.id === focusRun) - Number(a.id === focusRun) || free(b) - free(a));
+  const trip = visibleRuns.find(r => r.left);
+  const siteOf = (id: string) => get(s.sites, get(s.needs, id).site);
+  const nextNeed = (r: Run) => r.arrivedAtNeed || (r.alloc[selectedStops[r.id]] ? selectedStops[r.id] : Object.keys(r.alloc)[0]);
+  function mapPoints() {
+    if (page === 0 && offer && !paused) return [place(offer.b.point), ...offer.stops.map(siteOf)];
+    if (page === 2 && trip) {
+      const { start, hub } = routeStops(s, trip);
+      const ids = Object.keys(trip.alloc);
+      const first = nextNeed(trip);
+      return first ? [start, siteOf(first), ...ids.filter(id => id !== first).map(siteOf)] : [hub];
+    }
+    return [];
+  }
+  const pins = vol ? mapPoints() : [];
+  const navigate = (id: number) => {
+    runSet("All");
+    setPickupArea("");
+    F("All");
+    go(id);
+    scrollHome();
+  };
+  function matchingLink(id: string) {
+    const count = choices.filter(x => serves(x.b.point, x.stops, id)).length;
+    if (!count) return null;
+    return (
+      <button className="areaLink" onClick={() => {
+        M("");
+        navigate(0);
+        setPaused(false);
+        setPickupArea(id);
+      }}>
+        {hi ? "पिकअप देखें" : "View pickups"} ({count}) <ArrowRight />
+      </button>
+    );
+  }
   const toolbar = (placeholder: string) => (
     <div className="tools">
       <div className="search">
         <Search />
         <input
           type="search"
-          aria-label={placeholder}
-          placeholder={placeholder}
+          aria-label={t(placeholder)}
+          placeholder={t(placeholder)}
           value={search}
           onChange={(e) => query(e.target.value)}
         />
       </div>
       <select
-        aria-label="Item category"
+        aria-label={t("Item category")}
         value={category}
         onChange={(e) => categorySet(e.target.value)}
       >
         {["All items", "Blankets", "Jackets"].map((x) => (
-          <option key={x}>{x}</option>
+          <option key={x} value={x}>{t(x)}</option>
         ))}
       </select>
     </div>
   );
   const noMatches = (
     <div className="noMatches">
-      No matches found.{" "}
+      {t("No matches found.")}{" "}
       <button
         className="link"
         onClick={() => {
           query("");
           categorySet("All items");
+          setPickupArea("");
         }}
       >
-        Clear filters
+        {t("Clear filters")}
       </button>
     </div>
   );
@@ -493,7 +587,7 @@ function App({
               </span>
               <div className="grow min-w-0">
                 <div className="flex justify-between gap-1 items-center">
-                  <b>{e.title}</b>
+                  <b>{t(e.title)}</b>
                   <small>
                     {all
                       ? time(e.time)
@@ -504,7 +598,7 @@ function App({
                           : time(e.time)}
                   </small>
                 </div>
-                <p>{e.detail}</p>
+                <p>{hi ? hindiEvent(e.detail) : e.detail}</p>
               </div>
             </div>
           );
@@ -539,12 +633,12 @@ function App({
                     <span className="initial">{r.who[0]}</span>
                     {r.who}
                   </td>
-                  <td>{place(b.point).name}</td>
+                  <td>{t(place(b.point).name)}</td>
                   <td>
                     {Object.keys(r.alloc).map(name).join(", ") ||
                       "Awaiting route"}
                   </td>
-                  <td>{quantityText(r.left, b.item)}</td>
+                  <td>{hi ? r.left + " " + t(b.item) : quantityText(r.left, b.item)}</td>
                   <td>
                     <span
                       className={
@@ -578,39 +672,45 @@ function App({
       add = propose(s, r),
       recipients = new Set(r.drops.map((d) => d.name)).size,
       reserved = b.state === "Reserved",
-      own = vol && who === r.who;
+      own = vol && who === r.who,
+      guiding = own && r.left > 0;
     const act = (action: string, extra = {}) =>
       send("/runs/" + r.id + "/" + action, { v: r.v, ...extra });
     return (
       <section
         key={r.id}
-        className={"panel card runCard " + (free(r) ? "changed" : "")}
+        className={"panel card runCard " + (guiding ? "guiding " : "") + (free(r) ? "changed" : "")}
       >
+        {vol && r.left > 0 && trip?.id !== r.id && page === 2 && !modal && (
+          <button className="link" onClick={() => {setFocusRun(r.id); scrollHome()}}>
+            <MapPinned /> {hi ? "नक्शा देखें" : "Show this run on map"}
+          </button>
+        )}
         <div className="flex justify-between items-center">
           <b>
-            {r.who} · {quantityText(b.q, b.item)}
+            {r.who} · {hi ? b.q + " " + t(b.item) : quantityText(b.q, b.item)}
           </b>
           <span className={"pill " + (r.left && reserved ? "gold" : "green")}>
-            {r.left
+            {t(r.left
               ? b.state
               : r.returned
                 ? "Returned"
                 : r.drops.length
                   ? "Delivered"
-                  : "Released"}
+                  : "Released")}
           </span>
         </div>
-        <div className="allocation" aria-label="Bundle allocation">
+        <div className="allocation" aria-label={t("Bundle allocation")}>
           {[
             ...Object.entries(r.alloc).map(([k, q]) => ({ label: name(k), q })),
-            ...r.drops.map((d) => ({ label: d.name + " received", q: d.q })),
+            ...r.drops.map((d) => ({ label: hi ? t(d.name) + " को मिला" : d.name + " received", q: d.q })),
             { label: "In custody", q: free(r) },
             { label: "Returned", q: r.returned },
           ].map((x, i) =>
             x.q > 0 ? (
               <span
                 key={i}
-                title={x.label}
+                title={t(x.label)}
                 className={x.label === "In custody" ? "excess" : ""}
                 style={{ flex: x.q }}
               >
@@ -619,14 +719,18 @@ function App({
             ) : null,
           )}
         </div>
+        {!guiding && <>
         <p>
-          <Warehouse /> Pickup · {place(b.point).name}
+          <Warehouse /> {t("Pickup")} · {t(place(b.point).name)}
         </p>
-        {reserved && r.left > 0 && <p>Collect by {time(r.expires)} IST</p>}
+        {reserved && r.left > 0 && <p>{hi ? `${time(r.expires)} IST तक सामान लें` : `Collect by ${time(r.expires)} IST`}</p>}
         {Object.entries(r.alloc).map(([id, q]) => (
           <div className="line" key={id}>
-            <span>{name(id)}</span>
+            <span>{t(name(id))}</span>
             <b>{q}</b>
+            {r.arrivedAtNeed === id && (coord || (sh && get(s.needs, id).site === who)) && (
+              <strong className="arrivalFlag">Volunteer arrived · Check the count</strong>
+            )}
             {sh && get(s.needs, id).site === who && !reserved && (
               <button
                 className="primary"
@@ -640,14 +744,15 @@ function App({
         {r.drops.map((d, i) => (
           <div key={i} className="line received">
             <CheckCircle2 />
-            {d.name} · {d.q} received · {time(d.time)} IST
+            {t(d.name)} · {d.q} {hi ? "प्राप्त" : "received"} · {time(d.time)} IST
           </div>
         ))}
+        </>}
         {!r.left && r.drops.length > 0 && (
           <div className="notice">
             <b>
-              Receipt · {sum(r.drops.map((d) => d.q))} delivered · {recipients}{" "}
-              {recipients === 1 ? "shelter" : "shelters"}
+              {t("Receipt")} · {sum(r.drops.map((d) => d.q))} {hi ? "पहुँचाए गए" : "delivered"} · {recipients}{" "}
+              {hi ? "आश्रय" : recipients === 1 ? "shelter" : "shelters"}
             </b>
             <p>
               {new Date(r.drops[0].time).toLocaleDateString("en-IN", {
@@ -657,28 +762,19 @@ function App({
             </p>
           </div>
         )}
-        {r.returned > 0 && <p>{r.returned} returned to collection</p>}
-        {own && r.left > 0 && reserved && (
-          <div className="actions">
-            <button className="primary" onClick={() => act("pickup")}>
-              Confirm pickup
-            </button>
-            <button onClick={() => act("release")}>Release claim</button>
-          </div>
-        )}
+        {r.returned > 0 && <p>{r.returned} {hi ? "संग्रह केंद्र पर लौटाए गए" : "returned to collection"}</p>}
         {free(r) > 0 && (
           <div className="notice">
-            <b>Needs changed · {free(r)} in custody</b>
+            <b>{hi ? `माँग बदल गई · ${free(r)} आपके पास हैं` : `Needs changed · ${free(r)} in custody`}</b>
             {Object.entries(add).map(([id, q]) => (
               <p key={id}>
-                Suggested · {q} → {name(id)} ·{" "}
-                {get(s.needs, id).q - incoming(s, id)} still needed
+                {hi ? "सुझाव" : "Suggested"} · {q} → {t(name(id))} ·{" "}
+                {get(s.needs, id).q - incoming(s, id)} {hi ? "और चाहिए" : "still needed"}
               </p>
             ))}
             {!Object.keys(add).length && (
               <p>
-                No matching shelter yet. Keep the items or return them to the
-                pickup point.
+                {hi ? "अभी कोई उपयुक्त आश्रय नहीं मिला। सामान अपने पास रखें या संग्रह केंद्र पर लौटाएँ।" : "No matching shelter yet. Keep the items or return them to the pickup point."}
               </p>
             )}
             {own && (
@@ -688,27 +784,32 @@ function App({
                     className="primary"
                     onClick={() => act("reroute", { add })}
                   >
-                    Accept new route
+                    {t("Accept new route")}
                   </button>
                 )}
                 <button
                   onClick={() => {
                     if (
                       confirm(
-                        "Have you physically returned " + free(r) + " items?",
+                        hi ? `क्या आपने ${free(r)} वस्तुएँ संग्रह केंद्र पर लौटा दी हैं?` : "Have you physically returned " + free(r) + " items?",
                       )
                     )
                       act("return");
                   }}
                 >
-                  Confirm return
+                  {t("Confirm return")}
                 </button>
               </div>
             )}
           </div>
         )}
-        {own && !reserved && r.left > 0 && (
-          <p>At handoff, ask each shelter to confirm receipt.</p>
+        {guiding && (
+          <TripStops board={s} run={r} hi={hi} practice={practice} deadline={time(r.expires)} act={act}
+            visitShelter={practice && r.arrivedAtNeed ? () => switchTo(roles[2], siteOf(r.arrivedAtNeed!).id) : undefined}
+            current={nextNeed(r)} select={id => {
+              setSelectedStops(old => ({...old, [r.id]: id}));
+              setFocusRun(r.id);
+            }} />
         )}
         {!practice && r.left > 0 && (
           <>
@@ -730,10 +831,9 @@ function App({
   function point(p: Place) {
     return (
       <section className="panel card" key={p.id}>
-        <h3>{p.name}</h3>
-        <p>
-          Collection point · {p.lat}, {p.lng}
-        </p>
+        <h3>{vol && <Warehouse />}{t(p.name)}</h3>
+        {!vol && <p>{t("Collection point")} · {p.lat}, {p.lng}</p>}
+        {vol && matchingLink(p.id)}
         {!practice && (
           <a
             className="textLink"
@@ -741,7 +841,7 @@ function App({
             target="_blank"
             rel="noreferrer"
           >
-            Directions to pickup <ArrowUpRight />
+            {hi ? "संग्रह केंद्र का रास्ता" : "Directions to pickup"} <ArrowUpRight />
           </a>
         )}
         {items.map((item) => {
@@ -750,9 +850,9 @@ function App({
             sum(a.filter((b) => b.state === st).map((b) => b.q));
           return qty("Available") + qty("Reserved") > 0 ? (
             <div key={item} className="line">
-              <b>{item}</b>
+              <b>{t(item)}</b>
               <span>
-                {qty("Available")} available · {qty("Reserved")} held
+                {qty("Available")} {hi ? "उपलब्ध" : "available"} · {qty("Reserved")} {hi ? "बुक" : "held"}
               </span>
             </div>
           ) : null;
@@ -778,21 +878,22 @@ function App({
     return (
       <section className="panel card request" key={n.id}>
         <div className="flex justify-between">
-          <h3>{name(n.id)}</h3>
-          {n.urgent && <span className="pill pink">Urgent</span>}
+          <h3>{t(name(n.id))}</h3>
+          {n.urgent && <span className="pill pink">{t("Urgent")}</span>}
         </div>
         <p>
-          {n.item} · {n.q} outstanding
+          {t(n.item)} · {n.q} {hi ? "की माँग" : "outstanding"}
         </p>
         <div className="line">
-          <b>{n.q - inc} still needed</b>
-          <span>{inc} incoming</span>
+          <b>{n.q - inc} {hi ? "और चाहिए" : "still needed"}</b>
+          <span>{inc} {hi ? "रास्ते में" : "incoming"}</span>
         </div>
         <progress
-          aria-label="Incoming share of request"
+          aria-label={t("Incoming share of request")}
           max={n.q || 1}
           value={inc}
         />
+        {vol && matchingLink(n.site)}
         {sh && (
           <button
             className="secondary"
@@ -828,17 +929,49 @@ function App({
       urgent: !!data.urgent,
     });
   }
+  const inventory = page === 1 && (
+    <section className="panel inventory mb-5">
+      <table aria-label={t("Inventory by item")}>
+        <thead>
+          <tr>
+            {["Item", ...inventoryColumns].map((x) => (
+              <th key={x} scope="col">
+                {t(x)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[...items, "All items"].map((x, i) => (
+            <tr key={x}>
+              <td>
+                <b>{t(x)}</b>
+              </td>
+              {counts(s, items[i]).map((q, j) => (
+                <td key={j} data-label={t(inventoryColumns[j])}>
+                  {q}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
   const donation = modal === "Add donation";
   return (
     <>
-      <header>
+      <div className={vol ? "rider" : "regularWorkspace"}>
+      {vol ? <RiderBar page={page} hi={hi} practice={practice} active={mine.length} display={display}
+        navigate={navigate} profile={() => open(accountModal)} history={() => open("Activity history")}
+        controls={<>{alertButton}{languageButton}{modeButton}</>} /> : <header>
         <div className="wrap top">
           <button className="brand" onClick={() => go(0)}>
             <Emblem />
             Blanket Run
           </button>
-          <nav aria-label="Workspace">
-            <small>Workspace</small>
+          <nav aria-label={t("Workspace")}>
+            <small>{t("Workspace")}</small>
             {pages.map((p, i) => {
               let I = icons[i];
               return (
@@ -853,7 +986,7 @@ function App({
                   }}
                 >
                   <I />
-                  {vol && i === 0 ? "Pickups" : vol && i === 2 ? "My runs" : p}
+                  {t(vol && i === 0 ? "Pickups" : vol && i === 2 ? "My runs" : p)}
                 </button>
               );
             })}
@@ -862,26 +995,27 @@ function App({
               onClick={() => open("Activity history")}
             >
               <Activity />
-              Activity
+              {t("Activity")}
             </button>
           </nav>
           <div className="city">
             <div>
-              <MapPin /> New Delhi, India
+              <MapPin /> {t("New Delhi, India")}
             </div>
-            <small>Winter relief network</small>
+            <small>{t("Winter relief network")}</small>
             <Skyline />
           </div>
           <div className="mobileTools">
             {alertButton}
+            {languageButton}
             {modeButton}
           </div>
           <button className="switch" onClick={() => open(accountModal)}>
             {practice ? <ArrowLeftRight /> : <UserRound />}
-            {accountModal}
+            {t(accountModal)}
           </button>
           <button
-            title={accountModal}
+            title={t(accountModal)}
             className="profile"
             onClick={() => open(accountModal)}
           >
@@ -891,22 +1025,24 @@ function App({
             </span>
             <span className="text-left">
               <b>{coord ? "Ananya Singh" : display}</b>
-              <small>{role}</small>
+              <small>{t(role)}</small>
             </span>
             <ChevronDown />
           </button>
         </div>
-      </header>
-      <main className="wrap">
-        <div className="utility">
+      </header>}
+      <div className={vol ? "rideLayout" + (pins.length ? " withMap" : "") : "regularWorkspace"}>
+      {pins.length > 0 && <RideMap points={pins} hi={hi} pickup={page === 0 || !trip?.drops.length} />}
+      <main ref={sheet} className={vol ? "rideSheet volunteerApp" : "wrap"}>
+        {!vol && <div className="utility">
           <span>
             <MapPin />
-            New Delhi <span className="sep">/</span> {role} workspace
+            {hi ? "नई दिल्ली" : "New Delhi"} <span className="sep">/</span> {hi ? "स्वयंसेवक" : role + " workspace"}
           </span>
           <div>
             <span>
               <CalendarDays />
-              {new Date(latest).toLocaleDateString("en-GB", {
+              {new Date(latest).toLocaleDateString(hi ? "hi-IN" : "en-GB", {
                 weekday: "short",
                 day: "numeric",
                 month: "short",
@@ -914,49 +1050,58 @@ function App({
                 timeZone: "Asia/Kolkata",
               })}
             </span>
+            {languageButton}
             {modeButton}
             {alertButton}
             <button
-              title="Activity history"
-              aria-label="Activity history"
+              title={t("Activity history")}
+              aria-label={t("Activity history")}
               onClick={() => open("Activity history")}
             >
               <History />
             </button>
           </div>
-        </div>
+        </div>}
         {offline && (
           <div className="notice">
-            Offline · Showing saved data. Actions paused until reconnection.
+            {t("Offline · Showing saved data. Actions paused until reconnection.")}
           </div>
         )}
-        {practice && <PracticeProgress board={s} steps={steps} />}
-        <div className="title" data-enter="">
+        {practice && !vol && <PracticeProgress board={s} steps={steps} hi={hi} />}
+        {practice && sh && <button className="secondary mb-4" onClick={() => {
+          switchTo(roles[1], "Aarav");
+          go(2);
+        }}>Back to Aarav’s run <ArrowRight /></button>}
+        {vol ? (
+          <div className="riderHeading">
+            <h1>{t(["Find a pickup", "Inventory", "My runs", "Shelter requests"][page])}</h1>
+            {page === 0 && <Availability paused={paused} change={() => setPaused(!paused)} hi={hi} />}
+            {page === 2 && <span>{hi ? "जारी" : "Active"} · {mine.length}</span>}
+          </div>
+        ) : <div className="title" data-enter="">
           <div>
             <div className="flex gap-3 items-center">
               <h1>
                 {
-                  [
+                  t([
                     vol ? "Find a pickup" : "Dispatch board",
                     "Inventory",
                     vol ? "My runs" : "Delivery runs",
                     sh ? display : "Shelter requests",
-                  ][page]
+                  ][page])
                 }
               </h1>
               {!offline && !practice && (
                 <span className="live">
                   <i />
-                  Live
+                  {t("Live")}
                 </span>
               )}
             </div>
             <p>
               {
                 [
-                  vol
-                    ? "Pickup to shelter · straight-line distances"
-                    : sh
+                  sh
                       ? "Manage incoming supplies and outstanding requests"
                       : s.points.length +
                         " collection points · " +
@@ -964,12 +1109,12 @@ function App({
                         " shelters · " +
                         active.length +
                         " active runs",
-                  numbers[4] +
+                  hi ? `${s.points.length} संग्रह केंद्रों पर ${numbers[4]} वस्तुएँ दान में मिलीं` : numbers[4] +
                     " items donated across " +
                     s.points.length +
                     " collection points",
                   vol
-                    ? mine.length +
+                    ? hi ? `जारी यात्राएँ · ${mine.length}` : mine.length +
                       (mine.length === 1 ? " active run" : " active runs")
                     : active.length +
                       " active runs · " +
@@ -977,7 +1122,7 @@ function App({
                       " awaiting reroute",
                   sh
                     ? "Manage incoming supplies and outstanding requests"
-                    : sum(needs.map((n) => n.q - incoming(s, n.id))) +
+                    : hi ? `${s.sites.length} आश्रयों को अभी ${sum(needs.map((n) => n.q - incoming(s, n.id)))} वस्तुओं की ज़रूरत है` : sum(needs.map((n) => n.q - incoming(s, n.id))) +
                       " items still needed across " +
                       s.sites.length +
                       " shelters",
@@ -997,12 +1142,12 @@ function App({
               New request
             </button>
           )}
-          {vol && page !== 2 && (
-            <button className="primary" onClick={() => go(2)}>
-              My runs ({mine.length}) <ArrowRight />
-            </button>
-          )}
-        </div>
+        </div>}
+        {vol && page === 0 && mine.some(r => r.who === who) && !mine.some(r => free(r)) && (
+          <button className="resumeRun" onClick={() => navigate(2)}><Truck />
+            {hi ? "यात्रा जारी रखें" : "Resume delivery"} <ArrowRight />
+          </button>
+        )}
         <fieldset disabled={busy || offline}>
           {!practice && coord && (page === 0 || page === 1) && (
             <Intake s={s} send={send} />
@@ -1028,8 +1173,8 @@ function App({
                 </button>
               ))}
           {vol && mine.some((r) => free(r)) && page !== 2 && (
-            <button className="notice mb-4" onClick={() => go(2)}>
-              Shelter needs changed · Review your route <ArrowRight />
+            <button className="notice mb-4" onClick={() => { setFocusRun(custody[0]?.id ?? ""); navigate(2); }}>
+              {t("Shelter needs changed · Review your route")} <ArrowRight />
             </button>
           )}
           {coord && page === 0 && (
@@ -1095,87 +1240,41 @@ function App({
             </>
           )}
           {vol && page === 0 && (
+            paused || !choices.length ? <RiderEmpty paused={paused} hi={hi} resume={() => setPaused(false)} /> :
             <>
+              {pickupArea && <button className="areaFilter" onClick={() => setPickupArea("")}>
+                {t(place(pickupArea).name)} <X />
+              </button>}
               {toolbar("Search pickup or shelter")}
               <div className="cards pickups">
-                {!shownChoices.length && choices.length > 0 && noMatches}
-                {shownChoices.map(({ b, m, stops, alloc }) => (
-                  <section className="panel card" key={b.id}>
-                    <div className="flex justify-between">
-                      <h3>
-                        {b.item === "Blankets" ? <Drawing i={0} /> : <Jacket />}
-                        {quantityText(b.q, b.item)}
-                      </h3>
-                      {m!.n.urgent && <span className="pill pink">Urgent</span>}
-                    </div>
-                    <p>
-                      <CircleDot />
-                      {place(b.point).name}
-                    </p>
-                    <p>
-                      <MapPin />
-                      {stops.length > 1
-                        ? stops
-                            .map((id) => alloc[id] + " → " + name(id))
-                            .join(" · ")
-                        : name(m!.n.id) +
-                          " · " +
-                          m!.km.toFixed(1) +
-                          " km direct"}
-                    </p>
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        send(
-                          "/bundles/" + b.id + "/claim",
-                          stops.length > 1 ? { alloc } : { need: m!.n.id },
-                          2,
-                        )
-                      }
-                    >
-                      {stops.length > 1
-                        ? "Claim " + stops.length + " stops"
-                        : "Claim pickup"}
-                    </button>
-                  </section>
+                {!shownChoices.length && noMatches}
+                {ranked.map(({ b, stops, alloc }) => (
+                  <PickupOffer key={b.id} hub={place(b.point)}
+                    drops={stops.map(id => ({place: siteOf(id), q: alloc[id]}))}
+                    selected={offer?.b.id === b.id}
+                    onPreview={() => {setPreview(b.id); scrollHome()}}
+                    hi={hi} urgent={stops.some(id => get(s.needs,id).urgent)}
+                    quantity={hi ? b.q + " " + t(b.item) : quantityText(b.q,b.item)}
+                    icon={b.item === "Blankets" ? <Drawing i={0} /> : <Jacket />}
+                    onClaim={() => send("/bundles/" + b.id + "/claim",
+                      stops.length > 1 ? { alloc } : { need: stops[0] }, 2)} />
                 ))}
-                {!choices.length && (
-                  <p>No full bundles match open requests yet.</p>
-                )}
               </div>
             </>
           )}
           {page === 1 && (
             <>
-              <section className="panel inventory mb-5">
-                <table aria-label="Inventory by item">
-                  <thead>
-                    <tr>
-                      {["Item", ...inventoryColumns].map((x) => (
-                        <th key={x} scope="col">
-                          {x}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...items, "All items"].map((x, i) => (
-                      <tr key={x}>
-                        <td>
-                          <b>{x}</b>
-                        </td>
-                        {counts(s, items[i]).map((q, j) => (
-                          <td key={j} data-label={inventoryColumns[j]}>
-                            {q}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+              {vol && <div className="stockSummary">
+                {["Available","Reserved","In transit","Delivered"].map((key,i) =>
+                  <div key={key}><strong>{numbers[i]}</strong><small>{t(key)}</small></div>
+                )}
+              </div>}
+              {vol ? <details className="stockBreakdown">
+                <summary>{t("Inventory by item")}</summary>
+                {inventory}
+              </details> : inventory}
               <div className="sectionTitle">
-                <h2>Collection points</h2>
+                <h2>{t("Collection points")}</h2>
                 {coord && (
                   <button
                     className="secondary"
@@ -1201,47 +1300,28 @@ function App({
                       runSet("All");
                     }}
                   >
-                    {f}
+                    {t(f)}
                   </button>
                 ))}
                 {filter === "Active" && (
                   <select
-                    aria-label="Run status"
+                    aria-label={t("Run status")}
                     value={runState}
                     onChange={(e) => runSet(e.target.value)}
                   >
-                    <option value="All">All statuses</option>
-                    <option>Reserved</option>
-                    <option>In transit</option>
+                    <option value="All">{t("All statuses")}</option>
+                    <option value="Reserved">{t("Reserved")}</option>
+                    <option value="In transit">{t("In transit")}</option>
                   </select>
                 )}
               </div>
               <div className="cards">
-                {!s.runs.some(
-                  (r) =>
-                    (!vol || r.who === who || r.team?.partner === who) &&
-                    (filter !== "Active" ||
-                      runState === "All" ||
-                      get(s.bundles, r.b).state === runState) &&
-                    (filter === "All" ||
-                      (filter === "Active" ? r.left : r.drops.length)),
-                ) && <p>No matching runs yet.</p>}
-                {s.runs
-                  .filter(
-                    (r) =>
-                      (!vol || r.who === who || r.team?.partner === who) &&
-                      (filter !== "Active" ||
-                        runState === "All" ||
-                        get(s.bundles, r.b).state === runState) &&
-                      (filter === "All" ||
-                        (filter === "Active" ? r.left : r.drops.length)),
-                  )
-                  .sort((a, b) => free(b) - free(a))
-                  .map(run)}
+                {!visibleRuns.length && <p>{t("No matching runs yet.")}</p>}
+                {visibleRuns.map(run)}
               </div>
               {vol && !mine.length && (
                 <button className="secondary mt-4" onClick={() => go(0)}>
-                  Find a pickup
+                  {t("Find a pickup")}
                 </button>
               )}
             </>
@@ -1269,7 +1349,7 @@ function App({
                 </>
               )}
               <h2 className="mb-4">
-                {sh ? "Your requests" : "Requests by shelter"}
+                {sh ? "Your requests" : t("Requests by shelter")}
               </h2>
               {toolbar("Search shelter or item")}
               <div className="cards">
@@ -1278,16 +1358,19 @@ function App({
             </>
           )}
         </fieldset>
+        {vol && practice && <PracticeProgress board={s} steps={steps} hi={hi} />}
         <footer>
-          Demo data · Fictional locations and volunteers{" "}
+          {t("Demo data · Fictional locations and volunteers")}{" "}
           {coord && (
             <a className="link" href="?compare">
               Compare pickup methods
             </a>
           )}
-          <button onClick={() => open(accountModal)}>{accountModal}</button>
+          <button onClick={() => open(accountModal)}>{t(accountModal)}</button>
         </footer>
       </main>
+      </div>
+      </div>
       {modal && (
         <div
           className="shade"
@@ -1299,11 +1382,11 @@ function App({
             className="panel dialog"
             role="dialog"
             aria-modal="true"
-            aria-label={modal}
+            aria-label={t(modal)}
           >
             <div className="heading">
-              <h2>{modal}</h2>
-              <button aria-label="Close" onClick={() => M("")}>
+              <h2>{t(modal)}</h2>
+              <button aria-label={t("Close")} onClick={() => M("")}>
                 <X />
               </button>
             </div>
@@ -1311,17 +1394,19 @@ function App({
               {modal === "Account" && me ? (
                 <>
                   <p className="mb-5">
-                    Signed in as <b>{me.name}</b> ({me.role.toLowerCase()}).
-                    This tab keeps its own sign-in, so you can open another tab
-                    as someone else to follow a handoff from both sides.
+                    {hi ? `${me.name} (स्वयंसेवक) के रूप में साइन इन हैं। दूसरे टैब में किसी और खाते से साइन इन करके भी डिलीवरी देख सकते हैं।` : <>
+                      Signed in as <b>{me.name}</b> ({me.role.toLowerCase()}).
+                      This tab keeps its own sign-in, so you can open another tab
+                      as someone else to follow a handoff from both sides.
+                    </>}
                   </p>
                   <div className="actions mb-5">
                     <button onClick={() => onSignOut()}>
                       <LogOut />
-                      Sign out
+                      {t("Sign out")}
                     </button>
                   </div>
-                  <SessionLinks href="./?signin" />
+                  <SessionLinks href="./?signin" hi={hi} />
                   {coord && api === "/api" && (
                     <button
                       onClick={() => {
@@ -1349,7 +1434,7 @@ function App({
                   )}
                   {roles.map((r, i) => (
                     <div key={r} className="mb-4">
-                      <h3>{r}</h3>
+                      <h3>{t(r)}</h3>
                       <div className="actions">
                         {(i === 0
                           ? ["Ananya"]
@@ -1362,7 +1447,7 @@ function App({
                             className={who === w ? "primary" : "secondary"}
                             onClick={() => switchTo(r, w)}
                           >
-                            {i === 2 ? place(w).name : w}
+                            {i === 2 ? t(place(w).name) : w}
                           </button>
                         ))}
                       </div>
@@ -1385,7 +1470,7 @@ function App({
               ) : modal === "Needs attention" ? (
                 <div className="attention">
                   {!alerts && (
-                    <p>No urgent shortages or route changes right now.</p>
+                    <p>{t("No urgent shortages or route changes right now.")}</p>
                   )}
                   {custody.map((r) => (
                     <button
@@ -1394,10 +1479,9 @@ function App({
                     >
                       <Route />
                       <span>
-                        <b>{r.who} needs a new stop</b>
+                        <b>{r.who} {hi ? "के लिए नया पड़ाव चाहिए" : "needs a new stop"}</b>
                         <small>
-                          {free(r)} {get(s.bundles, r.b).item.toLowerCase()}{" "}
-                          still in custody
+                          {free(r)} {hi ? t(get(s.bundles, r.b).item) + " अभी आपके पास हैं" : get(s.bundles, r.b).item.toLowerCase() + " still in custody"}
                         </small>
                       </span>
                       <ChevronRight />
@@ -1412,10 +1496,9 @@ function App({
                     >
                       <HandHeart />
                       <span>
-                        <b>{name(n.id)}</b>
+                        <b>{t(name(n.id))}</b>
                         <small>
-                          {n.q - incoming(s, n.id)} {n.item.toLowerCase()} still
-                          needed · Urgent
+                          {n.q - incoming(s, n.id)} {hi ? t(n.item) + " और चाहिए · तत्काल" : n.item.toLowerCase() + " still needed · Urgent"}
                         </small>
                       </span>
                       <ChevronRight />
@@ -1431,8 +1514,8 @@ function App({
                   <>
                     {run(selectedRun)}
                     <div className="runHistory">
-                      <h3>Custody history</h3>
-                      <Journey s={s} bundle={get(s.bundles, selectedRun.b)} />
+                      <h3>{t("Custody history")}</h3>
+                      <Journey s={s} bundle={get(s.bundles, selectedRun.b)} hi={hi} />
                       {!practice && (
                         <a
                           className="link"
@@ -1440,7 +1523,7 @@ function App({
                           target="_blank"
                           rel="noopener"
                         >
-                          Track donation {trackingCode(selectedRun.b)}{" "}
+                          {t("Track donation")} {trackingCode(selectedRun.b)}{" "}
                           <ArrowUpRight />
                         </a>
                       )}
@@ -1547,7 +1630,7 @@ function App({
       )}
       {msg && (
         <div role="status" className="toast">
-          {msg}
+          {hi ? hindiEvent(msg) : msg}
         </div>
       )}
     </>

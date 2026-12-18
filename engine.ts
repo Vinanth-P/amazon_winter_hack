@@ -210,6 +210,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         } else {
           let d = Math.min(excess, r.alloc[id]);
           note(r, { what: "reduce", q: d, at: place.name }, time);
+          if (r.arrivedAtNeed === id) delete r.arrivedAtNeed;
           r.alloc[id] -= d;
           excess -= d;
           if (!r.alloc[id]) delete r.alloc[id];
@@ -339,6 +340,22 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         "Only the assigned volunteer can do this",
       );
     const reserved = b.state === "Reserved";
+    if (action === "leave") {
+      check(b.state === "In transit" && r.arrivedAtNeed);
+      delete r.arrivedAtNeed;
+      r.v++;
+      log("Arrival cancelled", who, "pickup");
+      return;
+    }
+    if (action === "arrive") {
+      check(b.state === "In transit" && !r.arrivedAtNeed);
+      const n = get(s.needs, x.need);
+      check(r.alloc[n.id] > 0);
+      r.arrivedAtNeed = n.id;
+      r.v++;
+      log("Volunteer arrived", who + " · " + get(s.sites, n.site).name, "pickup");
+      return;
+    }
     for (const n of Object.keys(r.alloc)) get(s.needs, n).v++;
     r.v++;
     if (action === "release" || action === "pickup") {
@@ -368,6 +385,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
           "Route changed. Review the new suggestion.",
         );
         for (const [k, v] of Object.entries(add)) {
+          if (r.arrivedAtNeed === k) delete r.arrivedAtNeed;
           r.alloc[k] = (r.alloc[k] || 0) + v;
           get(s.needs, k).v++;
           note(
@@ -419,6 +437,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         const name = get(s.sites, n.site).name;
         n.q -= amount;
         r.left -= amount;
+        if (r.arrivedAtNeed === n.id) delete r.arrivedAtNeed;
         delete r.alloc[n.id];
         r.drops.push({ name, q: amount, time });
         note(r, { what: "deliver", q: amount, at: name }, time);

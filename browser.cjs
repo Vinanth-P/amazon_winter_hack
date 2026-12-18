@@ -81,16 +81,16 @@ const { chromium } = require("playwright-core"),
   }
   async function signIn(p, username) {
     const { dialog, label } = await openSignIn(p, username);
-    await dialog.getByLabel("Password").fill(password);
+    await dialog.getByLabel("Password", { exact: true }).fill(password);
     await btn(dialog, "Sign in as " + label).click();
     await p.locator(".profile").waitFor();
   }
   {
     const { dialog, label } = await openSignIn(c, "ananya");
-    await dialog.getByLabel("Password").fill("not-the-password");
+    await dialog.getByLabel("Password", { exact: true }).fill("not-the-password");
     await btn(dialog, "Sign in as " + label).click();
     await dialog.getByText("Wrong account or password").waitFor();
-    await dialog.getByLabel("Password").fill(password);
+    await dialog.getByLabel("Password", { exact: true }).fill(password);
     await btn(dialog, "Sign in as " + label).click();
     await c.locator(".profile").waitFor();
   }
@@ -164,7 +164,7 @@ const { chromium } = require("playwright-core"),
   await signIn(v, "riya");
   await btn(v, "My runs").click();
   await btn(v, "Accept new route").click();
-  await v.getByText("Paharganj Shelter", { exact: true }).waitFor();
+  await v.locator(".tripSteps").getByText("Paharganj Shelter", { exact: true }).waitFor();
   await reset();
   await post("/bundles/b0/claim", { need: "n0" }, "aarav");
   await c.locator("tr").filter({ hasText: "Aarav" }).click();
@@ -187,7 +187,7 @@ const { chromium } = require("playwright-core"),
   await Promise.all(
     pages.map(async (p) => {
       await p.reload();
-      await p.locator(".brand").waitFor();
+      await p.locator(".brand, .riderBrand").waitFor();
       await p.evaluate(() => window.scrollTo(0, 0));
     }),
   );
@@ -252,7 +252,7 @@ const { chromium } = require("playwright-core"),
   assert.doesNotMatch(await v.title(), /^●/);
   await pair("change");
   await btn(v, "Accept new route").click();
-  await v.getByText("Yamuna Night Shelter", { exact: true }).waitFor();
+  await v.locator(".tripSteps").getByText("Yamuna Night Shelter", { exact: true }).waitFor();
   await h.getByText("Yamuna Night Shelter", { exact: true }).waitFor();
   if (process.env.CAPTURE)
     await h.locator(".toast").waitFor({ state: "hidden" });

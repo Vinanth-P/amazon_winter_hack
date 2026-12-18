@@ -1,3 +1,4 @@
+import { hindi } from "./volunteer";
 import {
   free,
   get,
@@ -89,15 +90,26 @@ const say: Record<LogEntry["what"], (e: LogEntry) => string> = {
   expire: () => "Claim expired · available again",
 };
 
+const sayHindi: typeof say = {
+  claim: e => hindi(e.at ?? "स्थल") + " के लिए पिकअप बुक हुआ",
+  pickup: () => "स्वयंसेवक ने सामान ले लिया",
+  reduce: e => hindi(e.at ?? "स्थल") + " की माँग घटी · " + e.q + " के लिए नया आश्रय चाहिए",
+  reroute: e => e.q + " के लिए नया पड़ाव · " + hindi(e.at ?? "स्थल"),
+  deliver: e => hindi(e.at ?? "स्थल") + " को मिले · " + e.q,
+  return: e => hindi(e.at ?? "स्थल") + " में वापस आए · " + e.q,
+  release: () => "बुकिंग रद्द · फिर उपलब्ध",
+  expire: () => "बुकिंग का समय खत्म · फिर उपलब्ध",
+};
+
 /** Oldest first. Volunteers stay anonymous: donors see "a volunteer". */
-export function journey(s: Board, b: Bundle): Step[] {
+export function journey(s: Board, b: Bundle, hi = false): Step[] {
   const { root, runs } = family(s, b);
   const steps: Step[] = [
     {
       time: root.time ?? 0,
       kind: "donate",
       text:
-        "Donated at " +
+        hi ? `दान · ${hindi(get(s.points, root.point).name)} · ${root.q} ${hindi(root.item)}` : "Donated at " +
         get(s.points, root.point).name +
         " · " +
         quantityText(root.q, root.item),
@@ -109,7 +121,7 @@ export function journey(s: Board, b: Bundle): Step[] {
       r.log ??
       r.drops.map((d) => ({ time: d.time, what: "deliver", q: d.q, at: d.name }));
     for (const e of log)
-      steps.push({ time: e.time, kind: e.what, text: say[e.what](e) });
+      steps.push({ time: e.time, kind: e.what, text: (hi ? sayHindi : say)[e.what](e) });
   }
   return steps.sort((x, y) => x.time - y.time);
 }

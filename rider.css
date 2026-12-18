@@ -1,0 +1,245 @@
+.regularWorkspace { display: contents; }
+.rider {
+  --paper:#09152a; --surface:#10223e; --raised:#192e4e; --line:#263e60;
+  --field:#40597c; --muted:#aac0db; --selected:#17365b; --accent:#83caff;
+  --action:#ffbf60; --on-action:#162137; --hover:#ffd18e;
+  --bar:76px; --inset:clamp(20px,2vw,32px);
+  background:var(--paper); min-height:100dvh;
+}
+[data-theme=day] .rider {
+  --paper:#f4f7fc; --surface:#fff; --raised:#edf3fc; --field:#c1d0e5; --muted:#50617c;
+  --line:#d5dfed; --accent:#174fb0; --selected:#e1edff; --action:#1556c7; --on-action:#fff; --hover:#16469b;
+}
+.riderBar,.riderBrand,.riderTabs,.riderControls,.riderHeading,.offerTop,.offerLinks,.mapsOut,
+.rideKicker,.introCopy>small,.rideFallback ol,.mapDistance,.offerStops li,.offerLinks a {
+  display:flex;align-items:center;
+}
+.riderBar {
+  position:sticky;top:0;z-index:7;height:var(--bar);
+  padding:0 var(--inset);justify-content:space-between;background:var(--paper);border-bottom:1px solid var(--line);
+}
+.riderBrand {gap:10px;text-align:left;white-space:nowrap;font:720 21px/1.15 "Instrument Sans Variable",sans-serif;letter-spacing:-.04em}
+.riderBrand svg {width:38px;height:38px}
+.riderBrand small {font:500 12px/1.3 "Inter Variable",sans-serif;display:block;letter-spacing:0;margin-top:3px}
+.riderControls {gap:4px}
+.riderControls button {min-height:44px;min-width:42px;padding:0;border:none}
+.riderControls .profile {border-radius:24px;padding-inline:6px}
+.riderControls .avatar {background:var(--selected);color:var(--accent)}
+.riderControls .volLanguage {font-size:14px;margin-inline:4px;color:var(--accent)}
+.riderControls .alerts i {right:5px;top:8px}
+.riderControls .theme {display:flex}
+.riderTabs {gap:5px}
+.riderTabs button {position:relative;min-height:44px;color:var(--muted);padding:0 13px;border-radius:14px}
+.riderTabs button[aria-current] {color:var(--accent);background:var(--selected)}
+.riderTabs button i {font-style:normal;border-radius:10px;font-size:11px;background:var(--action);color:var(--on-action);min-width:17px}
+.rideLayout {max-width:1150px;margin:auto}
+.rideLayout.withMap {
+  max-width:none; display:grid;grid-template-columns:clamp(410px,36vw,540px) minmax(0,1fr);
+  height:calc(100dvh - var(--bar));grid-template-areas:"sheet geo";
+}
+.rideSheet {min-width:0;padding:var(--inset);background:var(--paper)}
+.withMap .rideSheet {grid-area:sheet;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.rideGeo {position:relative;isolation:isolate;grid-area:geo;overflow:hidden;background:var(--raised)}
+.rideTiles {position:absolute;inset:0;z-index:0;background:var(--raised);font-family:"Inter Variable",sans-serif}
+.rideTiles .leaflet-tile-pane {filter:saturate(.56) contrast(.97)}
+[data-theme=night] .rideTiles .leaflet-tile-pane {filter:invert(1) hue-rotate(175deg) grayscale(.75) brightness(1.6);opacity:.58}
+.rideTiles .leaflet-control-attribution {font-size:10px}
+.rideTiles .ridePlace {font-size:13px;font-weight:700;padding:6px 10px;border-radius:8px;line-height:1.25;border:none;box-shadow:0 2px 12px #101b3933;background:#fff;color:#13223e;opacity:1!important}
+.ridePin span {
+  display:grid;place-items:center;background:#1556c7;color:white;transform:rotate(-45deg);
+  height:34px;width:34px;border-radius:50% 50% 50% 4px;border:3px solid white;
+  box-shadow:0 4px 14px #05153566;font-size:0;
+}
+.ridePin span::after {content:attr(data-letter);font:750 15px "Inter Variable";transform:rotate(45deg)}
+.dropPin span {background:#047459}
+.mapKeys,.mapDistance,.routeCredit {position:absolute;border-radius:14px;box-shadow:0 4px 20px #06182d26;background:var(--surface);color:var(--ink)}
+.mapKeys {top:22px;right:20px;display:grid;overflow:hidden}
+.mapKeys button {height:44px;width:44px}
+.mapKeys button+button {border-top:1px solid var(--line)}
+.mapKeys button:hover {background:var(--selected)}
+.mapDistance {bottom:32px;left:50%;translate:-50% 0;gap:9px;white-space:nowrap;font-size:14px;font-weight:650;padding:0 14px;min-height:46px}
+.mapDistance button {color:var(--accent);font-size:13px;min-height:46px;padding-left:10px;border-left:1px solid var(--line)}
+.mapDistance svg {color:var(--accent)}
+.routeCredit {left:12px;bottom:3px;font-size:11px;padding:2px 5px}
+.rideFallback {position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:14px;background:var(--raised);padding:32px 60px 72px 20px;text-align:center}
+.rideFallback span {color:var(--muted)}
+.rideFallback ol {gap:8px;font-weight:650;flex-wrap:wrap;justify-content:center}
+.rideFallback li+li::before {content:"→";margin-right:8px;color:var(--accent)}
+.training,.hot {font-size:12px;font-weight:650;border-radius:30px;padding:5px 11px}
+.training {background:var(--selected);color:var(--accent)}
+.hot {background:color-mix(in srgb,var(--alert) 14%,transparent);color:var(--alert)}
+.introSheet {display:grid;align-items:center}
+.introCopy {padding:12px 6px}
+.introCopy h1 {font-size:clamp(37px,3.7vw,54px);font-weight:740;letter-spacing:-.045em;line-height:1.05;margin:14px 0}
+.introCopy p {font-size:16px;line-height:1.55}
+.rideKicker {gap:9px;font-weight:650;color:var(--accent)}
+.rideKicker svg {width:25px;height:25px}
+.introCopy .offerStops {margin-top:22px;border-block:1px solid var(--line);padding-block:14px}
+.introCopy .offerStops strong {font-size:20px}
+.mapsOut {gap:8px;color:var(--accent);font-weight:600;min-height:58px;margin-bottom:12px}
+.mapsOut svg:last-child {margin-left:auto}
+.introCopy>small,.introCopy>.link {justify-content:center;margin-top:17px}
+.rider .primary {min-height:50px;font-size:15px;border-radius:14px;box-shadow:none}
+.introCopy .primary,.rideOffer .primary {width:100%;font-size:16px;min-height:54px;font-weight:700}
+.riderHeading {justify-content:space-between;gap:8px;margin-bottom:16px}
+.riderHeading h1 {font-size:28px;font-weight:710}
+.riderHeading span,.availability {font-size:13px;color:var(--muted)}
+.availability {min-height:44px;gap:6px}
+.rider .tools {margin-bottom:16px}
+.rider .tools select,.rider .search {background:var(--surface);border-radius:13px;min-height:46px}
+.rider .search input {min-width:0;font-size:14px}
+.rider .search {min-width:0}
+.rider .search svg {flex:none}
+.rider .pickups,.rider .withMap .cards {grid-template-columns:minmax(0,1fr)}
+.rider .rideOffer,.rider .runCard,.rider .panel {border-radius:20px}
+.rider .rideOffer {padding:18px;gap:12px;border:1px solid var(--line);background:var(--surface)}
+.rideOffer[data-selected=true] {border-color:var(--accent)}
+.offerTop {justify-content:space-between}
+.rider .offerTop h3 {font-size:21px;font-weight:720}
+.offerTop .drawing {width:46px;height:38px}
+.offerTop h3>svg {width:42px;height:38px;color:var(--accent)}
+.offerStops li {position:relative;gap:14px;padding:8px 0}
+.offerStops li:not(:last-child)::after {content:"";position:absolute;top:50%;height:100%;left:17px;border-left:2px dashed var(--field)}
+.offerStops i {width:36px;height:36px;flex:none;display:grid;place-items:center;background:var(--selected);color:var(--accent);border-radius:50%;z-index:1}
+.offerStops li+li i {background:color-mix(in srgb,var(--success) 14%,var(--surface));color:var(--success)}
+.offerStops small {display:block;font-size:12px;margin-bottom:1px}
+.offerStops strong {display:block;font-size:17px;line-height:1.25}
+.offerStops b {margin-left:auto;white-space:nowrap}
+.offerLinks {justify-content:space-between;gap:6px;border-top:1px solid var(--line)}
+.offerLinks a,.offerLinks button {min-height:44px;gap:6px;font-size:13px;font-weight:600;color:var(--accent)}
+.offerLinks button[aria-pressed=true] {color:var(--success)}
+.offerLinks svg {height:16px;width:16px}
+.resumeRun,.rider button.notice {width:100%;background:var(--selected);color:var(--accent);min-height:50px;border-radius:14px;margin-bottom:12px}
+.riderEmpty {display:grid;gap:14px;justify-items:center;margin:10vh auto;text-align:center}
+.riderEmpty>svg {width:54px;height:54px;color:var(--muted)}
+.rider .tabs {display:flex;gap:6px;padding:4px;background:var(--surface);border-radius:15px}
+.rider .tabs button {min-height:44px;border:0;background:transparent;color:var(--muted);padding:7px 12px;font-size:14px;border-radius:11px}
+.rider .tabs button.primary {background:var(--selected);color:var(--accent)}
+.rider .tabs select {width:100%}
+.rider .runCard {padding:18px;gap:12px}
+.rider .runCard>.flex b {font-size:17px}
+.rider .runCard .allocation {height:24px}
+.rider .tripSteps {gap:10px}
+.rider .tripSteps li {padding-block:8px}
+.rider .tripSteps .current strong {font-size:20px}
+.rider .tripNavigate {min-height:46px;color:var(--accent);background:var(--selected);border:0;font-size:15px}
+.rider .guiding .notice {padding:15px;border-radius:12px}
+.rider .guiding .notice .actions {display:grid;grid-template-columns:1fr}
+.rider .tripTools summary {min-height:44px}
+.rider .rehearsal {margin-top:18px;font-size:13px}
+.rider .rehearsal p {font-size:13px}
+.rider footer {font-size:12px;gap:8px;flex-wrap:wrap}
+.rider footer button {min-height:44px}
+.rider .card p {line-height:1.5}
+.rider .card .line {min-height:44px}
+@media(max-width:1150px) {
+  .riderTabs button {padding:0 7px;font-size:13px;gap:6px}
+  .riderControls .profile strong {display:none}
+}
+@media(max-width:990px) {
+  .rider {--bar:62px;--inset:16px;--dock:calc(65px + env(safe-area-inset-bottom))}
+  .riderBar {padding:0 12px}
+  .riderBrand {gap:6px;font-size:17px}
+  .riderBrand svg {height:30px;width:30px}
+  .riderBrand small {font-size:11px}
+  .riderControls {gap:0}
+  .riderControls button {min-width:36px}
+  .riderControls .profile {padding:0}
+  .riderControls .avatar {height:32px;width:32px}
+  .riderTabs {position:fixed;bottom:0;left:0;right:0;background:var(--surface);padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:0;border-top:1px solid var(--line);z-index:8}
+  .riderTabs button {flex:1;flex-direction:column;padding:0;gap:4px;min-height:56px;font-size:11px}
+  .riderTabs button svg {height:21px;width:21px}
+  .riderTabs button[aria-current] {background:transparent}
+  .riderTabs button[aria-current]::before {content:"";position:absolute;top:-4px;height:3px;width:36px;background:var(--accent);border-radius:6px}
+  .riderTabs button i {position:absolute;top:0;left:55%;line-height:17px}
+  .rideLayout.withMap {display:flex;flex-direction:column;height:auto}
+  .rider .rideGeo {height:clamp(220px,32dvh,365px)}
+  .rideLayout .rideSheet {margin:auto;width:100%;max-width:680px;overflow:visible;padding:14px var(--inset) calc(var(--dock) + 30px)}
+  .rideLayout.withMap .rideSheet {border-radius:22px 22px 0 0;margin-top:-14px;position:relative}
+  .rideLayout.withMap .rideSheet::before {content:"";display:block;width:36px;height:4px;border-radius:8px;background:var(--field);margin:0 auto 7px}
+  .rideGeo .leaflet-control-attribution {margin-bottom:15px;font-size:9px}
+  .mapKeys {top:9px;right:8px;border-radius:12px}
+  .mapKeys button {height:38px;width:38px}
+  .mapDistance {bottom:32px;left:12px;translate:0;gap:6px;min-height:40px;font-size:12px;padding-inline:10px}
+  .mapDistance button {min-height:40px;padding-left:7px;font-size:12px}
+  .routeCredit {bottom:14px}
+  .rideTiles .ridePlace {font-size:11px;padding:4px 7px}
+  .riderHeading {margin-bottom:8px}
+  .riderHeading h1 {font-size:24px}
+  .rider .tools {margin-bottom:12px}
+  .rider .search input {font-size:16px}
+  .rider .rideOffer,.rider .runCard {padding:14px;gap:7px}
+  .rider .offerTop h3 {font-size:19px}
+  .rider .offerTop .drawing {height:32px;width:40px}
+  .offerStops li {padding-block:6px;gap:10px}
+  .offerStops strong {font-size:16px}
+  .rider .primary {min-height:50px}
+  .rider .tabs button {min-height:44px}
+  .rider .tabs {margin-bottom:12px;width:100%}
+  .withMap .volunteerApp .riderHeading:has(+ fieldset .runCard) {display:none}
+  .rider .tripSteps li.complete {display:flex; gap:8px; padding-block:4px}
+  .rider .tripSteps li.complete div {display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .rider .tripSteps li.complete strong {margin:0;font-size:13px}
+  .rider .tripSteps li.complete b {display:none}
+  .rider .tripSteps li.complete i {height:25px;width:25px;margin-inline:5px}
+  .rider .tripSteps li.complete i svg {width:15px}
+  .rider .chooseStop {grid-column:3;grid-row:2; justify-self:end}
+  .rider .tripSteps li:has(.chooseStop) {grid-template-columns:36px minmax(0,1fr) auto}
+  .rider .tripSteps li:has(.chooseStop) div {grid-row:1 / 3;grid-column:2}
+  .rider .tripSteps li:has(.chooseStop) i {grid-row:1 / 3}
+  .rider .tripSteps li:has(.chooseStop) b {grid-column:3;text-align:right;font-size:16px}
+  .rider .tripSteps li:has(.chooseStop) {padding-block:2px}
+  .rider .tripSteps .chooseStop {min-height:36px;font-size:12px}
+  .rider .tripSteps .current small {font-weight:600}
+  .withMap:has(.runCard) .rideGeo {height:clamp(214px,28dvh,300px)}
+  .rider .rideSheet .guiding .notice .actions {margin-top:10px}
+  .rider .rideSheet .guiding .notice .actions button {min-height:46px}
+  .rider .tripSteps {gap:7px}
+  .rider .tripSteps .current strong {font-size:17px}
+  .rider .guiding .allocation {height:20px}
+  .riderStart .rideGeo {height:clamp(248px,37dvh,440px)}
+  .riderStart .introSheet {display:block;padding-bottom:22px}
+  .introCopy {padding:4px 2px}
+  .introCopy h1 {font-size:clamp(28px,7.8vw,38px);margin:8px 0}
+  .introCopy p {font-size:14px}
+  .introCopy .offerStops {margin-top:14px;padding-block:6px}
+  .introCopy .offerStops strong {font-size:16px}
+  .introCopy .mapsOut {min-height:46px;margin:0 0 5px;font-size:13px}
+  .rideKicker {font-size:13px}
+  .rideKicker svg {width:20px;height:20px}
+  .introCopy>small,.introCopy>.link {margin-top:10px;font-size:12px}
+}
+@media(max-width:355px) {
+  .riderBrand svg {display:none}
+  .riderTabs button {font-size:10px}
+  .offerLinks a,.offerLinks button {font-size:12px;gap:4px}
+}
+@media(min-width:681px) and (max-width:990px) {
+  .rider .rideGeo {height:350px}
+  .rideLayout.withMap .rideSheet {max-width:none;padding-inline:7vw}
+}
+
+.stockSummary {
+  display:grid; grid-template-columns:repeat(4,1fr); padding:18px 0;
+  background:var(--surface); border-radius:18px; border:1px solid var(--line);
+}
+.stockSummary div {text-align:center;min-width:0}
+.stockSummary div+div {border-left:1px solid var(--line)}
+.stockSummary strong {display:block;font-size:clamp(22px,5vw,32px)}
+.stockSummary small {font-size:clamp(11px,2.7vw,14px)}
+.stockSummary div:last-child {color:var(--success)}
+.stockBreakdown summary {padding:16px 4px;cursor:pointer;font-weight:650;color:var(--accent)}
+.rider .sectionTitle {margin-top:14px}
+.rider .panel.card h3 {display:flex;align-items:center;gap:8px}
+.rider .panel.card h3 svg {color:var(--accent)}
+.rider .areaFilter,.areaLink {
+  color:var(--accent);background:var(--selected);padding:10px 14px;min-height:44px;
+  border-radius:12px;font-weight:650;
+}
+.rider .areaFilter {margin-bottom:10px}
+.rider .areaLink {order:5;justify-content:space-between}
+.rider .request progress {width:100%}
+.rider .cards .textLink {min-height:44px}
+.rider .card .line {gap:6px}
+.rider .card .line span {font-size:13px}
+.rider .riderHeading+fieldset {min-width:0}

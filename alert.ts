@@ -1,4 +1,5 @@
 // Telling a volunteer, on the road, that their route just changed.
+import { hindi } from "./volunteer";
 import { quantityText } from "./journey";
 import { free, type Board, type Run } from "./model";
 
@@ -20,7 +21,7 @@ export function routeChanges(
 }
 
 /** "Route changed · Paharganj Shelter now needs 4 · 6 blankets need a new stop" */
-export function routeMessage(prev: Board, next: Board, r: Run) {
+export function routeMessage(prev: Board, next: Board, r: Run, hi = false) {
   const old = prev.runs.find((x) => x.id === r.id);
   const cut = Object.keys(old?.alloc ?? {}).find(
     (n) => (r.alloc[n] ?? 0) < old!.alloc[n],
@@ -29,6 +30,10 @@ export function routeMessage(prev: Board, next: Board, r: Run) {
   const site = need && next.sites.find((x) => x.id === need.site);
   const item = next.bundles.find((b) => b.id === r.b)?.item ?? "Items";
   const loose = free(r);
+  if (hi) {
+    const change = site ? `${hindi(site.name)} को अब ${need!.q} चाहिए` : "आश्रय की माँग बदल गई";
+    return `रास्ता बदला · ${change} · ${loose} ${hindi(item)} के लिए नया आश्रय चुनें`;
+  }
   return [
     "Route changed",
     site ? site.name + " now needs " + need!.q : "A shelter’s need changed",

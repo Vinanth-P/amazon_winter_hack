@@ -38,7 +38,7 @@ async function login(p, role, name) {
   await btn(dialog, role).click();
   await btn(dialog, name).click();
   await dialog
-    .getByLabel("Password")
+    .getByLabel("Password", { exact: true })
     .fill(process.env.DEMO_PASSWORD || "blanket2026");
   await btn(dialog, "Sign in as " + name).click();
   await p.locator(".profile").waitFor();
@@ -82,8 +82,8 @@ async function login(p, role, name) {
     await a.locator(".pickups").waitFor();
     await shot(a, "volunteer-home");
     await btn(a.locator(".card").filter({ hasText: "16 blankets" }), "Claim 2 stops").click();
-    await a.getByText("Yamuna Night Shelter", { exact: true }).waitFor();
-    await a.getByText("Paharganj Shelter", { exact: true }).waitFor();
+    await a.locator(".tripSteps").getByText("Yamuna Night Shelter", { exact: true }).waitFor();
+    await a.locator(".tripSteps").getByText("Paharganj Shelter", { exact: true }).waitFor();
     if (live) {
       await c.getByLabel("Map filter").selectOption("r2");
       await c.getByText(/Riya · .*km/).waitFor();
@@ -219,7 +219,7 @@ async function login(p, role, name) {
     await a.getByText(/Road service unavailable/).waitFor();
     assert(
       (
-        await a.getByRole("link", { name: "Google Maps" }).getAttribute("href")
+        await a.getByRole("link", { name: "Google Maps", exact: true }).getAttribute("href")
       ).includes("destination="),
     );
     console.log(

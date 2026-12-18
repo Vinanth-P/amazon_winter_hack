@@ -87,10 +87,10 @@ export function TrackForm({
 }
 
 /** A donation's custody steps, oldest first, without volunteer names. */
-export function Journey({ s, bundle }: { s: Board; bundle: Bundle }) {
+export function Journey({ s, bundle, hi = false }: { s: Board; bundle: Bundle; hi?: boolean }) {
   return (
     <ol className="steps">
-      {journey(s, bundle).map((step, i) => (
+      {journey(s, bundle, hi).map((step, i) => (
         <li
           key={i}
           className={step.kind}

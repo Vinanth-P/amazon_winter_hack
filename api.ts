@@ -215,7 +215,7 @@ export async function handler(event: any) {
         : method === "PATCH"
           ? /^\/(points|requests)\/[\w-]+$/.test(path)
           : method === "POST" &&
-            /^\/(reset|points|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|deliver|reroute|return|team))$/.test(
+            /^\/(reset|points|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|team))$/.test(
               path,
             ),
       "Invalid route",

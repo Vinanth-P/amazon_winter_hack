@@ -26,6 +26,31 @@ import { accessClaims, issuer } from "./scripts/cognito-local";
 const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
 {
+  const s = seed();
+  apply(s, "/bundles/b0/claim", {...volunteer, need: "n0", op: "arrival-test"}, t0);
+  const run = get(s.runs, "arrival-test");
+  const step = (action: string, who = volunteer.who, need = "n0") =>
+    apply(s, "/runs/arrival-test/" + action, {...volunteer, who, need, v: run.v}, t0);
+  assert.throws(() => step("arrive"));
+  step("pickup");
+  const before = counts(s);
+  assert.throws(() => step("arrive", "Meera"));
+  assert.throws(() => step("arrive", "Aarav", "n1"));
+  step("arrive");
+  assert.equal(run.arrivedAtNeed, "n0");
+  assert.deepEqual(counts(s), before);
+  step("leave");
+  assert.equal(run.arrivedAtNeed, undefined);
+  step("arrive");
+  apply(s, "/requests/n0", {role:"Shelter", who:"s0", q:4, v:get(s.needs,"n0").v}, t0);
+  assert.equal(run.arrivedAtNeed, undefined);
+  step("arrive");
+  apply(s, "/runs/arrival-test/deliver", {role:"Shelter", who:"s0", need:"n0", v:run.v}, t0);
+  assert.equal(run.left, 6);
+  assert.equal(run.arrivedAtNeed, undefined);
+  console.log("PASS arrival preserves custody, clears on changes and requires shelter receipt");
+}
+{
   const s = seed(),
     plan = pickupPlan(s, get(s.bundles, "b2"));
   assert.deepEqual(plan, { n0: 10, n1: 6 });

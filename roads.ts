@@ -88,13 +88,13 @@ function osrm(path: string) {
   queue = req.then(pause, pause);
   return req;
 }
-export async function roadPlan(origin: Place, stops: Place[]) {
+export async function roadPlan(origin: Place, stops: Place[], keepOrder = false) {
   const all = [origin, ...stops],
     coords = (points: Place[]) =>
       points.map((p) => p.lng + "," + p.lat).join(";");
   const order =
-    stops.length === 1
-      ? [1]
+    keepOrder || stops.length === 1
+      ? stops.map((_, i) => i + 1)
       : fastest(
           (
             await osrm(

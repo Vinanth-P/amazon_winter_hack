@@ -1,0 +1,94 @@
+.sandbox.start {padding-top:clamp(22px,6vh,64px)}
+.practiceRoute {display:grid; gap:12px; padding:18px; margin-bottom:20px}
+.practiceRoute strong,.pickupMapLink,.stopPreview button {display:flex;align-items:center;gap:8px}
+.practiceRoute strong {font-size:17px}
+.practiceRoute strong svg {flex:none;color:var(--accent)}
+.practiceRoute .tripNavigate,.tripMaps .tripNavigate {background:var(--selected);border-color:var(--accent)}
+.stopPreview button,.pickupMapLink {color:var(--accent);font-weight:600;min-height:44px;justify-content:center;width:100%}
+.tripMaps {display:grid;gap:4px}
+.stopPreview {min-width:0}
+.stopPreview .streetMap > div {height:200px}
+.sandbox .practiceNote {font-size:13px;margin-top:22px}
+.stopLine {display:block}
+.tripSteps, .tripSteps ol {
+  display: grid;
+  gap: 14px;
+}
+.tripSteps ol {gap: 0; margin: 0; padding: 0}
+.tripSteps li {
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr) auto;
+  align-items: center;
+  position: relative;
+  column-gap: 12px;
+  padding: 10px 0;
+}
+.tripSteps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 17px;
+  height: 100%;
+  border-left: 2px dashed var(--field);
+}
+.tripSteps i {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  background: var(--raised);
+  color: var(--muted);
+  z-index: 1;
+}
+.tripSteps .current i {background: var(--action); color: var(--on-action)}
+.tripSteps .complete i {background: var(--paper); color: var(--success)}
+.tripSteps small,.pointLabel {display: block; font-size: 12px; color: var(--muted)}
+.tripSteps strong {display:block; margin-top: 3px; font-size: 17px}
+.tripSteps .complete strong {font-size: 14px; color:var(--muted)}
+.tripSteps li b {font-size: 20px; padding-inline: 6px}
+.tripSteps .current small,.tripSteps .current b {color: var(--accent)}
+.tripDeadline,.chooseStop {grid-column: 2 / -1; justify-self:start}
+.tripDeadline {display:flex; align-items:center; gap:5px; color:var(--warm); font-size:13px; margin-top:6px}
+.tripDeadline svg {width:15px;height:15px}
+.tripButtons {display:grid;gap:6px}
+.tripButtons button,.tripSteps button,.tripNavigate {min-height:44px}
+.tripButtons button:not(.primary) {color: var(--muted)}
+.tripNavigate {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  padding:12px;
+  border:1px solid var(--field);
+  color:var(--accent);
+  font-weight:650;
+  border-radius:12px;
+}
+.waitingReceipt {display:flex;gap:12px;padding:14px;background:var(--selected);border-radius:12px}
+.waitingReceipt svg {flex:none;color:var(--accent)}
+.waitingReceipt p {margin-top:6px}
+.arrivalFlag {width:100%;color:var(--success)}
+@media(max-width:759px) {
+  .volunteerApp .cards {grid-template-columns:minmax(0,1fr)}
+  .volunteerApp .card, .dialog .guiding {padding:16px;gap:12px;border-radius:18px}
+  .volunteerApp .pickups p {font-size:15px;gap:12px}
+  .volunteerApp .pickups h3 {font-size:20px}
+  .volunteerApp .pickups p + p:before {bottom:calc(50% + 12px);height:28px}
+  .volunteerApp .pickups p + p svg {color:var(--success)}
+  .volunteerApp .card button, .volunteerApp .tabs button, .volunteerApp .tools select, .volunteerApp .tools input {min-height:44px}
+  .volunteerApp .card .primary, .tripSteps .primary, .tripNavigate {
+    min-height:52px;
+    font-size:16px;
+    border-radius:13px;
+  }
+  .volunteerApp .tools input {font-size:16px}
+  .volunteerApp .tabs {gap:6px}
+  .volunteerApp .tabs button {padding-inline:8px}
+  .volunteerApp .guiding .notice .actions {display:grid;grid-template-columns:1fr}
+  .volunteerApp .guiding > .flex b {font-size:16px}
+  .volunteerApp .guiding .notice {line-height:1.5}
+  .volunteerApp .guiding .tripTools {border-top:1px solid var(--line);padding-top:14px}
+  .volunteerApp {padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+  body:has(.volunteerApp) .toast {pointer-events:none;top:max(8px,env(safe-area-inset-top));bottom:auto;padding:10px 14px;font-size:13px}
+}

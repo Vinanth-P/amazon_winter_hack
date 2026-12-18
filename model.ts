@@ -86,6 +86,8 @@ export type Need = {
   time: number;
 };
 export type Run = {
+  // Need currently awaiting a receipt. Arrival does not transfer custody.
+  arrivedAtNeed?: string;
   team?: {
     partner: string;
     joined: boolean;

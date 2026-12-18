@@ -11,7 +11,12 @@ import {
 import { Emblem } from "./art";
 import { comparePickups } from "./comparison";
 import { apply, expire } from "./engine";
-import { get, type Board } from "./model";
+import { get, seed, type Board } from "./model";
+import { directions } from "./roads";
+import { RideMap } from "./RideMap";
+import { OfferStops } from "./Rider";
+import { Bike, Navigation, ArrowUpRight } from "lucide-react";
+import { useThemeButton } from "./parts";
 
 export const mode = new URLSearchParams(location.search);
 export const practice =
@@ -115,31 +120,33 @@ export function Compare() {
 }
 
 export function PracticeStart({ start }: { start: () => void }) {
+  const {points, sites} = seed();
+  const hub = get(points, "p0"), shelter = get(sites, "s0");
+  const theme = useThemeButton();
   return (
-    <main className="sandbox start">
-      <div className="trialBrand">
-        <Emblem /> Blanket Run <span className="pill gold">Practice</span>
+    <div className="rider riderStart">
+      <div className="riderBar">
+        <a className="riderBrand" href="./"><Emblem /><span>Blanket Run<small>Delhi · Volunteer</small></span></a>
+        <div className="riderControls"><span className="training">Practice</span>{theme}</div>
       </div>
-      <h1>Can you account for ten blankets?</h1>
-      <p>
-        You’re Aarav. Collect the urgent bundle at Karol Bagh Hub. One shelter’s
-        needs will change on the way. Find a destination for every blanket, then
-        switch roles to confirm each handoff.
-      </p>
-      <p>
-        This exercise runs only in this tab with fictional data. It measures
-        elapsed time for each step. Nothing is uploaded. Refresh to erase the
-        session.
-      </p>
-      <div className="actions">
-        <button className="primary" onClick={start}>
-          Start practice <ArrowRight />
-        </button>
-        <a className="link" href="?compare">
-          Compare pickup methods
-        </a>
+      <div className="rideLayout withMap">
+        <RideMap points={[hub, shelter]} hi={false} />
+        <main className="rideSheet introSheet">
+          <div className="introCopy">
+            <div className="rideKicker"><Bike /> Aarav’s first run</div>
+            <h1>Deliver 10 blankets</h1>
+            <p>Collect the bundle, follow the route and see what happens when a shelter changes its request.</p>
+            <OfferStops hub={hub} drops={[{place:shelter,q:10}]} />
+            <a className="mapsOut" href={directions([shelter], hub)} target="_blank" rel="noreferrer">
+              <Navigation /> Preview route in Google Maps <ArrowUpRight />
+            </a>
+            <button className="primary" onClick={start}>Start practice <ArrowRight /></button>
+            <small>Fictional stops · Refresh to reset this practice run</small>
+            <a className="link" href="?compare">Compare pickup methods</a>
+          </div>
+        </main>
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -177,7 +184,9 @@ export function tryAction(
 export function PracticeProgress({
   board,
   steps,
+  hi = false,
 }: {
+  hi?: boolean;
   board: Board;
   steps: Step[];
 }) {
@@ -203,28 +212,28 @@ export function PracticeProgress({
   return (
     <aside className="rehearsal panel" aria-live="polite">
       <div>
-        <b>{done ? "Both shelters confirmed" : "Practice · This tab only"}</b>
+        <b>{hi ? (done ? "दोनों आश्रयों ने पुष्टि कर दी" : "अभ्यास · केवल इस टैब में") : done ? "Both shelters confirmed" : "Practice · This tab only"}</b>
         <p>
           {done
-            ? "Ten blankets delivered. Your timings stay on this device."
+            ? (hi ? "दस कंबल पहुँच गए। समय का रिकॉर्ड इसी डिवाइस पर रहेगा।" : "Ten blankets delivered. Your timings stay on this device.")
             : !run
-              ? "As Aarav, collect ten blankets from Karol Bagh."
+              ? (hi ? "आरव के रूप में करोल बाग से दस कंबल लें।" : "As Aarav, collect ten blankets from Karol Bagh.")
               : get(board.bundles, run.b).state === "Reserved"
-                ? "Confirm collection when you have the bundle."
+                ? (hi ? "बंडल मिलने पर पिकअप की पुष्टि करें।" : "Confirm collection when you have the bundle.")
                 : run.alloc.n1 || received.includes(6)
-                  ? "Use the profile menu to confirm each receipt as its shelter."
-                  : "Paharganj now needs four. Account for the rest."}
+                  ? (hi ? "प्रोफ़ाइल से हर आश्रय की भूमिका चुनकर रसीद की पुष्टि करें।" : "Use the profile menu to confirm each receipt as its shelter.")
+                  : (hi ? "पहाड़गंज को अब चार कंबल चाहिए। बाकी के लिए नया आश्रय चुनें।" : "Paharganj now needs four. Account for the rest.")}
         </p>
       </div>
       <div className="actions">
         {done && (
           <button className="secondary" onClick={save}>
             <Download />
-            Save timings
+            {hi ? "समय सहेजें" : "Save timings"}
           </button>
         )}
         <a href="?practice" className="link">
-          Restart
+          {hi ? "फिर शुरू करें" : "Restart"}
         </a>
       </div>
     </aside>

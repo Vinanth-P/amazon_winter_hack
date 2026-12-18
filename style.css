@@ -860,6 +860,23 @@ progress::-moz-progress-bar {
 .content {
   padding: 22px;
 }
+.utility .volLanguage,
+.mobileTools .volLanguage {
+  width: auto;
+  min-width: 50px;
+  padding-inline: 8px;
+  color: var(--accent);
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  font-size: 14px;
+}
+:lang(hi):is(h1,h2,h3,strong,button) {
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+@media (max-width: 375px), (min-width: 760px) and (max-width: 880px) {
+  .top:has(.volLanguage) .brand {font-size: 0; gap: 0}
+}
 .sessionLinks {
   display: grid;
   justify-items: start;

@@ -50,6 +50,14 @@ const base = process.argv[2]
     assert.deepEqual(await score(), ["10 / 11", "0 / 11", "0 / 11"]);
     await p.goto(base + "?practice");
     await click("Start practice");
+    await click("Pause");
+    assert.equal(await p.locator(".rideOffer").count(), 0);
+    await click("Resume pickups");
+    await click("Inventory");
+    await p.locator(".card").filter({hasText: "Karol Bagh Hub"}).locator(".areaLink").click();
+    await p.locator(".areaFilter").waitFor();
+    assert((await p.locator(".pickups .card").allTextContents()).every(x => x.includes("Karol Bagh Hub")));
+    await p.locator(".areaFilter").click();
     await p
       .locator(".card")
       .filter({ hasText: "10 blankets" })
@@ -93,6 +101,40 @@ const base = process.argv[2]
     await fits();
     await p.reload();
     await p.getByRole("button", { name: "Start practice" }).waitFor();
+    // Language changes must preserve the selected item and the active delivery.
+    await click("Start practice");
+    await click("हिन्दी");
+    await p.getByRole("searchbox").fill("करोल");
+    await p.getByLabel("सामान का प्रकार").selectOption("Blankets");
+    await p.locator(".pickups .card").filter({hasText: "10 कंबल"}).getByText("पिकअप बुक करें").click();
+    await click("English");
+    await click("हिन्दी");
+    await click("सामान ले लिया है");
+    await p.getByText(/6 आपके पास हैं/).first().waitFor();
+    await fits();
+    await click("नया रास्ता स्वीकार करें");
+    await click("पहले यहाँ जाएँ");
+    await p.locator(".tripSteps .current").getByText("यमुना रैन बसेरा").waitFor();
+    await click("पहले यहाँ जाएँ");
+    await click("मैं आश्रय पहुँच गया हूँ");
+    await p.locator(".waitingReceipt").waitFor();
+    await click("आगमन रद्द करें");
+    await click("मैं आश्रय पहुँच गया हूँ");
+    await fits();
+    for (const [site, q] of [["पहाड़गंज आश्रय", 4], ["Yamuna Night Shelter", 6]]) {
+      await role(site);
+      await click("Confirm receipt · " + q);
+    }
+    await role("Aarav");
+    await click("मेरी यात्राएँ");
+    await p.getByText(/10 पहुँचाए गए · 2 आश्रय/).waitFor();
+    await fits();
+    await p.reload();
+    await click("Start practice");
+    await p.getByRole("heading", {name: "पिकअप खोजें"}).waitFor();
+    await click("English");
+    await p.getByRole("heading", {name: "Find a pickup"}).waitFor();
+    console.log("PASS Hindi volunteer delivery, language persistence and English fallback");
     assert.deepEqual(traffic, []);
     assert.deepEqual(errors, []);
     console.log(
