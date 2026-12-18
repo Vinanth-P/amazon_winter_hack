@@ -1,0 +1,162 @@
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.land.front) {
+    scroll-behavior: smooth;
+  }
+}
+
+.front {
+  --sky: #315ea6;
+  --orb: #ffebbb;
+  --land-pad: max(5.8vw, (100vw - 1330px)/2);
+  background: #0a162c;
+  --surface: #10213d;
+  --paper: #0a162c;
+  --line: #253857;
+  --muted: #b2c3dd;
+  --action: #ffbf69;
+  --on-action: #162039;
+  --hover: #ffcf8d;
+}
+[data-theme="day"] .front {
+  --sky: #a2ceff;
+  --orb: #ffbe55;
+  --action: #164fae;
+  --on-action: white;
+  --hover: #113a8d;
+  background: #f3f8ff;
+  --surface: white;
+  --paper: #f3f8ff;
+  --line: #d4e1f2;
+  --muted: #465e7b;
+}
+.front .landBar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--paper);
+  padding-block: 20px;
+}
+.front section[id] {scroll-margin-top: 82px}
+.front .landBrand {font-size:23px;font-weight:720}
+.front .landNav {gap:13px}
+.front .landNav a {font-size:14px;color:var(--ink)}
+.front .primary,.front .secondary {border-radius:12px;box-shadow:none}
+.front .landNav .primary {padding-inline:25px}
+.front .hero {
+  grid-template-columns:45% 55%;
+  gap:0;
+  max-width:none;
+  padding-block:clamp(32px,3.2vw,68px);
+  overflow:hidden;
+}
+.front .heroText {position:relative;z-index:1}
+.front .city,.donorLink {display:inline-flex;align-items:center;gap:7px;font-weight:600}
+.front .city {color:var(--action);font-size:15px}
+.front .city svg,.front .heroActions svg {width:19px;height:19px}
+.front .hero h1 {font-size:clamp(46px,5.5vw,83px);font-weight:720;line-height:1.015;letter-spacing:-.042em;margin:20px 0 0;text-wrap:balance}
+.front .lede {font-size:clamp(16px,1.28vw,19px);margin-top:22px;max-width:44ch}
+.front .heroActions {margin-top:30px}
+.front .heroActions a {gap:9px;border:1px solid var(--field);background:transparent}
+.front .heroActions a:hover {background:var(--raised)}
+.front .heroActions > * {padding:15px 21px;min-height:52px;font-size:15px}
+.donorLink {display:none}
+.delivery {height:auto;mask-image:linear-gradient(to left,transparent,#000 7%),linear-gradient(to top,transparent,#000 7%,#000 94%,transparent);mask-composite:intersect;width:116%;max-width:none;margin-left:-8%;pointer-events:none}
+.stockStrip {
+  margin:0 var(--land-pad);
+  display:grid;
+  grid-template-columns:1.4fr repeat(5,1fr);
+  border:1px solid var(--line);
+  background:var(--surface);
+  border-radius:20px;
+  padding:30px 0;
+}
+.stockStrip > div {display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;gap:1px 13px}
+.stockStrip > div + div {border-left:1px solid var(--line)}
+.stockStrip svg {grid-row:span 2;width:25px;height:25px;color:var(--accent)}
+.stockStrip div:last-child svg {color:var(--success)}
+.stockStrip div:nth-child(5) svg {color:var(--warm)}
+.stockStrip strong {font-size:32px;line-height:1.12}
+.stockStrip span {color:var(--muted);font-size:14px}
+.stockStrip .stockTitle {grid-template-columns:auto;gap:6px}
+.stockTitle strong {font-size:20px}
+.stockTitle[data-live=true] span:before {content:"";display:inline-block;width:8px;height:8px;background:var(--success);border-radius:50%;margin-right:8px}
+.receiptDemo {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:6vw;padding:85px var(--land-pad)}
+.front .receiptDemo h2 {font-size:clamp(32px,3vw,50px);line-height:1.1}
+.receiptDemo > div > p {font-size:17px;max-width:42ch;margin-top:18px}
+.front :is(.roles,.flow,.proof) {max-width:none}
+.front .shade {background:#020b1bbb;backdrop-filter:blur(9px)}
+.front .signIn {border-radius:24px;border:1px solid var(--line);width:min(94vw,490px);background:var(--surface)}
+.signIn .heading {padding:22px 26px 0;border:0;justify-content:space-between}
+.signIn .heading h2 {font-size:26px}
+.signIn .content {padding:10px 26px 26px}
+.roleIntro {margin-bottom:20px;max-width:40ch}
+.signIn .segmented {margin-bottom:20px}
+.signIn .segmented button {flex-direction:column;gap:6px;min-height:70px}
+.signIn .segmented button[aria-pressed=true] {color:var(--accent);background:var(--selected)}
+.signIn .segmented svg {width:22px;height:22px}
+.accountLabel,.signIn label {display:block;font:600 14px "Inter Variable",sans-serif;letter-spacing:0;margin:0 0 9px}
+.signIn .accounts button {border-radius:10px;min-height:40px}
+.accounts button:only-child {width:100%;justify-content:space-between;padding:13px}
+.accounts svg {width:16px;color:var(--accent)}
+.secretField {position:relative}
+.secretField input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 48px 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--muted) 75%, var(--surface));
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+}
+.secretField input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.secretField button {position:absolute;inset:0 0 0 auto;width:46px;color:var(--muted)}
+.signIn .demoHint {margin:14px 0 20px;gap:6px;font-size:13px}
+.demoHint .link {margin-left:auto}
+.signIn .primary {min-height:48px}
+@media(max-width:1050px) {
+  .front .heroActions > * {font-size:14px;padding:12px}
+  .stockStrip > div {gap:3px 7px}
+  .stockStrip svg {width:20px}
+  .stockStrip strong {font-size:25px}
+  .stockTitle strong {font-size:16px}
+}
+@media(max-width:900px) {
+  .front .landNav {gap:3px}
+  .front .hero {grid-template-columns:1fr;text-align:center;padding:42px var(--land-pad) 0}
+  .front .hero h1 {font-size:clamp(39px,8vw,61px);max-width:16ch;margin:14px auto 0}
+  .front .lede {margin:18px auto 0}
+  .front .heroActions {justify-content:center;margin-top:22px}
+  .delivery {width:100%;max-width:580px;margin:0 auto}
+  .stockStrip {grid-template-columns:repeat(5,1fr);padding:20px 0}
+  .stockStrip .stockTitle {grid-column:1/-1;display:flex;justify-content:space-between;padding:0 18px 18px}
+  .stockStrip > div {grid-template-columns:auto;text-align:center}
+  .stockStrip svg {display:none}
+  .receiptDemo {grid-template-columns:1fr;justify-items:center;padding-block:54px;gap:44px}
+}
+@media(max-width:760px) {
+  .front section[id] {scroll-margin-top: 66px}
+  .front .landBar {gap:6px;padding-block:12px}
+  .front .landBrand {font-size:18px;gap:5px}
+  .front .landBrand svg {width:28px}
+  .front .landNav .primary {padding-inline:15px}
+  .donorLink {display:inline-flex;margin-top:20px;color:var(--accent)}
+  .donorLink svg {width:16px}
+  .stockStrip {margin-inline:10px}
+  .stockStrip span {font-size:11px}
+  .stockStrip strong {font-size:21px}
+  .stockTitle strong {font-size:16px}
+  .signIn .heading {padding:16px 16px 0}
+  .signIn .content {padding:8px 16px 18px}
+  .signIn .segmented button {font-size:12px;padding-inline:2px}
+  .demoHint .link {margin-left:0}
+}
+@media(max-width:490px){
+  .front .heroActions {gap:7px}
+  .front .heroActions > * {font-size:13px;gap:5px;padding:10px;min-height:46px}
+  .delivery {width:112%;margin:-6px -6% 0}
+}

@@ -860,6 +860,22 @@ progress::-moz-progress-bar {
 .content {
   padding: 22px;
 }
+.sessionLinks {
+  display: grid;
+  justify-items: start;
+}
+.sessionLinks a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.sessionLinks a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .content .feed {
   padding: 0;
 }
@@ -2047,7 +2063,7 @@ footer {
   }
 }
 
-/* Landing page: one warm receipt on a cold Delhi night. */
+/* Public pages */
 .land {
   --land-pad: clamp(20px, 5vw, 72px);
   min-height: 100vh;
@@ -2197,18 +2213,6 @@ footer {
   margin: 0;
   display: grid;
   justify-items: center;
-}
-.ticketWrap .sky {
-  position: absolute;
-  right: -4%;
-  bottom: 10%;
-  width: min(80%, 380px);
-  max-height: none;
-  /* The skyline art ends in hard edges; let it fade into the night. */
-  mask-image:
-    linear-gradient(to left, transparent, #000 22%),
-    linear-gradient(to top, transparent, #000 26%);
-  mask-composite: intersect;
 }
 .ticket {
   --wool: #f3e7d3;

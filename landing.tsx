@@ -1,7 +1,8 @@
 // The public front door: what Blanket Run is, who it serves, and sign-in.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { HandHeart, House, Route, Warehouse, X } from "lucide-react";
-import { Skyline } from "./art";
+import { Delivery } from "./Delivery";
+import { MapPin, CirclePlay, ArrowRight, Check, Search, Eye, EyeOff, Package, Truck, CircleCheck, ClipboardCheck, Layers } from "lucide-react";
 import { Brand, Journey, TrackForm, useThemeButton } from "./parts";
 import { apply } from "./engine";
 import { quantityText, status, trackingCode } from "./journey";
@@ -60,6 +61,11 @@ export function Landing({
   const [open, setOpen] = useState(
     () => !!notice || new URLSearchParams(location.search).has("signin"),
   );
+  useEffect(() => {
+    if (location.hash === "#track" && !open) {
+      document.getElementById("track")?.scrollIntoView();
+    }
+  }, []);
   const receipt = useMemo(exampleReceipt, []);
   const theme = useThemeButton();
   useEffect(() => {
@@ -84,13 +90,13 @@ export function Landing({
     : [];
 
   return (
-    <div className="land">
-      <div className="landBar" role="banner">
+    <div className="land front">
+      <div className="landBar" role="banner" inert={open}>
         <Brand />
         <nav className="landNav" aria-label="Blanket Run">
+          <a href="#how">How it works</a>
           <a href="#track">Track a donation</a>
           <a href="?practice">Practice</a>
-          <a href="?compare">Compare pickup methods</a>
           {theme}
           <button className="primary" type="button" onClick={() => setOpen(true)}>
             Sign in
@@ -98,33 +104,42 @@ export function Landing({
         </nav>
       </div>
 
-      <main>
+      <main inert={open}>
         <section className="hero">
           <div className="heroText">
-            <h1>
-              Every donated blanket,{" "}
-              <br />
-              accounted for.
-            </h1>
-            <p className="lede">
-              One live record for Delhi’s winter relief: what each collection
-              point holds, what night shelters need tonight, and which pickups
-              volunteers have claimed. No bundle is claimed twice, carriers
-              hear the moment a shelter’s need changes, and every handoff ends
-              in a receipt.
-            </p>
+            <span className="city"><MapPin /> Delhi winter relief</span>
+            <h1>Every donated blanket, accounted for.</h1>
+            <p className="lede">Connect Delhi’s collection points, volunteers and night shelters. Follow each bundle from pickup to delivery, even when needs change.</p>
             <div className="heroActions">
               <button className="primary" type="button" onClick={() => setOpen(true)}>
-                Sign in to the live board
+                Open live board <ArrowRight />
               </button>
-              <a className="secondary" href="?practice">
-                Try a 2-minute practice
-              </a>
+              <a className="secondary" href="?practice"><CirclePlay /> Try a practice run</a>
             </div>
+            <a className="donorLink" href="#track"><Search /> Track a donation</a>
+          </div>
+          <Delivery />
+        </section>
+        <section className="stockStrip" aria-label="Delhi inventory">
+          <div className="stockTitle" data-live={!!board}><strong>Delhi inventory</strong><span>{board ? "Live demo" : "Data unavailable"}</span></div>
+          {[
+            {icon: Layers, label: "Donated", value: donated},
+            {icon: Package, label: "Available", value: available},
+            {icon: ClipboardCheck, label: "Claimed", value: claimed},
+            {icon: Truck, label: "In transit", value: moving},
+            {icon: CircleCheck, label: "Delivered", value: delivered},
+          ].map(({icon: Icon, label, value}) => (
+            <div key={label}><Icon /><strong>{value ?? "—"}</strong><span>{label}</span></div>
+          ))}
+        </section>
+        <section className="receiptDemo" id="track">
+          <div>
+            <h2>Where did your donation go?</h2>
+            <p>Enter the code on your receipt to see who received your items. No sign-in needed.</p>
             <TrackForm />
           </div>
           <figure className="ticketWrap">
-            <Skyline />
+
             <div className="ticket">
               <div className="ticketHead">
                 <span>Donation receipt</span>
@@ -136,11 +151,6 @@ export function Landing({
               <Journey s={receipt.s} bundle={receipt.gift} />
               <p className="status">{receipt.status}</p>
             </div>
-            <figcaption>
-              An example worked out by the same engine the app runs. Every
-              donation gets a code like this, and donors can follow it to the
-              shelter that received it.
-            </figcaption>
           </figure>
         </section>
 
@@ -186,7 +196,7 @@ export function Landing({
           </div>
         </section>
 
-        <section className="flow" aria-labelledby="flow-title">
+        <section className="flow" id="how" aria-labelledby="flow-title">
           <h2 id="flow-title">How a bundle moves</h2>
           <ol>
             <li>
@@ -266,7 +276,7 @@ export function Landing({
         </section>
       </main>
 
-      <footer className="landFoot">
+      <footer className="landFoot" inert={open}>
         <span>
           Demo data. Collection points, shelters and volunteers are fictional.
         </span>
@@ -302,6 +312,7 @@ function SignIn({
 }) {
   const [group, setGroup] = useState<Account["role"]>("Coordinator");
   const [pick, setPick] = useState<Account>(accounts[0]);
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -346,7 +357,7 @@ function SignIn({
         aria-label="Sign in"
       >
         <div className="heading">
-          <h2>Sign in</h2>
+          <h2>Sign in to Blanket Run</h2>
           <button type="button" aria-label="Close" onClick={onClose}>
             <X />
           </button>
@@ -357,10 +368,7 @@ function SignIn({
               {notice}
             </p>
           )}
-          <p className="mb-5">
-            Choose who you’re signing in as. Each browser tab keeps its own
-            sign-in, so two tabs can follow a handoff from both sides.
-          </p>
+          <p className="roleIntro">Choose a demo role. You can use a different account in each tab.</p>
           <div className="segmented mb-4" role="group" aria-label="Role">
             {roles.map((r) => (
               <button
@@ -369,10 +377,12 @@ function SignIn({
                 aria-pressed={group === r}
                 onClick={() => choose(r)}
               >
+                {r === "Coordinator" ? <Warehouse /> : r === "Volunteer" ? <HandHeart /> : <House />}
                 {r}
               </button>
             ))}
           </div>
+          <strong className="accountLabel">Account</strong>
           <div className="accounts mb-5" role="group" aria-label="Account">
             {accounts
               .filter((a) => a.role === group)
@@ -386,23 +396,27 @@ function SignIn({
                     setError("");
                   }}
                 >
-                  {a.name}
+                  {a.name}{pick.username === a.username && <Check />}
                 </button>
               ))}
           </div>
-          <label>
-            Password
+          <label htmlFor="accessPassword">Password</label>
+          <div className="secretField">
             <input
-              type="password"
+              id="accessPassword"
+              type={visible ? "text" : "password"}
               name="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
-          </label>
-          <p className="hint">
-            Demo password for every account: <code>{demoPassword}</code>{" "}
+            <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>
+              {visible ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+          <p className="hint demoHint">
+            Demo password <code>{demoPassword}</code>{" "}
             <button
               type="button"
               className="link"

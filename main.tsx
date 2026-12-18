@@ -82,6 +82,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/dm-mono/latin-400.css";
 import "./style.css";
+import "./front.css";
 const api = import.meta.env.VITE_API || "/api";
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
@@ -108,6 +109,19 @@ const time = (t: number) =>
     minute: "2-digit",
     timeZone: "Asia/Kolkata",
   });
+function SessionLinks({ href }: { href: string }) {
+  return (
+    <div className="sessionLinks mb-5">
+      <a href={href} target="_blank" rel="noopener">
+        <ExternalLink /> Open another session
+      </a>
+      <a href="?practice" target="_blank" rel="noopener">
+        <ArrowUpRight /> Try a solo practice run
+      </a>
+    </div>
+  );
+}
+
 function App({
   me,
   onSignOut,
@@ -1236,22 +1250,7 @@ function App({
                       Sign out
                     </button>
                   </div>
-                  <a
-                    className="link mb-5"
-                    href="./?signin"
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    <ExternalLink /> Open another session
-                  </a>
-                  <a
-                    className="link mb-5"
-                    href="?practice"
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    Try a solo practice run <ArrowUpRight />
-                  </a>
+                  <SessionLinks href="./?signin" />
                   {coord && api === "/api" && (
                     <button
                       onClick={() => {
@@ -1274,22 +1273,7 @@ function App({
                         Choose who you’re working as. Open a second window to
                         follow a handoff from both sides.
                       </p>
-                      <a
-                        className="link mb-5"
-                        href="./"
-                        target="_blank"
-                        rel="noopener"
-                      >
-                        <ExternalLink /> Open another session
-                      </a>
-                      <a
-                        className="link mb-5"
-                        href="?practice"
-                        target="_blank"
-                        rel="noopener"
-                      >
-                        Try a solo practice run <ArrowUpRight />
-                      </a>
+                      <SessionLinks href="./" />
                     </>
                   )}
                   {roles.map((r, i) => (
