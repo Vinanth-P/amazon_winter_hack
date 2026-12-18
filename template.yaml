@@ -1,6 +1,15 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Blanket Run demo API. Synthetic data only.
+Parameters:
+  UserPoolId:
+    Type: String
+    Default: ""
+    Description: Cognito user pool ID. Empty uses cognito.json from the build.
+  ClientId:
+    Type: String
+    Default: ""
+    Description: Cognito web client ID. Empty uses cognito.json from the build.
 Resources:
   Board:
     Type: AWS::DynamoDB::Table
@@ -18,7 +27,7 @@ Resources:
       StageName: Prod
       Cors:
         AllowMethods: "'GET,POST,PATCH,OPTIONS'"
-        AllowHeaders: "'Content-Type'"
+        AllowHeaders: "'Content-Type,Authorization'"
         AllowOrigin: "'*'"
   Dispatch:
     Type: AWS::Serverless::Function
@@ -32,6 +41,8 @@ Resources:
         Variables:
           TABLE: !Ref Board
           DB_URL: http://host.docker.internal:18141
+          COGNITO_USER_POOL_ID: !Ref UserPoolId
+          COGNITO_CLIENT_ID: !Ref ClientId
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref Board

@@ -16,6 +16,7 @@ createServer(async (req, res) => {
   const out = await handler({
     path: req.url.slice(4),
     httpMethod: req.method,
+    headers: req.headers as Record<string, string | undefined>,
     body,
   });
   res.writeHead(out.statusCode, out.headers);

@@ -158,3 +158,54 @@ console.log("PASS final 6 spaces | assigned once | 6 still in custody");
 await post("/runs/" + waiting.id + "/return", { v: waiting.v }, waiting.who);
 assert.deepEqual(counts(await read()), [124, 26, 46, 40, 236]);
 console.log("PASS physical return | 6 restored | 236 items accounted for");
+const { handler } = await import("./api");
+const { AuthError, useVerifier } = await import("./auth");
+const { account } = await import("./model");
+// Stand-in verifier: the bearer token is the username. Real tokens are
+// covered in unit-test.ts; here we check what the handler does with identity.
+useVerifier({
+  async verify(token) {
+    const a = account(token);
+    if (!a) throw new AuthError();
+    return { ...a };
+  },
+  cacheJwks() {},
+});
+const http = async (path: string, x: object, user?: string) => {
+  const r = await handler({
+    path,
+    httpMethod: "POST",
+    headers: user ? { authorization: "Bearer " + user } : {},
+    body: JSON.stringify({ op: randomUUID(), ...x }),
+  });
+  return { status: r.statusCode as number, body: JSON.parse(r.body) };
+};
+await post("/reset", {}, "admin");
+let res = await http(
+  "/donations",
+  { item: "Blankets", point: "p0", q: 5, who: "Ananya", role: "Coordinator" },
+  "aarav",
+);
+assert.deepEqual([res.status, res.body.error], [409, "Switch to Coordinator"]);
+res = await http("/bundles/b0/claim", { need: "n0", who: "Meera" }, "aarav");
+assert.equal(res.status, 200);
+const signed = res.body.op;
+assert.equal(get((await read()).runs, signed).who, "Aarav");
+res = await http("/runs/" + signed + "/pickup", { v: 1 }, "aarav");
+assert.equal(res.status, 200);
+res = await http(
+  "/runs/" + signed + "/deliver",
+  { need: "n0", v: 2, role: "Shelter", who: "s0" },
+  "aarav",
+);
+assert.deepEqual(
+  [res.status, res.body.error],
+  [409, "Switch to the receiving shelter"],
+);
+res = await http("/runs/" + signed + "/deliver", { need: "n0", v: 2 });
+assert.equal(res.status, 401);
+res = await http("/runs/" + signed + "/deliver", { need: "n0", v: 2 }, "paharganj");
+assert.equal(res.status, 200);
+assert.equal(get((await read()).runs, signed).drops[0].q, 10);
+useVerifier(null);
+console.log("PASS signed-in identity overrides the request body");

@@ -11,6 +11,7 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { seed, type Board } from "./model";
 import { apply, expire, check } from "./engine";
+import { authenticate } from "./auth";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
 const client = new DynamoDBClient(
@@ -135,6 +136,7 @@ export async function handler(event: any) {
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
     "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
   };
   try {
     check(
@@ -148,14 +150,26 @@ export async function handler(event: any) {
             ),
       "Invalid route",
     );
+    const x = JSON.parse(event.body || "{}");
+    check(x && typeof x === "object" && !Array.isArray(x), "Invalid request");
+    if (method !== "GET") {
+      // Identity comes from the verified Cognito token, never the body.
+      const me = await authenticate(event.headers);
+      x.who = me.who;
+      x.role = me.role;
+    }
     return {
       headers,
       statusCode: 200,
-      body: JSON.stringify(
-        await dispatch(path, JSON.parse(event.body || "{}")),
-      ),
+      body: JSON.stringify(await dispatch(path, x)),
     };
   } catch (e: any) {
+    if (e.name === "AuthError")
+      return {
+        headers,
+        statusCode: 401,
+        body: JSON.stringify({ error: e.message }),
+      };
     if (e.name !== "Error") console.error(e);
     return {
       headers,

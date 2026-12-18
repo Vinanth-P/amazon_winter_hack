@@ -9,6 +9,8 @@ import {
   status,
   trackingCode,
 } from "./journey";
+import { AuthError, bearer, createVerifier, identityFromClaims } from "./auth";
+import { accessClaims, issuer } from "./scripts/cognito-local";
 
 const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
@@ -254,6 +256,94 @@ function storyBoard(steps = 6) {
   assert.equal(account("AARAV")?.who, "Aarav");
   assert.equal(account("nobody"), undefined);
   console.log("PASS roster maps every app identity once");
+}
+
+{
+  assert.equal(bearer({ Authorization: "Bearer abc.def" }), "abc.def");
+  assert.equal(bearer({ authorization: "Bearer abc.def" }), "abc.def");
+  assert.equal(bearer({ AUTHORIZATION: "Bearer x" }), "x");
+  assert.equal(bearer({ authorization: "abc.def" }), undefined);
+  assert.equal(bearer({ authorization: "Bearer " }), undefined);
+  assert.equal(bearer({}), undefined);
+  assert.equal(bearer(undefined), undefined);
+  assert.deepEqual(
+    identityFromClaims({ username: "aarav", "cognito:groups": ["Volunteer"] }),
+    { username: "aarav", who: "Aarav", role: "Volunteer", name: "Aarav" },
+  );
+  assert.equal(
+    identityFromClaims({ username: "paharganj", "cognito:groups": ["Shelter"] }).who,
+    "s0",
+  );
+  for (const claims of [
+    { username: "aarav", "cognito:groups": ["Coordinator"] },
+    { username: "aarav" },
+    { username: "mallory", "cognito:groups": ["Volunteer"] },
+    { "cognito:groups": ["Volunteer"] },
+  ])
+    assert.throws(() => identityFromClaims(claims), AuthError);
+  console.log("PASS bearer tokens and Cognito claims map to app identities");
+}
+
+{
+  const cfg = {
+    region: "ap-south-1",
+    userPoolId: "ap-south-1_testpool1",
+    clientId: "testclient123",
+  };
+  const keys = issuer();
+  const verifier = createVerifier(cfg);
+  verifier.cacheJwks(keys.jwks);
+  const claims = (over = {}, ttl = 3600) => ({
+    ...accessClaims(cfg, "aarav", ["Volunteer"], ttl),
+    ...over,
+  });
+  const good = keys.sign(claims());
+  assert.deepEqual(await verifier.verify(good), {
+    username: "aarav",
+    who: "Aarav",
+    role: "Volunteer",
+    name: "Aarav",
+  });
+  const [head, body, sig] = good.split(".");
+  const raised = Buffer.from(
+    JSON.stringify({
+      ...JSON.parse(Buffer.from(body, "base64url").toString()),
+      username: "ananya",
+      "cognito:groups": ["Coordinator"],
+    }),
+  ).toString("base64url");
+  const impostor = issuer(keys.jwks.keys[0].kid);
+  const bad = {
+    expired: keys.sign(claims({}, -60)),
+    "another app": keys.sign(claims({ client_id: "otherclient" })),
+    "ID token": keys.sign(claims({ token_use: "id" })),
+    "another pool": keys.sign(
+      claims({ iss: "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_other" }),
+    ),
+    tampered: head + "." + raised + "." + sig,
+    "wrong key": impostor.sign(claims()),
+    garbage: "not-a-token",
+  };
+  for (const [why, token] of Object.entries(bad))
+    await assert.rejects(verifier.verify(token), AuthError, why);
+  console.log("PASS access tokens are verified against the pool's keys");
+}
+
+{
+  const { handler } = await import("./api");
+  const body = JSON.stringify({ item: "Blankets", point: "p0", q: 5, op: randomUUID() });
+  const none = await handler({ path: "/donations", httpMethod: "POST", body });
+  assert.equal(none.statusCode, 401);
+  assert.deepEqual(JSON.parse(none.body), { error: "Sign in to continue" });
+  assert.match(none.headers["Access-Control-Allow-Headers"], /Authorization/);
+  const forged = await handler({
+    path: "/donations",
+    httpMethod: "POST",
+    headers: { authorization: "Bearer not-a-token" },
+    body,
+  });
+  assert.equal(forged.statusCode, 401);
+  console.log("PASS changes without a valid sign-in get 401");
 }
 
 export { storyBoard };
