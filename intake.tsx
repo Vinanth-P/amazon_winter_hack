@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Copy,
   LocateFixed,
+  MapPin,
   PackageCheck,
   Warehouse,
 } from "lucide-react";
@@ -11,6 +12,7 @@ import { Brand, useThemeButton } from "./parts";
 import { quantityText, trackingCode } from "./journey";
 import { directions } from "./roads";
 import { MiniMap } from "./street";
+import type { Spot } from "./location";
 
 const api = import.meta.env.VITE_API || "/api";
 const byDay = (o: Offer) =>
@@ -113,7 +115,9 @@ export function Give({ id }: { id: string }) {
     [msg, tell] = useState(""),
     [failure, fail] = useState(""),
     [busy, setBusy] = useState(false),
-    [near, locate] = useState("");
+    [near, locate] = useState(""),
+    [area, search] = useState(""),
+    [spots, list] = useState<Spot[]>([]);
   useEffect(() => {
     let live = true;
     lastRev.current = undefined;
@@ -165,6 +169,38 @@ export function Give({ id }: { id: string }) {
       clearInterval(t);
     };
   }, [id]);
+  useEffect(() => {
+    const q = area.trim();
+    list([]);
+    if (q.length < 3) return;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          api + "/places/suggest?" + new URLSearchParams({ q }),
+          { signal: AbortSignal.timeout(6000) },
+        );
+        if (!res.ok) throw Error();
+        list(await res.json());
+      } catch {
+        locate("Address search unavailable. Pick a point below.");
+      }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [area]);
+  function pick(spot: Spot) {
+    const here = { ...spot, id: "", name: "" };
+    const p = [...points].sort((a, b) => dist(here, a) - dist(here, b))[0];
+    choose(p.id);
+    search("");
+    locate(
+      p.name +
+        " is closest to " +
+        spot.title +
+        " · " +
+        dist(here, p).toFixed(1) +
+        " km straight line",
+    );
+  }
   const hub = points.find((p) => p.id === point);
   function nearest() {
     if (!navigator.geolocation)
@@ -346,6 +382,33 @@ export function Give({ id }: { id: string }) {
                 <LocateFixed />
                 Find nearest point on this device
               </button>
+              <label>
+                Or search your area
+                <input
+                  type="search"
+                  value={area}
+                  autoComplete="off"
+                  placeholder="Lajpat Nagar"
+                  onChange={(e) => search(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (spots[0]) pick(spots[0]);
+                  }}
+                />
+              </label>
+              {spots.map((x, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="textLink"
+                  disabled={!points.length}
+                  onClick={() => pick(x)}
+                >
+                  <MapPin />
+                  {x.title}
+                </button>
+              ))}
               {near && <small role="status">{near}</small>}
               <label>
                 Drop-off by end of day · IST

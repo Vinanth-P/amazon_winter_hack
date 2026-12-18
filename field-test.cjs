@@ -114,6 +114,17 @@ async function login(p, role, name) {
     await btn(a, "Pickups").click();
     await shot(d, "landing");
     await d.getByRole("link", { name: "Offer a donation" }).click();
+    await d.getByLabel("Or search your area").fill("Lajpat");
+    await btn(d, "Lajpat Nagar, Delhi, India").click();
+    await d
+      .getByText("Lodhi Road Centre is closest to Lajpat Nagar, Delhi, India", {
+        exact: false,
+      })
+      .waitFor();
+    assert.equal(
+      await d.getByLabel("Collection point").inputValue(),
+      await d.getByRole("option", { name: "Lodhi Road Centre" }).getAttribute("value"),
+    );
     await btn(d, "Find nearest point on this device").click();
     await d.getByText(/Karol Bagh Hub is closest/).waitFor();
     await d.getByRole("checkbox").check();
@@ -153,7 +164,7 @@ async function login(p, role, name) {
     await mark(c, 2);
     await mark(d, 3);
     console.log(
-      "PASS donor geolocation, one blanket, coordinated intake, QR receipt and matching donor code",
+      "PASS donor area search, donor geolocation, one blanket, coordinated intake, QR receipt and matching donor code",
     );
     await btn(receipt, "Close").click();
     const pickup = a
