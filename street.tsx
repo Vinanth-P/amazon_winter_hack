@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import { ArrowUpRight, Route } from "lucide-react";
 import { type Board, type Run, type Place } from "./model";
-import { directions, roadPlan, routeStops } from "./roads";
+import { directions, roadPlan, routeStops, travel } from "./roads";
 
 export function tiles(map: L.Map, error: () => void, ready: () => void) {
   L.tileLayer(
@@ -139,14 +139,14 @@ export function RoadPlan({ s, r }: { s: Board; r: Run }) {
       {!plan && (
         <small>
           {issue
-            ? "Road service unavailable. Open Google Maps for directions."
+            ? "Road route unavailable. Open Google Maps for directions."
             : "Preview from " + start.name + " using public stops only."}
         </small>
       )}
       {plan && (
         <>
           <b>
-            {plan.km} km · about {plan.minutes} min by road
+            {plan.km} km · about {plan.minutes} min by {travel()}
           </b>
           <MiniMap points={[start, ...next]} path={plan.path} />
           <div className="legList">
@@ -158,8 +158,8 @@ export function RoadPlan({ s, r }: { s: Board; r: Run }) {
             ))}
           </div>
           <small>
-            {stops.length > 1 ? "Fastest order for these stops. " : ""}OSRM
-            driving estimate without traffic or handoff time.
+            {stops.length > 1 ? "Fastest order for these stops. " : ""}Amazon
+            Location · live traffic. Excludes handoff time.
           </small>
           <a
             className="textLink"

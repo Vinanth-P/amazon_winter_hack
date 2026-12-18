@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { Crosshair, Minus, Plus, Route, RotateCcw } from "lucide-react";
+import { Bike, Car, Crosshair, Minus, Plus, Route, RotateCcw } from "lucide-react";
 import { tiles } from "./street";
-import { roadPlan } from "./roads";
+import { chooseTravel, roadPlan, travel } from "./roads";
 import type { Place } from "./model";
 import { hindi } from "./volunteer";
 
 type Plan = Awaited<ReturnType<typeof roadPlan>>;
 const standalone = location.protocol === "file:" || location.pathname.endsWith("/practice.html");
+const demo = standalone || new URLSearchParams(location.search).has("practice");
 
 export function RideMap({ points, hi, pickup = true }: {
   points: Place[]; hi: boolean; pickup?: boolean;
@@ -25,15 +26,16 @@ function RouteView({points, hi, pickup}: {points: Place[]; hi: boolean; pickup: 
   const [attempt, retry] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [missing, setMissing] = useState(false);
-  const route = points.length > 1;
+  const [mode, setMode] = useState(travel);
+  const route = points.length > 1 && !demo;
   // RouteView remounts for a new set of stops, not for each board refresh.
   const [itinerary] = useState(points);
   useEffect(() => {
-    if (standalone || !route) return;
+    if (!route) return;
     let current = true;
     const timer = window.setTimeout(async () => {
       try {
-        const result = await roadPlan(itinerary[0], itinerary.slice(1), true);
+        const result = await roadPlan(itinerary[0], itinerary.slice(1), true, mode);
         if (current) setPlan(result);
       } catch {
         if (current) setFailed(true);
@@ -43,7 +45,7 @@ function RouteView({points, hi, pickup}: {points: Place[]; hi: boolean; pickup: 
       current = false;
       window.clearTimeout(timer);
     };
-  }, [itinerary, route, attempt]);
+  }, [itinerary, route, attempt, mode]);
 
   useEffect(() => {
     if (!ref.current || standalone) return;
@@ -103,16 +105,29 @@ function RouteView({points, hi, pickup}: {points: Place[]; hi: boolean; pickup: 
       <button aria-label={hi ? "छोटा करें" : "Zoom out"} onClick={() => map.current?.zoomOut()}><Minus /></button>
       <button aria-label={hi ? "पूरा रास्ता" : "Fit route"} onClick={() => reset.current()}><Crosshair /></button>
     </div>}
-    {route && !standalone && <div className="mapDistance" aria-live="polite">
+    {route && <div className="mapDistance" aria-live="polite">
       <Route />
-      {plan ? `${plan.km} km · ~${plan.minutes} ${hi ? "मिनट सड़क से" : "min by road"}`
+      {plan ? <span className="routeText">
+          <b>{plan.km} km · ~{plan.minutes} {hi ? "मिनट" : "min"}</b>
+          <small>Amazon Location · {hi ? "लाइव ट्रैफ़िक" : "live traffic"}</small>
+        </span>
         : failed ? <>
           {hi ? "सड़क मार्ग नहीं मिला" : "Road route unavailable"}
           <button onClick={() => { setFailed(false); retry(n => n + 1); }}>
             <RotateCcw />{hi ? "फिर कोशिश करें" : "Retry"}
           </button>
         </> : (hi ? "सड़क मार्ग खोज रहे हैं…" : "Finding road route…")}
+      <button aria-label={hi ? "वाहन बदलें" : "Switch to " + (mode === "car" ? "scooter" : "car")} onClick={() => {
+        const next = mode === "car" ? "scooter" : "car";
+        chooseTravel(next);
+        setMode(next);
+        setPlan(undefined);
+        setFailed(false);
+      }}>
+        {mode === "car" ? <Car /> : <Bike />}
+        {mode === "car" ? (hi ? "कार" : "Car") : (hi ? "स्कूटर" : "Scooter")}
+      </button>
     </div>}
-    {plan && <small className="routeCredit">OSRM · {hi ? "बिना ट्रैफ़िक" : "No traffic data"}</small>}
+    {plan && <small className="routeCredit">{hi ? "रास्ते" : "Routes"} · Amazon Location</small>}
   </div>;
 }

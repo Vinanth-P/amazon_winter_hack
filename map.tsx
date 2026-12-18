@@ -259,7 +259,7 @@ export default function Delhi({
           <Route />
           {selected.who} ·{" "}
           {route
-            ? route.km + " km · ~" + route.minutes + " min · OSRM"
+            ? route.km + " km · ~" + route.minutes + " min · live traffic"
             : problem
               ? "Roads unavailable · View run"
               : "Finding roads…"}

@@ -234,6 +234,20 @@ const { chromium } = require("playwright-core"),
   assert.equal(await btn(v, "Confirm pickup").count(), 1);
   assert.equal(await btn(w, "Confirm pickup").count(), 0);
   assert.match(await w.locator(".toast").innerText(), /Already claimed/);
+  // Recorded Amazon answers for Karol Bagh Hub to Paharganj Shelter.
+  const [car, scooter] = require("./fixtures/location.json")
+    .calls.filter((c) => c.op === "routes")
+    .map((c) => "~" + Math.ceil(c.output.Routes[0].Summary.Duration / 60) + " min");
+  assert.notEqual(car, scooter);
+  const chip = v.locator(".mapDistance");
+  await chip.getByText("Amazon Location · live traffic").waitFor();
+  await chip.getByText(car).waitFor();
+  await btn(chip, "Switch to scooter").click();
+  await chip.getByText(scooter).waitFor();
+  await v.reload();
+  await v.locator(".mapDistance").getByText(scooter).waitFor();
+  await btn(v.locator(".mapDistance"), "Switch to car").click();
+  await chip.getByText(car).waitFor();
   await btn(v, "Confirm pickup").click();
   await h.getByText("Confirm receipt · 10").waitFor({ timeout: 3000 });
   await m

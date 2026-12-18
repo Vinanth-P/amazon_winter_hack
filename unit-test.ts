@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import "./priority-test";
 import "./dispatch-test";
-import { fastest, directions, companions } from "./roads";
+import { directions, companions } from "./roads";
 import { seal, unseal, makeSecret } from "./positions";
 import { randomUUID } from "node:crypto";
 import {
@@ -113,28 +113,6 @@ const t0 = Date.now();
 }
 {
   const s = seed();
-  assert.deepEqual(
-    fastest([
-      [0, 1, 3],
-      [2, 0, 60],
-      [2, 3, 0],
-    ]),
-    [2, 1],
-  );
-  assert.deepEqual(
-    fastest([
-      [0, null, 4],
-      [1, 0, 1],
-      [1, 6, 0],
-    ]),
-    [2, 1],
-  );
-  assert.throws(() =>
-    fastest([
-      [0, null],
-      [2, 0],
-    ]),
-  );
   const url = new URL(directions(s.sites.slice(0, 3), s.points[0]));
   assert.equal(url.searchParams.get("origin"), "28.651,77.19");
   assert.equal(
@@ -151,7 +129,7 @@ const t0 = Date.now();
   await assert.rejects(unseal(key, "r2", data));
   await assert.rejects(unseal(makeSecret(), "r1", data));
   console.log(
-    "PASS asymmetric road times, unreachable roads, directions, same-stop pairing and encrypted positions",
+    "PASS directions, same-stop pairing and encrypted positions",
   );
 }
 

@@ -1,4 +1,6 @@
 import { get, people, type Board, type Place, type Run } from "./model";
+import type { Mode, Route } from "./location";
+import { accessToken } from "./session";
 
 export function companions(s: Board, r: Run) {
   const sites = (trip: Run) =>
@@ -46,88 +48,46 @@ export function directions(stops: Place[], origin?: Place) {
   return "https://www.google.com/maps/dir/?" + query;
 }
 
-// Fixed start, open end. At most five shelters. One-way streets can make A→B and B→A different.
-export function fastest(times: (number | null)[][]) {
-  const n = times.length;
-  if (n < 2 || n > 6 || !times.every((row) => row.length === n))
-    throw Error("Invalid road matrix");
-  let best = Infinity,
-    order: number[] = [];
-  function visit(i: number, route: number[], cost: number) {
-    if (cost >= best) return;
-    if (route.length === n - 1) {
-      best = cost;
-      order = route;
-      return;
-    }
-    for (let j = 1; j < n; j++) {
-      const dt = times[i][j];
-      if (dt !== null && Number.isFinite(dt) && dt >= 0 && !route.includes(j))
-        visit(j, [...route, j], cost + dt);
-    }
+const travelKey = "blanket-travel";
+export function travel(): Mode {
+  try {
+    return localStorage.getItem(travelKey) === "scooter" ? "scooter" : "car";
+  } catch {
+    return "car";
   }
-  visit(0, [], 0);
-  if (!order.length) throw Error("No road route reaches every stop");
-  return order;
 }
-
-let queue: Promise<void> = Promise.resolve();
-function osrm(path: string) {
-  const url =
-    (
-      import.meta.env?.VITE_ROUTER_URL || "https://router.project-osrm.org"
-    ).replace(/\/$/, "") + path;
-  const req = queue.then(async () => {
-    const res = await fetch(url, { signal: AbortSignal.timeout(9000) });
-    if (!res.ok) throw Error("Road service unavailable");
-    const data = await res.json();
-    if (data.code !== "Ok") throw Error("No road route");
-    return data;
+export function chooseTravel(mode: Mode) {
+  try {
+    localStorage.setItem(travelKey, mode);
+  } catch {}
+}
+export async function roadPlan(
+  origin: Place,
+  stops: Place[],
+  keepOrder = false,
+  mode = travel(),
+) {
+  const ll = (p: Place) => p.lat + "," + p.lng;
+  const query = new URLSearchParams({
+    start: ll(origin),
+    stops: stops.map(ll).join("|"),
+    mode,
   });
-  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 1100));
-  queue = req.then(pause, pause);
-  return req;
-}
-export async function roadPlan(origin: Place, stops: Place[], keepOrder = false) {
-  const all = [origin, ...stops],
-    coords = (points: Place[]) =>
-      points.map((p) => p.lng + "," + p.lat).join(";");
-  const order =
-    keepOrder || stops.length === 1
-      ? stops.map((_, i) => i + 1)
-      : fastest(
-          (
-            await osrm(
-              "/table/v1/driving/" + coords(all) + "?annotations=duration",
-            )
-          ).durations,
-        );
-  const sorted = order.map((i) => all[i]);
-  const route = (
-    await osrm(
-      "/route/v1/driving/" +
-        coords([origin, ...sorted]) +
-        "?overview=full&geometries=geojson",
-    )
-  ).routes[0];
-  const path: [number, number][] = route.geometry.coordinates.map(
-    ([lng, lat]: number[]) => [lat, lng],
+  if (keepOrder) query.set("keep", "1");
+  const token = await accessToken();
+  const res = await fetch(
+    (import.meta.env?.VITE_API || "/api") + "/route?" + query,
+    {
+      headers: token ? { Authorization: "Bearer " + token } : {},
+      signal: AbortSignal.timeout(9000),
+    },
   );
-  if (
-    !path.length ||
-    !Number.isFinite(route.distance) ||
-    !Number.isFinite(route.duration) ||
-    route.legs.length !== sorted.length
-  )
-    throw Error("Incomplete directions");
+  if (!res.ok) throw Error("Road route unavailable");
+  const route: Route = await res.json();
   return {
-    sorted,
-    path,
-    km: (route.distance / 1000).toFixed(1),
-    minutes: Math.ceil(route.duration / 60),
-    legs: route.legs.map((leg: { duration: number }) =>
-      Math.ceil(leg.duration / 60),
-    ) as number[],
+    ...route,
+    sorted: route.order.map((i) => stops[i]),
+    km: route.km.toFixed(1),
   };
 }
 export function routeStops(s: Board, r: Run) {

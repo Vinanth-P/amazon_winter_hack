@@ -4,6 +4,10 @@ const assert = require("node:assert/strict");
 const base = "http://127.0.0.1:" + (process.env.PORT || 5178);
 const film = process.env.RECORD_FIELD;
 const live = process.env.LIVE_MAP === "1";
+const recorded = require("./fixtures/location.json").calls.filter(
+  (c) => c.op === "routes",
+);
+const minutes = (c) => Math.ceil(c.output.Routes[0].Summary.Duration / 60);
 const btn = (p, name) => p.getByRole("button", { name, exact: true });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const dwell = async (ms) => film && delay(ms);
@@ -84,22 +88,23 @@ async function login(p, role, name) {
     await btn(a.locator(".card").filter({ hasText: "16 blankets" }), "Claim 2 stops").click();
     await a.locator(".tripSteps").getByText("Yamuna Night Shelter", { exact: true }).waitFor();
     await a.locator(".tripSteps").getByText("Paharganj Shelter", { exact: true }).waitFor();
-    if (live) {
-      await c.getByLabel("Map filter").selectOption("r2");
-      await c.getByText(/Riya · .*km/).waitFor();
-      await c.getByLabel("Map filter").selectOption("All");
-      await btn(a, "Plan road route").click();
-      await a.getByText(/Fastest order/).waitFor();
-      await a
-        .locator(".streetMap")
-        .evaluate((el) => el.scrollIntoView({ block: "center" }));
-      await delay(900);
-      await shot(a, "two-roads");
-      console.log(
-        "PASS live dashboard route and two-stop road matrix",
-        await a.getByText(/by road/).textContent(),
-      );
-    }
+    await c.getByLabel("Map filter").selectOption("r2");
+    await c.getByText(/Riya · .*km · ~\d+ min · live traffic/).waitFor();
+    await c.getByLabel("Map filter").selectOption("All");
+    await btn(a, "Plan road route").click();
+    await a.getByText(/Fastest order.*live traffic/).waitFor();
+    await a
+      .getByText("about " + minutes(recorded[2]) + " min by car", { exact: false })
+      .waitFor();
+    await a
+      .locator(".streetMap")
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await dwell(900);
+    await shot(a, "two-roads");
+    console.log(
+      "PASS dashboard route and optimized two-stop Amazon route",
+      await a.getByText(/min by car/).textContent(),
+    );
     await btn(a, "Release claim").click();
     await btn(a, "Confirm release").click();
     await a
@@ -195,14 +200,14 @@ async function login(p, role, name) {
     await m.getByText("In transit", { exact: true }).first().waitFor();
     if (live) {
       await btn(m, "Plan road route").click();
-      await m.getByText(/by road/).waitFor();
+      await m.getByText(/min by car/).waitFor();
       await m.locator(".streetMap img.leaflet-tile-loaded").first().waitFor();
       await m
         .locator(".streetMap")
         .evaluate((el) => el.scrollIntoView({ block: "center" }));
       console.log(
-        "PASS live OSRM route and street tiles",
-        await m.getByText(/by road/).textContent(),
+        "PASS live Amazon route and street tiles",
+        await m.getByText(/min by car/).textContent(),
       );
       await dwell(1700);
       await shot(m, "roads");
@@ -215,9 +220,9 @@ async function login(p, role, name) {
     await dwell(4300);
     await mark(a, 4);
     await mark(m, 4);
-    await a.route("**/route/v1/**", (r) => r.abort());
+    await a.route("**/api/route?**", (r) => r.abort());
     await btn(a, "Plan road route").click();
-    await a.getByText(/Road service unavailable/).waitFor();
+    await a.getByText("Road route unavailable. Open Google Maps for directions.").waitFor();
     assert(
       (
         await a.getByRole("link", { name: "Google Maps", exact: true }).getAttribute("href")
