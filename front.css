@@ -58,6 +58,27 @@
 .front .heroActions {margin-top:30px}
 .front .heroActions a {gap:9px;border:1px solid var(--field);background:transparent}
 .front .heroActions a:hover {background:var(--raised)}
+.dispatchPriority {
+  --flag:var(--accent);
+  display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;gap:16px;text-align:left;padding:14px 18px;
+  border:1px solid var(--line);border-radius:14px;background:var(--surface);
+  margin:16px 0 0;
+}
+.dispatchPriority:is([data-kind="reroute"],[data-kind="urgent"]) {--flag:var(--warm)}
+.dispatchPriority[data-kind="covered"] {--flag:var(--success)}
+.dispatchPriority:hover {border-color:var(--flag)}
+.priorityFlag,.priorityAction {display:flex;gap:8px;align-items:center;font-size:13px}
+.priorityFlag {border-radius:9px;padding:9px 11px;background:color-mix(in srgb,var(--flag) 12%,transparent);color:var(--flag)}
+.priorityMessage {display:grid;gap:3px;overflow-wrap:anywhere}
+.priorityMessage strong {font-size:16px;font-weight:650}
+.priorityMessage span {font-size:13px;color:var(--muted);font-weight:450}
+.priorityAction {color:var(--accent)}
+@media(max-width:660px){
+  .dispatchPriority {padding:12px 14px;grid-template-columns:auto 1fr;gap:10px}
+  .priorityMessage {grid-column:1/-1;grid-row:2}
+  .priorityAction {justify-self:end}
+}
 .front .heroActions > * {padding:15px 21px;min-height:52px;font-size:15px}
 .donorLink {display:none}
 .delivery {height:auto;mask-image:linear-gradient(to left,transparent,#000 7%),linear-gradient(to top,transparent,#000 7%,#000 94%,transparent);mask-composite:intersect;width:116%;max-width:none;margin-left:-8%;pointer-events:none}

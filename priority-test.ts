@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import {apply} from "./engine";
+import {get, seed} from "./model";
+import {nextAction} from "./priority";
+
+const board=seed();
+const start=nextAction(board);
+assert.equal(start?.kind,"urgent");
+assert(start?.detail.includes("Karol Bagh Hub"));
+assert(start.title.includes("10 blankets"));
+const volunteer={role:"Volunteer",who:"Aarav"};
+apply(board,"/bundles/b0/claim",{...volunteer,op:"trip",need:"n0"});
+assert.equal(nextAction(board)?.kind,"covered");
+const run=get(board.runs,"trip");
+apply(board,"/runs/trip/pickup",{...volunteer,v:run.v});
+apply(board,"/requests/n0",{role:"Shelter",who:"s0",v:get(board.needs,"n0").v,q:4,urgent:true});
+const priority=nextAction(board);
+assert.equal(priority?.kind,"reroute");
+assert(priority.title.includes("6 blankets"));
+assert(priority.detail.includes("Yamuna Night Shelter"));
+assert.equal(priority.id,"trip");
+apply(board,"/runs/trip/reroute",{...volunteer,v:run.v,add:{n1:6}});
+apply(board,"/runs/trip/arrive",{...volunteer,v:run.v,need:"n0"});
+assert.equal(nextAction(board)?.kind,"arrived");
+assert(nextAction(board)?.title.includes("4 blankets"));
+apply(board,"/runs/trip/deliver",{role:"Shelter",who:"s0",v:run.v,need:"n0"});
+assert(!nextAction(board)?.title.includes("4 blankets"));
+console.log("PASS coordinator priority follows the actual reservation, excess and current handoff");

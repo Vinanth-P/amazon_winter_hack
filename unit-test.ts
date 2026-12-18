@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./priority-test";
 import "./dispatch-test";
 import { fastest, directions, companions } from "./roads";
 import { seal, unseal, makeSecret } from "./positions";

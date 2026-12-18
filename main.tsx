@@ -55,6 +55,7 @@ import { RoadPlan } from "./street";
 import { Follow, Share, Team } from "./travel";
 import { directions } from "./roads";
 import { Journey } from "./parts";
+import { nextAction } from "./priority";
 import { DonationReceipt, Tracker } from "./track";
 import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
@@ -495,6 +496,7 @@ function App({
         a.m!.n.time - b.m!.n.time,
     );
   const active = s.runs.filter((r) => r.left);
+  const priority = coord && page === 0 ? nextAction(s) : undefined;
   const custody = active.filter(
     (r) => free(r) > 0 && (!vol || r.who === who) && !sh,
   );
@@ -1238,6 +1240,29 @@ function App({
                   },
                 )}
               </div>
+              {priority && (
+                <button
+                  className="dispatchPriority"
+                  data-kind={priority.kind}
+                  onClick={() => {
+                    if (priority.kind === "urgent" || priority.kind === "open")
+                      open(place(priority.id).name, priority.id);
+                    else open("Run details", priority.id);
+                  }}
+                >
+                  <span className="priorityFlag">
+                    {priority.kind === "reroute" ? <Route /> : priority.kind === "covered" ? <PackageCheck /> : <HandHeart />}
+                    {{reroute:"Needs a stop",urgent:"Urgent",covered:"Covered",arrived:"At shelter",open:"Open request"}[priority.kind]}
+                  </span>
+                  <span className="priorityMessage" aria-live="polite">
+                    <strong>{priority.title}</strong>
+                    <span>{priority.detail}</span>
+                  </span>
+                  <span className="priorityAction">
+                    {priority.kind === "urgent" || priority.kind === "open" ? "View request" : "Review run"} <ArrowRight />
+                  </span>
+                </button>
+              )}
               <div className="dashboard">
                 <Delhi
                   s={s}
