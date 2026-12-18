@@ -56,8 +56,11 @@
 .front .hero h1 {font-size:clamp(46px,5.5vw,83px);font-weight:720;line-height:1.015;letter-spacing:-.042em;margin:20px 0 0;text-wrap:balance}
 .front .lede {font-size:clamp(16px,1.28vw,19px);margin-top:22px;max-width:44ch}
 .front .heroActions {margin-top:30px}
-.front .heroActions a {gap:9px;border:1px solid var(--field);background:transparent}
-.front .heroActions a:hover {background:var(--raised)}
+.front .heroActions a {gap:9px}
+.front .heroActions a.secondary {border:1px solid var(--field);background:transparent}
+.front .heroActions a.secondary:hover {background:var(--raised)}
+.front .heroActions .primary {color:var(--on-action);background:var(--action)}
+.front .heroActions .primary:hover {background:var(--hover)}
 .dispatchPriority {
   --flag:var(--accent);
   display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;
