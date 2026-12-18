@@ -2,6 +2,11 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Blanket Run demo API. Synthetic data only.
 Parameters:
+  WebOrigin:
+    Type: String
+    Default: http://127.0.0.1:5179
+    AllowedPattern: '^(http://127\.0\.0\.1:5179|https://[a-zA-Z0-9.-]+)$'
+    Description: Exact Amplify HTTPS origin without a trailing slash, or local SAM UI.
   UserPoolId:
     Type: String
     Default: ""
@@ -15,6 +20,9 @@ Resources:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
       AttributeDefinitions:
         - AttributeName: pk
           AttributeType: S
@@ -25,10 +33,15 @@ Resources:
     Type: AWS::Serverless::Api
     Properties:
       StageName: Prod
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: 20
+          ThrottlingBurstLimit: 40
       Cors:
         AllowMethods: "'GET,POST,PATCH,OPTIONS'"
         AllowHeaders: "'Content-Type,Authorization'"
-        AllowOrigin: "'*'"
+        AllowOrigin: !Sub "'${WebOrigin}'"
   Dispatch:
     Type: AWS::Serverless::Function
     Properties:
@@ -40,6 +53,7 @@ Resources:
       Environment:
         Variables:
           TABLE: !Ref Board
+          WEB_ORIGIN: !Ref WebOrigin
           DB_URL: http://host.docker.internal:18141
           COGNITO_USER_POOL_ID: !Ref UserPoolId
           COGNITO_CLIENT_ID: !Ref ClientId

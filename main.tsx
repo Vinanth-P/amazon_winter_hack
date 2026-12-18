@@ -49,9 +49,13 @@ import {
   type Step,
 } from "./practice";
 import { Landing } from "./landing";
+import { Give, Intake } from "./intake";
+import { RoadPlan } from "./street";
+import { Follow, Share, Team } from "./travel";
+import { directions } from "./roads";
 import { Journey } from "./parts";
 import { DonationReceipt, Tracker } from "./track";
-import { trackingCode } from "./journey";
+import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
 import {
   accessToken,
@@ -77,12 +81,14 @@ import {
   incoming,
   propose,
   matches,
+  pickupPlan,
 } from "./model";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/dm-mono/latin-400.css";
 import "./style.css";
 import "./front.css";
+import "./field.css";
 const api = import.meta.env.VITE_API || "/api";
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
@@ -263,9 +269,13 @@ function App({
   }, [modal, selectedRun]);
   async function refresh() {
     try {
+      const token = await accessToken();
+      if (!token) return onSignOut(sessionEnded);
       const resp = await fetch(api + "/board", {
+        headers: { Authorization: "Bearer " + token },
         signal: AbortSignal.timeout(5000),
       });
+      if (resp.status === 401) return onSignOut(sessionEnded);
       if (!resp.ok) throw Error();
       const data: Board = await resp.json();
       set((old) => (old.rev > data.rev ? old : data));
@@ -357,9 +367,11 @@ function App({
         go(next);
         F("All");
       } else notify(body.error);
-      M("");
+      if (!path.endsWith("/team")) M("");
       await refresh();
-      if (res.ok && path === "/donations") open("Donation receipt", body.op);
+      if (res.ok && (path === "/donations" || path.endsWith("/receive")))
+        open("Donation receipt", body.op);
+      return res.ok;
     } catch {
       off(true);
       notify("No confirmation received. Check the board before retrying.");
@@ -377,17 +389,29 @@ function App({
     );
   const display = sh ? get(s.sites, who).name : who;
   const numbers = counts(s),
-    mine = s.runs.filter((r) => r.who === who && r.left);
+    mine = s.runs.filter(
+      (r) => (r.who === who || r.team?.partner === who) && r.left,
+    );
   const place = (id: string) => get([...s.points, ...s.sites], id);
   const name = (id: string) => place(get(s.needs, id).site).name;
   const needs = s.needs.filter((n) => !sh || n.site === who);
   const choices = s.bundles
     .filter((b) => b.state === "Available")
-    .map((b) => ({ b, m: matches(s, b).find((x) => x.room >= b.q) }))
-    .filter((x) => x.m)
+    .map((b) => {
+      const alloc = pickupPlan(s, b);
+      const stops = Object.keys(alloc);
+      return {
+        b,
+        alloc,
+        stops,
+        m: matches(s, b).find((x) => x.n.id === stops[0]),
+      };
+    })
+    .filter((x) => x.m && (!practice || x.stops.length === 1))
     .sort(
       (a, b) =>
         Number(b.m!.n.urgent) - Number(a.m!.n.urgent) ||
+        a.stops.length - b.stops.length ||
         a.m!.km - b.m!.km ||
         a.m!.n.time - b.m!.n.time,
     );
@@ -413,9 +437,11 @@ function App({
     .filter((n) => itemOK(n.item) && contains(name(n.id) + " " + n.item))
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
   const shownChoices = choices.filter(
-    ({ b, m }) =>
+    ({ b, stops }) =>
       itemOK(b.item) &&
-      contains(b.item + " " + place(b.point).name + " " + name(m!.n.id)),
+      contains(
+        b.item + " " + place(b.point).name + " " + stops.map(name).join(" "),
+      ),
   );
   const toolbar = (placeholder: string) => (
     <div className="tools">
@@ -518,12 +544,7 @@ function App({
                     {Object.keys(r.alloc).map(name).join(", ") ||
                       "Awaiting route"}
                   </td>
-                  <td>
-                    {r.left}{" "}
-                    {b.item
-                      .replace("Jackets", "jackets")
-                      .replace("Blankets", "blankets")}
-                  </td>
+                  <td>{quantityText(r.left, b.item)}</td>
                   <td>
                     <span
                       className={
@@ -567,10 +588,7 @@ function App({
       >
         <div className="flex justify-between items-center">
           <b>
-            {r.who} · {b.q}{" "}
-            {b.item
-              .replace("Jackets", "jackets")
-              .replace("Blankets", "blankets")}
+            {r.who} · {quantityText(b.q, b.item)}
           </b>
           <span className={"pill " + (r.left && reserved ? "gold" : "green")}>
             {r.left
@@ -692,6 +710,20 @@ function App({
         {own && !reserved && r.left > 0 && (
           <p>At handoff, ask each shelter to confirm receipt.</p>
         )}
+        {!practice && r.left > 0 && (
+          <>
+            <RoadPlan key={JSON.stringify([r.v, place(b.point)])} s={s} r={r} />
+            {(own || coord || r.team?.partner === who) && (
+              <Team
+                r={r}
+                s={s}
+                who={who}
+                send={(x) => send("/runs/" + r.id + "/team", x)}
+              />
+            )}
+            {own && !reserved && <Share id={r.id} />}
+          </>
+        )}
       </section>
     );
   }
@@ -702,6 +734,16 @@ function App({
         <p>
           Collection point · {p.lat}, {p.lng}
         </p>
+        {!practice && (
+          <a
+            className="textLink"
+            href={directions([p])}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Directions to pickup <ArrowUpRight />
+          </a>
+        )}
         {items.map((item) => {
           let a = s.bundles.filter((b) => b.item === item && b.point === p.id);
           let qty = (st: string) =>
@@ -962,6 +1004,29 @@ function App({
           )}
         </div>
         <fieldset disabled={busy || offline}>
+          {!practice && coord && (page === 0 || page === 1) && (
+            <Intake s={s} send={send} />
+          )}
+          {!practice &&
+            vol &&
+            page !== 2 &&
+            mine
+              .filter((r) => r.team?.partner === who)
+              .map((r) => (
+                <button
+                  key={r.id}
+                  className="notice mb-4"
+                  onClick={() => {
+                    F("All");
+                    go(2);
+                  }}
+                >
+                  {r.team?.joined
+                    ? "Paired with " + r.who
+                    : r.who + " invited you to travel together"}{" "}
+                  <ArrowRight />
+                </button>
+              ))}
           {vol && mine.some((r) => free(r)) && page !== 2 && (
             <button className="notice mb-4" onClick={() => go(2)}>
               Shelter needs changed · Review your route <ArrowRight />
@@ -1034,15 +1099,12 @@ function App({
               {toolbar("Search pickup or shelter")}
               <div className="cards pickups">
                 {!shownChoices.length && choices.length > 0 && noMatches}
-                {shownChoices.map(({ b, m }) => (
+                {shownChoices.map(({ b, m, stops, alloc }) => (
                   <section className="panel card" key={b.id}>
                     <div className="flex justify-between">
                       <h3>
                         {b.item === "Blankets" ? <Drawing i={0} /> : <Jacket />}
-                        {b.q}{" "}
-                        {b.item
-                          .replace("Jackets", "jackets")
-                          .replace("Blankets", "blankets")}
+                        {quantityText(b.q, b.item)}
                       </h3>
                       {m!.n.urgent && <span className="pill pink">Urgent</span>}
                     </div>
@@ -1052,19 +1114,28 @@ function App({
                     </p>
                     <p>
                       <MapPin />
-                      {name(m!.n.id)} · {m!.km.toFixed(1)} km
+                      {stops.length > 1
+                        ? stops
+                            .map((id) => alloc[id] + " → " + name(id))
+                            .join(" · ")
+                        : name(m!.n.id) +
+                          " · " +
+                          m!.km.toFixed(1) +
+                          " km direct"}
                     </p>
                     <button
                       className="primary"
                       onClick={() =>
                         send(
                           "/bundles/" + b.id + "/claim",
-                          { need: m!.n.id },
+                          stops.length > 1 ? { alloc } : { need: m!.n.id },
                           2,
                         )
                       }
                     >
-                      Claim pickup
+                      {stops.length > 1
+                        ? "Claim " + stops.length + " stops"
+                        : "Claim pickup"}
                     </button>
                   </section>
                 ))}
@@ -1148,7 +1219,7 @@ function App({
               <div className="cards">
                 {!s.runs.some(
                   (r) =>
-                    (!vol || r.who === who) &&
+                    (!vol || r.who === who || r.team?.partner === who) &&
                     (filter !== "Active" ||
                       runState === "All" ||
                       get(s.bundles, r.b).state === runState) &&
@@ -1158,7 +1229,7 @@ function App({
                 {s.runs
                   .filter(
                     (r) =>
-                      (!vol || r.who === who) &&
+                      (!vol || r.who === who || r.team?.partner === who) &&
                       (filter !== "Active" ||
                         runState === "All" ||
                         get(s.bundles, r.b).state === runState) &&
@@ -1493,7 +1564,10 @@ function Workspace() {
     ) : (
       <PracticeStart start={() => begin(true)} />
     );
-  const tracking = new URLSearchParams(location.search).get("track");
+  const params = new URLSearchParams(location.search);
+  if (params.has("give")) return <Give id={params.get("give")!} />;
+  if (params.has("follow")) return <Follow id={params.get("follow")!} />;
+  const tracking = params.get("track");
   if (tracking !== null) return <Tracker code={tracking} />;
   const me = session ? account(session.username) : undefined;
   if (!me)

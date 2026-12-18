@@ -109,10 +109,16 @@ export function Landing({
           <div className="heroText">
             <span className="city"><MapPin /> Delhi winter relief</span>
             <h1>Every donated blanket, accounted for.</h1>
-            <p className="lede">Connect Delhi’s collection points, volunteers and night shelters. Follow each bundle from pickup to delivery, even when needs change.</p>
+            <p className="lede">
+              Offer one blanket, choose a collection point and follow it to a
+              shelter. Volunteers can travel together. If a shelter’s needs
+              change along the way, the carrier can find another stop without
+              losing track of a single item.
+            </p>
             <div className="heroActions">
-              <button className="primary" type="button" onClick={() => setOpen(true)}>
-                Open live board <ArrowRight />
+              <a className="primary link" href="?give"><HandHeart/>Offer a donation</a>
+              <button className="secondary" type="button" onClick={() => setOpen(true)}>
+                Sign in to the live board <ArrowRight />
               </button>
               <a className="secondary" href="?practice"><CirclePlay /> Try a practice run</a>
             </div>
@@ -162,8 +168,8 @@ export function Landing({
                 <Warehouse /> Coordinators
               </h3>
               <p>
-                Log what arrives at each collection point and see every bundle
-                from donated to delivered.
+                Review offers across the network, verify drop-offs and follow
+                each bundle through to delivery.
               </p>
             </div>
             <div>
@@ -171,8 +177,8 @@ export function Landing({
                 <Route /> Volunteers
               </h3>
               <p>
-                Claim a pickup near you. If a shelter’s need drops while you’re
-                on the road, you’re told where the rest should go.
+                Go solo or invite a partner. Plan your stops and reroute
+                extra items when a shelter’s request changes.
               </p>
             </div>
             <div>
@@ -189,8 +195,8 @@ export function Landing({
                 <HandHeart /> Donors
               </h3>
               <p>
-                Get a tracking code with your donation and see which shelter it
-                reached.
+                Offer one item or a bundle. Save your drop-off link and follow
+                the donation to the shelter that receives it.
               </p>
             </div>
           </div>
@@ -252,12 +258,12 @@ export function Landing({
               <h3>From our automated tests</h3>
               <ul className="checks">
                 <li>
-                  20 volunteers claim one bundle at once: 1 gets it, 19 are told
-                  it’s taken.
+                  We sent 20 simultaneous claim requests for one bundle.
+                  One succeeded and the other 19 were rejected.
                 </li>
                 <li>
-                  A shelter cuts its request from 10 to 4 mid-route: 4 delivered
-                  there, 6 rerouted to another shelter, none lost.
+                  A shelter cut its request from 10 to 4 mid-route. It received
+                  four and a second shelter confirmed the other six.
                 </li>
                 <li>
                   A volunteer who can’t place the extra items returns them, and
@@ -267,9 +273,9 @@ export function Landing({
             </div>
           </div>
           <p className="aws">
-            Built on AWS: Amazon Cognito signs everyone in, and the API is an
-            AWS Lambda handler that saves each change to Amazon DynamoDB in one
-            transaction.
+            The AWS Lambda handler saves each inventory change and its receipt
+            in one DynamoDB transaction.{" "}
+            {localSignIn ? "This demo uses a local stand-in for Amazon Cognito." : "Staff sign in with Amazon Cognito."}
             {api === "/api" &&
               " This demo runs the handler on this computer, with DynamoDB Local."}
           </p>
@@ -427,8 +433,7 @@ function SignIn({
           </p>
           {localSignIn && (
             <p className="hint">
-              Test sign-in: this server uses a local stand-in, not Amazon
-              Cognito.
+              This server uses a local stand-in for Amazon Cognito.
             </p>
           )}
           {error && (

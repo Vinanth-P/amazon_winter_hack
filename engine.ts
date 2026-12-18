@@ -5,11 +5,13 @@ import {
   incoming,
   counts,
   propose,
+  pickupPlan,
   people,
   type Board,
   type Run,
   type LogEntry,
 } from "./model";
+import { quantityText } from "./journey";
 const note = (r: Run, e: Omit<LogEntry, "time">, time: number) =>
   (r.log ??= []).push({ time, ...e });
 export function check(
@@ -20,11 +22,18 @@ export function check(
 }
 export function expire(s: Board, t: number) {
   let changed = false;
+  for (const gift of s.offers ?? []) {
+    if (gift.due <= t && ["Pending", "Accepted"].includes(gift.state)) {
+      gift.state = "Expired";
+      changed = true;
+    }
+  }
   for (const r of s.runs)
     if (r.left && r.expires <= t && get(s.bundles, r.b).state === "Reserved") {
       note(r, { what: "expire", q: r.left }, t);
       get(s.bundles, r.b).state = "Available";
       r.left = 0;
+      delete r.team;
       r.alloc = {};
       r.v++;
       changed = true;
@@ -54,7 +63,69 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       role === "Shelter" && who === site,
       "Switch to the receiving shelter",
     );
-  if (kind === "points") {
+  if (kind === "offers") {
+    const offers = (s.offers ??= []);
+    if (!id) {
+      valid();
+      check(
+        role === "Donor" && q && items.includes(item) && x.confirmed === true,
+        "Confirm the items and permission to donate.",
+      );
+      check(["Today", "Tomorrow"].includes(x.window), "Choose a drop-off day");
+      check(
+        offers.filter((o) => o.state === "Pending" || o.state === "Accepted")
+          .length < 40,
+        "The collection queue is full. Try again later.",
+      );
+      // Local midnight at the end of the chosen day in Delhi (UTC+05:30).
+      const offset = 330 * 60000,
+        day = 86400000;
+      const due =
+        (Math.floor((time + offset) / day) +
+          (x.window === "Tomorrow" ? 2 : 1)) *
+          day -
+        offset;
+      s.offers = [
+        {
+          id: op,
+          item,
+          q,
+          point: get(s.points, x.point).id,
+          due,
+          state: "Pending",
+        },
+        ...offers.filter((o) => o.due > time - 7 * day),
+      ];
+    } else {
+      const o = get(offers, id);
+      check(
+        o.state === "Accepted" || o.state === "Pending",
+        "Offer is already closed",
+      );
+      if (action === "cancel") {
+        check(role === "Donor");
+        o.state = "Cancelled";
+      } else {
+        coord();
+        if (action === "receive") {
+          check(o.state === "Accepted", "Accept this offer first");
+          o.state = "Received";
+          o.bundle = op;
+          return apply(
+            s,
+            "/donations",
+            { op, who, role, item: o.item, point: o.point, q: o.q },
+            time,
+          );
+        }
+        check(
+          o.state === "Pending" &&
+            (action === "accept" || action === "decline"),
+        );
+        o.state = action === "accept" ? "Accepted" : "Declined";
+      }
+    }
+  } else if (kind === "points") {
     coord();
     check(
       typeof x.name === "string" &&
@@ -89,11 +160,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       state: "Available",
       time,
     });
-    log(
-      "Donation added",
-      q + " " + item.toLowerCase() + " · " + p.name,
-      "donation",
-    );
+    log("Donation added", quantityText(q, item) + " · " + p.name, "donation");
   } else if (kind === "requests") {
     valid();
     shelter(who);
@@ -136,6 +203,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
           note(r, { what: "release", q: r.left, at: place.name }, time);
           excess -= r.alloc[id];
           r.left = 0;
+          delete r.team;
           r.alloc = {};
           b.state = "Available";
           log("Claim released", r.who + " · Demand changed", "release");
@@ -160,39 +228,53 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
     );
   } else if (kind === "bundles") {
     check(role === "Volunteer" && people.includes(who));
-    const b = get(s.bundles, id),
-      n = get(s.needs, x.need);
+    const b = get(s.bundles, id);
     check(
       b.state === "Available",
       "Already claimed. Choose another pickup below.",
     );
-    check(
-      n.item === b.item && n.q - incoming(s, n.id) >= b.q,
-      "Request changed. Choose another match.",
-    );
+    let alloc: Record<string, number>;
+    if (x.alloc) {
+      alloc = pickupPlan(s, b);
+      check(
+        Object.keys(alloc).length > 1 &&
+          JSON.stringify(alloc) === JSON.stringify(x.alloc),
+        "Request changed. Review the stops again.",
+      );
+    } else {
+      const n = get(s.needs, x.need);
+      check(
+        n.item === b.item && n.q - incoming(s, n.id) >= b.q,
+        "Request changed. Choose another match.",
+      );
+      alloc = { [n.id]: b.q };
+    }
     b.state = "Reserved";
-    n.v++;
+    const destinations = Object.entries(alloc).map(([k, qty]) => {
+      const n = get(s.needs, k);
+      n.v++;
+      return (
+        (Object.keys(alloc).length > 1 ? qty + " to " : "") +
+        get(s.sites, n.site).name
+      );
+    });
     s.runs.unshift({
       id: op,
       b: id,
       who,
       left: b.q,
-      alloc: { [n.id]: b.q },
+      alloc,
       expires: time + 900000,
       v: 1,
       drops: [],
       returned: 0,
-      log: [
-        { time, what: "claim", q: b.q, at: get(s.sites, n.site).name },
-      ],
+      log: [{ time, what: "claim", q: b.q, at: destinations.join(", ") }],
     });
     log(
       "Pickup claimed",
       who +
         " · " +
-        b.q +
-        " " +
-        b.item.toLowerCase() +
+        quantityText(b.q, b.item) +
         " · " +
         get(s.points, b.point).name,
       "claim",
@@ -200,6 +282,56 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
   } else {
     const r = get(s.runs, id),
       b = get(s.bundles, r.b);
+    if (action === "team") {
+      check(
+        r.left &&
+          (role === "Coordinator" ||
+            (role === "Volunteer" && people.includes(who))),
+        "Run unavailable",
+      );
+      const lead = role === "Volunteer" && who === r.who;
+      const team = r.team;
+      if (x.intent === "invite") {
+        check(
+          lead && !team && people.includes(x.partner) && who !== x.partner,
+          "Choose another volunteer",
+        );
+        r.team = { partner: x.partner, joined: false, chat: [] };
+      } else {
+        if (!team) throw Error("Invitation ended");
+        const invited = role === "Volunteer" && who === team.partner;
+        if (x.intent === "join") {
+          check(invited && !team.joined);
+          check(
+            !s.runs.some(
+              (other) =>
+                other.left && other.team?.joined && other.team.partner === who,
+            ),
+            "Already helping on another run",
+          );
+          team.joined = true;
+        } else if (x.intent === "leave") {
+          check(lead || invited);
+          delete r.team;
+        } else {
+          check(
+            x.intent === "message" &&
+              team.joined &&
+              (lead || invited || role === "Coordinator"),
+            "Join the run first",
+          );
+          check(
+            typeof x.text === "string" && x.text.trim() && x.text.length <= 160,
+            "Enter a message up to 160 characters",
+          );
+          team.chat = [
+            ...team.chat.slice(-11),
+            { who, text: x.text.trim(), time },
+          ];
+        }
+      }
+      return;
+    }
     check(r.left && x.v === r.v, "Run changed. Review the latest allocation.");
     if (action !== "deliver")
       check(
@@ -224,11 +356,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
           { what: "pickup", q: r.left, at: get(s.points, b.point).name },
           time,
         );
-        log(
-          "On the way",
-          who + " · " + r.left + " " + b.item.toLowerCase(),
-          "pickup",
-        );
+        log("On the way", who + " · " + quantityText(r.left, b.item), "pickup");
       }
     } else {
       check(b.state === "In transit");
@@ -244,7 +372,11 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
           get(s.needs, k).v++;
           note(
             r,
-            { what: "reroute", q: v, at: get(s.sites, get(s.needs, k).site).name },
+            {
+              what: "reroute",
+              q: v,
+              at: get(s.sites, get(s.needs, k).site).name,
+            },
             time,
           );
         }
@@ -292,12 +424,13 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
         note(r, { what: "deliver", q: amount, at: name }, time);
         log(
           "Delivery confirmed",
-          amount + " " + b.item.toLowerCase() + " · " + name,
+          quantityText(amount, b.item) + " · " + name,
           "deliver",
         );
       }
       if (!r.left) b.state = "Closed";
     }
+    if (!r.left) delete r.team;
   }
   for (const item of items) {
     const [a, b, c, d, total] = counts(s, item);

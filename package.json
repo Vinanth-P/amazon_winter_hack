@@ -2,6 +2,7 @@
   "name": "blanket-run",
   "version": "1.0.0",
   "scripts": {
+    "start": "tsx scripts/start.ts",
     "test": "tsx unit-test.ts && tsx test.ts",
     "dev": "tsx dev.ts",
     "dev:local": "tsx scripts/dev-local.ts",
@@ -11,6 +12,7 @@
     "init": "tsx init.ts",
     "auth:setup": "tsx scripts/auth-setup.ts",
     "test:ui": "node browser.cjs",
+    "test:field": "node field-test.cjs",
     "standalone": "node standalone.mjs",
     "test:practice": "node practice-test.cjs dist/practice.html",
     "proof": "sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.json | tsx receipt.ts"

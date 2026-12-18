@@ -204,8 +204,113 @@ assert.deepEqual(
 );
 res = await http("/runs/" + signed + "/deliver", { need: "n0", v: 2 });
 assert.equal(res.status, 401);
-res = await http("/runs/" + signed + "/deliver", { need: "n0", v: 2 }, "paharganj");
+res = await http(
+  "/runs/" + signed + "/deliver",
+  { need: "n0", v: 2 },
+  "paharganj",
+);
 assert.equal(res.status, 200);
 assert.equal(get((await read()).runs, signed).drops[0].q, 10);
+const view = async (path: string, user?: string) => {
+  const res = await handler({
+    path,
+    httpMethod: "GET",
+    headers: user ? { authorization: "Bearer " + user } : {},
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  return JSON.parse(res.body);
+};
+await post("/reset", {}, "admin");
+const pledge = {
+  op: randomUUID(),
+  item: "Blankets",
+  q: 1,
+  point: "p0",
+  window: "Today",
+  confirmed: true,
+};
+assert.equal(
+  (await http("/offers", pledge)).status,
+  200,
+  "a donor should be able to offer one blanket",
+);
+assert.equal((await http("/offers", pledge)).status, 200);
+const offer = "/offers/" + pledge.op;
+assert.equal((await view(offer)).state, "Pending");
+assert.equal((await view("/board")).offers, undefined);
+assert.equal((await view("/board", "ananya")).offers.length, 1);
+assert.equal((await http(offer + "/receive", {}, "ananya")).status, 409);
+assert.equal((await http(offer + "/accept", {}, "aarav")).status, 409);
+assert.equal((await http(offer + "/accept", {}, "ananya")).status, 200);
+assert.equal(counts(await read())[4], 230);
+const verified = await Promise.all(
+  [1, 2].map(() => http(offer + "/receive", {}, "ananya")),
+);
+assert.deepEqual(verified.map((x) => x.status).sort(), [200, 409]);
+assert.equal(counts(await read())[4], 231);
+assert.equal(
+  (await view(offer)).bundle,
+  verified.find((x) => x.status === 200)!.body.op,
+);
+assert.equal((await http(offer + "/cancel", {})).status, 409);
+const withdrawn = await http("/offers", { ...pledge, op: randomUUID() });
+assert.equal(
+  (await http("/offers/" + withdrawn.body.op + "/cancel", {})).status,
+  200,
+);
+assert.equal(
+  (await http("/offers/" + withdrawn.body.op + "/accept", {}, "ananya")).status,
+  409,
+);
+assert.equal(
+  (await http("/offers", { ...pledge, op: randomUUID(), confirmed: false }))
+    .status,
+  409,
+);
+console.log(
+  "PASS offers, cancellation, private status, verified stock credited once",
+);
+const newClaim = (await http("/bundles/b0/claim", { need: "n0" }, "aarav")).body
+  .op;
+const actions = "/runs/" + newClaim + "/";
+const crew = (who: string, intent: string, data = {}) =>
+  http(actions + "team", { intent, ...data }, who);
+assert.equal((await crew("aarav", "invite", { partner: "Meera" })).status, 200);
+assert.equal((await crew("rahul", "join")).status, 409);
+assert.equal((await crew("meera", "message", { text: "Hello" })).status, 409);
+assert.equal((await crew("meera", "join")).status, 200);
+assert.equal(
+  (await crew("meera", "message", { text: "At the hub" })).status,
+  200,
+);
+for (const user of [undefined, "isha", "paharganj"])
+  assert.equal((await view("/board", user)).runs[0].team, undefined);
+assert.equal(
+  (await view("/board", "aarav")).runs[0].team.chat[0].text,
+  "At the hub",
+);
+assert.equal((await http(actions + "pickup", { v: 1 }, "meera")).status, 409);
+assert.equal((await http(actions + "pickup", { v: 1 }, "aarav")).status, 200);
+const beacon = "/beacons/" + newClaim;
+const encrypted = { data: "A".repeat(104) };
+assert.equal((await http(beacon, encrypted, "meera")).status, 409);
+assert.equal((await http(beacon, encrypted, "aarav")).status, 200);
+assert.equal((await view(beacon)).data, encrypted.data);
+assert.equal((await http(beacon, { data: null }, "aarav")).status, 200);
+assert.equal((await view(beacon)).data, null);
+await http(beacon, encrypted, "aarav");
+assert.equal(
+  (await http(actions + "deliver", { need: "n0", v: 2 }, "paharganj")).status,
+  200,
+);
+assert.equal((await view(beacon)).data, null);
+assert.equal(
+  (await crew("meera", "message", { text: "After close" })).status,
+  409,
+);
+assert.equal((await read()).runs[0].team, undefined);
+console.log(
+  "PASS team consent, private chat, single carrier, location stop and handoff cutoff",
+);
 useVerifier(null);
 console.log("PASS signed-in identity overrides the request body");
