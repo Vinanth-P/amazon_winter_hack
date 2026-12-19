@@ -446,8 +446,12 @@ const { chromium } = require("playwright-core"),
       JSON.stringify({ ...s, id: head + "." + body + ".forged" }),
     );
   });
-  await w.getByText("Claim pickup").first().click();
-  await w.getByText("Your session ended. Sign in again.").waitFor();
+  const ended = w.getByText("Your session ended. Sign in again.").waitFor();
+  await Promise.race([
+    ended,
+    w.getByText("Claim pickup").first().click({ timeout: 5000 }).catch(() => {}),
+  ]);
+  await ended;
   await landing(w);
   assert.deepEqual(errors, []);
   await browser.close();
