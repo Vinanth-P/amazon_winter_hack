@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
 import { Bike, Car, Crosshair, Minus, Plus, Route, RotateCcw } from "lucide-react";
-import { tiles } from "./street";
+import { MapView } from "./street";
+import type { Keys } from "./map-view";
 import { chooseTravel, roadPlan, travel } from "./roads";
 import type { Place } from "./model";
 import { hindi } from "./volunteer";
@@ -18,14 +18,10 @@ export function RideMap({ points, hi, pickup = true, roads = true }: {
 }
 
 function RouteView({points, hi, pickup, roads}: {points: Place[]; hi: boolean; pickup: boolean; roads: boolean}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const reset = useRef(() => {});
+  const keys = useRef<Keys>(null);
   const [plan, setPlan] = useState<Plan>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const [missing, setMissing] = useState(false);
   const [mode, setMode] = useState(travel);
   // Road routes are paid Amazon calls, so the API serves them only to approved people.
   const route = points.length > 1 && !demo && roads;
@@ -48,64 +44,32 @@ function RouteView({points, hi, pickup, roads}: {points: Place[]; hi: boolean; p
     };
   }, [itinerary, route, attempt, mode]);
 
-  useEffect(() => {
-    if (!ref.current || standalone) return;
-    const view = L.map(ref.current, {
-      zoomControl: false, attributionControl: false, scrollWheelZoom: false,
-      zoomSnap: 0.1, zoomAnimation: false, dragging: !L.Browser.mobile,
-    });
-    map.current = view;
-    L.control.attribution({prefix:false}).addTo(view);
-    tiles(view, () => setMissing(true), () => setLoaded(true));
-    const coords: L.LatLngTuple[] = points.map(p => [p.lat, p.lng]);
-    if (plan) {
-      L.polyline(plan.path, {color: "#fff", weight: 8, opacity: .86}).addTo(view);
-      L.polyline(plan.path, {color: "#1860ed", weight: 5}).addTo(view);
-    }
-    points.forEach((p, i) => {
-      const dot = document.createElement("span");
-      dot.textContent = i ? String(i) : pickup ? "A" : "✓";
-      dot.dataset.letter = dot.textContent;
-      const marker = L.marker(coords[i], {
-        title: p.name,
-        icon: L.divIcon({className: "ridePin " + (i ? "dropPin" : ""), html: dot, iconSize:[34,34], iconAnchor:[17,30]})
-      }).addTo(view);
-      const name = document.createElement("span");
-      name.textContent = dot.textContent + " · " + (hi ? hindi(p.name) : p.name);
-      marker.bindTooltip(name, {
-        className:"ridePlace", direction: i % 2 ? "bottom" : "top",
-        offset: [0, i % 2 ? 6 : -36], permanent: points.length < 4 && (i !== 1 || points.length === 2 || view.getSize().x > 600),
-      });
-    });
-    const fit = () => {
-      view.invalidateSize();
-      const small = view.getSize().y < 320;
-      view.fitBounds(plan?.path ?? coords, {
-        paddingTopLeft:[Math.min(view.getSize().x * .25,135),small ? 68 : 115],
-        paddingBottomRight:[Math.min(view.getSize().x * .30,135),small ? 98 : 116],
-        maxZoom:15, animate:false,
-      });
+  const pins = points.map((p, i) => {
+    const letter = i ? String(i) : pickup ? "A" : "✓";
+    const named = points.length < 4 && (i !== 1 || points.length === 2 || innerWidth > 990);
+    return {
+      lat: p.lat, lng: p.lng, label: letter + " · " + (hi ? hindi(p.name) : p.name),
+      className: "ridePin" + (i ? " dropPin" : pickup ? "" : " donePin"), anchor: "bottom" as const,
+      body: <span data-letter={letter} />, tip: named ? i % 2 ? "bottom" as const : "top" as const : undefined,
     };
-    reset.current = fit;
-    const observer = new ResizeObserver(fit);
-    observer.observe(ref.current);
-    fit();
-    return () => {observer.disconnect(); view.remove(); map.current = null;};
-  }, [hi, plan]);
+  });
 
   return <div className="rideGeo" aria-label={hi ? "यात्रा का नक्शा" : "Trip map"} role="region">
-    {!standalone && <div ref={ref} className="rideTiles" />}
-    {(standalone || (!loaded && missing)) && (
+    {standalone ? (
       <div className="rideFallback">
         <span>{hi ? "ऑफ़लाइन · पड़ाव" : "Offline · Stop order"}</span>
         <ol>{points.map((p,i) => <li key={i}>{hi ? hindi(p.name) : p.name}</li>)}</ol>
       </div>
-    )}
-    {!standalone && <div className="mapKeys">
-      <button aria-label={hi ? "बड़ा करें" : "Zoom in"} onClick={() => map.current?.zoomIn()}><Plus /></button>
-      <button aria-label={hi ? "छोटा करें" : "Zoom out"} onClick={() => map.current?.zoomOut()}><Minus /></button>
-      <button aria-label={hi ? "पूरा रास्ता" : "Fit route"} onClick={() => reset.current()}><Crosshair /></button>
-    </div>}
+    ) : <>
+      <MapView ref={keys} className="rideTiles" pins={pins} fit={plan?.path}
+        lines={plan ? [{path: plan.path, color: "--route", casing: "--casing", width: 6}] : []}
+        pad={(w, h) => ({top: h < 320 ? 84 : 110, bottom: h < 320 ? 44 : 84, left: Math.min(w * .2, 110), right: Math.min(w * .3, 130)})} />
+      <div className="mapKeys">
+        <button className="zoomKey" aria-label={hi ? "बड़ा करें" : "Zoom in"} onClick={() => keys.current?.zoom(1)}><Plus /></button>
+        <button className="zoomKey" aria-label={hi ? "छोटा करें" : "Zoom out"} onClick={() => keys.current?.zoom(-1)}><Minus /></button>
+        <button aria-label={hi ? "पूरा रास्ता" : "Fit route"} onClick={() => keys.current?.fit()}><Crosshair /></button>
+      </div>
+    </>}
     {route && <div className="mapDistance" aria-live="polite">
       <Route />
       {plan ? <span className="routeText">
@@ -129,6 +93,5 @@ function RouteView({points, hi, pickup, roads}: {points: Place[]; hi: boolean; p
         {mode === "car" ? (hi ? "कार" : "Car") : (hi ? "स्कूटर" : "Scooter")}
       </button>
     </div>}
-    {plan && <small className="routeCredit">{hi ? "रास्ते" : "Routes"} · Amazon Location</small>}
   </div>;
 }

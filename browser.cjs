@@ -242,6 +242,20 @@ const { chromium } = require("playwright-core"),
   const chip = v.locator(".mapDistance");
   await chip.getByText("Amazon Location · live traffic").waitFor();
   await chip.getByText(car).waitFor();
+  const map = v.locator(".rideTiles[data-map=ready]");
+  await map.waitFor();
+  const drawn = await map.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const style = performance.getEntriesByType("resource").find((r) => r.name.includes("/v2/styles/Standard/descriptor"));
+    const pins = [...el.querySelectorAll(".mapPin")].map((p) => p.getBoundingClientRect());
+    return {
+      style: style && new URL(style.name).search,
+      pins: pins.length,
+      inside: pins.filter((r) => r.x + r.width / 2 > box.left && r.x + r.width / 2 < box.right && r.bottom > box.top && r.bottom < box.bottom).length,
+    };
+  });
+  assert.equal(drawn.style, "?color-scheme=Dark&political-view=IND");
+  assert(drawn.pins >= 2 && drawn.inside === drawn.pins, JSON.stringify(drawn));
   await btn(chip, "Switch to scooter").click();
   await chip.getByText(scooter).waitFor();
   await v.reload();
@@ -381,6 +395,10 @@ const { chromium } = require("playwright-core"),
   const email = "new" + Date.now() + "@example.com";
   const joiner = await browser.newPage({ viewport: { width: 390, height: 844 } });
   joiner.on("pageerror", (e) => errors.push(e.message));
+  let routes = 0;
+  joiner.on("request", (req) => {
+    if (new URL(req.url()).pathname === "/api/route") routes++;
+  });
   await joiner.goto(base + "/?signin");
   await btn(joiner.getByRole("dialog"), "New here? Create account").click();
   const create = joiner.getByRole("dialog", { name: "Create account" });
@@ -398,6 +416,7 @@ const { chromium } = require("playwright-core"),
   await joiner.getByText("Waiting for a coordinator to approve you").waitFor();
   assert.equal(await joiner.getByText("Claim pickup").count(), 0);
   await m.getByRole("button", { name: /^People/ }).click();
+  assert.equal(routes, 0, "No road requests before approval");
   await btn(m.locator(".person").filter({ hasText: email }), "Approve").click();
   await joiner.getByText("Claim pickup").first().waitFor({ timeout: 5000 });
   await joiner.close();

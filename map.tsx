@@ -1,7 +1,4 @@
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import { useEffect, useRef, useState } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Warehouse,
   Route,
@@ -12,7 +9,8 @@ import {
   Heart,
 } from "lucide-react";
 import { type Board, get, sum, incoming, type Place } from "./model";
-import { tiles } from "./street";
+import { MapView } from "./street";
+import type { Keys, Line, Pin } from "./map-view";
 import { roadPlan, routeStops } from "./roads";
 import { practice } from "./practice";
 export default function Delhi({
@@ -24,9 +22,7 @@ export default function Delhi({
   run: (id: string) => void;
   open: (p: Place) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null),
-    map = useRef<L.Map | null>(null),
-    [missing, warn] = useState(false),
+  const keys = useRef<Keys>(null),
     [big, set] = useState(false),
     [layer, choose] = useState("All");
   const trips = s.runs.filter((r) => r.left && Object.keys(r.alloc).length);
@@ -53,13 +49,6 @@ export default function Delhi({
       live = false;
     };
   }, [key, layer]);
-  const geography = JSON.stringify([
-    s.points,
-    s.sites,
-    s.bundles,
-    s.needs,
-    s.runs.map((r) => [r.id, r.v]),
-  ]);
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key === "Escape") set(false);
@@ -68,145 +57,99 @@ export default function Delhi({
     return () => window.removeEventListener("keydown", close);
   }, []);
 
-  useEffect(() => {
-    const m = (map.current = L.map(ref.current!, {
-      zoomControl: false,
-      zoomAnimation: false,
-      scrollWheelZoom: false,
-      zoomSnap: 0.1,
-      attributionControl: false,
-    }));
-    L.control.attribution({ prefix: false }).addTo(m);
-    if (!practice)
-      tiles(
-        m,
-        () => warn(true),
-        () => warn(false),
-      );
-    const coords = (p: Place): L.LatLngTuple => [p.lat, p.lng];
-    const all = stops
-      ? [...(route?.path || []), stops.start, ...stops.stops].map((p) =>
-          Array.isArray(p) ? p : coords(p),
-        )
-      : [...s.points, ...s.sites].map(coords);
-    const fit = () => {
-      m.invalidateSize();
-      m.fitBounds(all, {
-        animate: false,
-        paddingTopLeft: [42, 46],
-        paddingBottomRight: [50, 36],
+  const pins: Pin[] = [],
+    lines: Line[] = [];
+  const coords = (p: Place): [number, number] => [p.lat, p.lng];
+  function marker(
+    p: Place,
+    type: string,
+    icon: ReactNode,
+    label: string,
+    id?: string,
+  ) {
+    if (layer === "In transit" && !id) return;
+    pins.push({
+      lat: p.lat,
+      lng: p.lng,
+      label,
+      className: "pin " + type,
+      body: icon,
+      onClick: () => (id ? run(id) : open(p)),
+    });
+  }
+  if (layer === "All" || layer === "In transit")
+    for (let r of s.runs) {
+      let b = get(s.bundles, r.b);
+      if (b.state !== "In transit" || !r.left) continue;
+      for (let id of Object.keys(r.alloc)) {
+        let a = get(s.points, b.point),
+          z = get(s.sites, get(s.needs, id).site);
+        lines.push({
+          path: [coords(a), coords(z)],
+          color: "--link",
+          width: 4,
+          dash: true,
+          label: r.who + " → " + z.name + " · View run",
+          onClick: () => run(r.id),
+        });
+        if (layer === "In transit")
+          marker(z, "home", <Route size={17} />, r.who + " → " + z.name, r.id);
+      }
+    }
+  if (stops && selected) {
+    if (route)
+      lines.push({
+        path: route.path,
+        color: "--route",
+        casing: "--casing",
+        onClick: () => run(selected.id),
       });
-    };
-    const obs = new ResizeObserver(fit);
-
-    function marker(
-      p: Place,
-      type: string,
-      icon: any,
-      label: string,
-      id?: string,
-    ) {
-      if (layer === "In transit" && !id) return;
-      L.marker(coords(p), {
-        title: label,
-        icon: L.divIcon({
-          html: renderToStaticMarkup(icon),
-          className: "pin " + type,
-          iconSize: [34, 34],
-        }),
-      })
-        .addTo(m)
-        .bindTooltip(
-          Object.assign(document.createElement("span"), { textContent: label }),
-        )
-        .on("click", () => (id ? run(id) : open(p)));
-    }
-    if (layer === "All" || layer === "In transit")
-      for (let r of s.runs) {
-        let b = get(s.bundles, r.b);
-        if (b.state !== "In transit" || !r.left) continue;
-        for (let id of Object.keys(r.alloc)) {
-          let a = get(s.points, b.point),
-            z = get(s.sites, get(s.needs, id).site);
-          const link = L.polyline([coords(a), coords(z)], {
-            color: "#ad5228",
-            dashArray: "6 6",
-            weight: 4,
-          }).addTo(m);
-          link
-            .bindTooltip(
-              Object.assign(document.createElement("span"), {
-                textContent: r.who + " → " + z.name + " · View run",
-              }),
-            )
-            .on("click", () => run(r.id));
-          if (layer === "In transit")
-            marker(
-              z,
-              "home",
-              <Route size={17} />,
-              r.who + " → " + z.name,
-              r.id,
-            );
-        }
-      }
-    if (stops && selected) {
-      if (route) {
-        L.polyline(route.path, { weight: 8, color: "white" }).addTo(m);
-        L.polyline(route.path, { weight: 5, color: "#1763bf" })
-          .addTo(m)
-          .on("click", () => run(selected.id));
-      }
+    marker(
+      stops.start,
+      "hub",
+      <Route size={17} />,
+      stops.start.name,
+      selected.id,
+    );
+    (route?.sorted || stops.stops).forEach((p, i) =>
+      marker(p, "home", <b>{i + 1}</b>, p.name, selected.id),
+    );
+  }
+  if (!stops && layer !== "Shelters")
+    s.points.forEach((p) =>
       marker(
-        stops.start,
+        p,
         "hub",
-        <Route size={17} />,
-        stops.start.name,
-        selected.id,
-      );
-      (route?.sorted || stops.stops).forEach((p, i) =>
-        marker(p, "home", <b>{i + 1}</b>, p.name, selected.id),
-      );
-    }
-    if (!stops && layer !== "Shelters")
-      s.points.forEach((p) =>
-        marker(
-          p,
-          "hub",
-          <Warehouse size={18} />,
-          p.name +
-            " · " +
-            sum(
-              s.bundles
-                .filter((b) => b.point === p.id && b.state === "Available")
-                .map((b) => b.q),
-            ) +
-            " available",
-        ),
-      );
-    if (!stops && layer !== "Collections")
-      s.sites.forEach((p) =>
-        marker(
-          p,
-          "home",
-          <Heart size={17} fill="currentColor" />,
-          p.name +
-            " · " +
-            sum(
-              s.needs
-                .filter((n) => n.site === p.id)
-                .map((n) => n.q - incoming(s, n.id)),
-            ) +
-            " needed",
-        ),
-      );
-    obs.observe(ref.current!);
-    fit();
-    return () => {
-      obs.disconnect();
-      m.remove();
-    };
-  }, [geography, layer, route]);
+        <Warehouse size={18} />,
+        p.name +
+          " · " +
+          sum(
+            s.bundles
+              .filter((b) => b.point === p.id && b.state === "Available")
+              .map((b) => b.q),
+          ) +
+          " available",
+      ),
+    );
+  if (!stops && layer !== "Collections")
+    s.sites.forEach((p) =>
+      marker(
+        p,
+        "home",
+        <Heart size={17} fill="currentColor" />,
+        p.name +
+          " · " +
+          sum(
+            s.needs
+              .filter((n) => n.site === p.id)
+              .map((n) => n.q - incoming(s, n.id)),
+          ) +
+          " needed",
+      ),
+    );
+  const all = stops
+    ? [...(route?.path || []), coords(stops.start), ...stops.stops.map(coords)]
+    : [...s.points, ...s.sites].map(coords);
   return (
     <section className={"panel map " + (big ? "full" : "")}>
       <div className="heading">
@@ -239,21 +182,23 @@ export default function Delhi({
         </button>
       </div>
       <div className="geo">
-        <div ref={ref} className="h-full" />
+        <MapView
+          ref={keys}
+          className="h-full"
+          pins={pins}
+          lines={lines}
+          fit={all}
+          pad={{ top: 46, bottom: 36, left: 42, right: 50 }}
+        />
         <div className="zoom">
-          <button aria-label="Zoom in" onClick={() => map.current?.zoomIn()}>
+          <button aria-label="Zoom in" onClick={() => keys.current?.zoom(1)}>
             <Plus />
           </button>
-          <button aria-label="Zoom out" onClick={() => map.current?.zoomOut()}>
+          <button aria-label="Zoom out" onClick={() => keys.current?.zoom(-1)}>
             <Minus />
           </button>
         </div>
       </div>
-      {missing && (
-        <small role="status">
-          Street tiles unavailable. Open a run for directions.
-        </small>
-      )}
       {selected ? (
         <button className="legend roadLabel" onClick={() => run(selected.id)}>
           <Route />

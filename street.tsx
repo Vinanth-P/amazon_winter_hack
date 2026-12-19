@@ -1,22 +1,84 @@
-import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
+import { lazy, Suspense, useState } from "react";
 import { ArrowUpRight, Route } from "lucide-react";
 import { type Board, type Run, type Place } from "./model";
 import { directions, roadPlan, routeStops, travel } from "./roads";
+import type { Props } from "./map-view";
 
-export function tiles(map: L.Map, error: () => void, ready: () => void) {
-  L.tileLayer(
-    import.meta.env.VITE_MAP_TILES ||
-      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    {
-      maxZoom: 19,
-      attribution:
-        '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
-    },
-  )
-    .on("tileerror", error)
-    .on("tileload", ready)
-    .addTo(map);
+type Maps = { VITE_LOCATION_KEY?: string; VITE_LOCATION_REGION?: string };
+const settings: Maps = {
+  VITE_LOCATION_KEY: import.meta.env?.VITE_LOCATION_KEY,
+  VITE_LOCATION_REGION: import.meta.env?.VITE_LOCATION_REGION,
+};
+function mapBase(env: Maps) {
+  if (!env.VITE_LOCATION_KEY) return "/aws/maps";
+  return `https://maps.geo.${env.VITE_LOCATION_REGION || "ap-south-1"}.amazonaws.com`;
+}
+
+export function styleUrl(dark: boolean, env = settings) {
+  const query = new URLSearchParams({
+    "color-scheme": dark ? "Dark" : "Light",
+    "political-view": "IND",
+  });
+  if (env.VITE_LOCATION_KEY) query.set("key", env.VITE_LOCATION_KEY);
+  return mapBase(env) + "/v2/styles/Standard/descriptor?" + query;
+}
+
+export function mapRequest(url: string, env = settings) {
+  if (!env.VITE_LOCATION_KEY || !url.startsWith(mapBase(env) + "/v2/")) return;
+  const target = new URL(url);
+  if (target.searchParams.has("key")) return;
+  target.searchParams.set("key", env.VITE_LOCATION_KEY);
+  return { url: target.href };
+}
+
+export const hindiLabel = (field: unknown): unknown =>
+  Array.isArray(field)
+    ? field[0] === "get" && field[1] === "name:en"
+      ? ["get", "name:hi"]
+      : field.map(hindiLabel)
+    : field;
+
+export function Missing({ pins }: Pick<Props, "pins">) {
+  return (
+    <div className="mapMissing" role="status">
+      <span>
+        {document.documentElement.lang === "hi"
+          ? "नक्शा उपलब्ध नहीं"
+          : "Map unavailable"}
+      </span>
+      {pins.length > 0 && (
+        <ol>
+          {pins.map((p, i) => (
+            <li key={i}>
+              {p.onClick ? <button className="link" onClick={p.onClick}>{p.label}</button> : p.label}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+const Drawn = lazy(() =>
+  import("./map-view").catch(() => ({
+    default: (p: Props) => (
+      <div className={"mapView " + (p.className ?? "")} data-map="missing">
+        <Missing pins={p.pins} />
+      </div>
+    ),
+  })),
+);
+
+export function MapView(p: Props) {
+  return (
+    <Suspense
+      fallback={
+        <div className={"mapView " + (p.className ?? "")} data-map="loading" />
+      }
+    >
+      <Drawn {...p} />
+    </Suspense>
+  );
 }
 
 export function MiniMap({
@@ -26,66 +88,20 @@ export function MiniMap({
   points: Place[];
   path?: [number, number][];
 }) {
-  const ref = useRef<HTMLDivElement>(null),
-    [missing, warn] = useState(false);
-  const signature = JSON.stringify([points, path]);
-  useEffect(() => {
-    const map = L.map(ref.current!, {
-      scrollWheelZoom: false,
-      attributionControl: false,
-      zoomSnap: 0.25,
-    });
-    L.control.attribution({ prefix: false }).addTo(map);
-    tiles(
-      map,
-      () => warn(true),
-      () => warn(false),
-    );
-    if (path) {
-      L.polyline(path, { color: "#fff", weight: 8 }).addTo(map);
-      L.polyline(path, { color: "#1763bf", weight: 5 }).addTo(map);
-    }
-    const ll = points.map((p): L.LatLngTuple => [p.lat, p.lng]);
-    points.forEach((p, i) => {
-      L.marker(ll[i], {
-        title: p.name,
-        icon: L.divIcon({
-          html: points.length === 1 ? "●" : i ? String(i) : "A",
-          className: "streetPin",
-          iconSize: [28, 28],
-        }),
-      })
-        .addTo(map)
-        .bindTooltip(
-          Object.assign(document.createElement("span"), {
-            textContent: p.name,
-          }),
-        );
-    });
-    const fit = () => {
-      map.invalidateSize();
-      map.fitBounds(path || ll, {
-        padding: [28, 28],
-        maxZoom: 15,
-        animate: false,
-      });
-    };
-    const obs = new ResizeObserver(fit);
-    obs.observe(ref.current!);
-    fit();
-    return () => {
-      obs.disconnect();
-      map.remove();
-    };
-  }, [signature]);
   return (
     <div className="streetMap">
-      <div ref={ref} />
-      {missing && (
-        <small role="status">
-          Street tiles unavailable. Check your connection.
-        </small>
-      )}
+      <MapView
+        pins={points.map((p, i) => ({
+          lat: p.lat,
+          lng: p.lng,
+          label: p.name,
+          className: "streetPin",
+          body: points.length === 1 ? "●" : i ? String(i) : "A",
+        }))}
+        lines={path ? [{ path, color: "--route", casing: "--casing" }] : []}
+        fit={path}
+        pad={28}
+      />
     </div>
   );
 }

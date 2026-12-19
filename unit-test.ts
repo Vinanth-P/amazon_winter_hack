@@ -38,6 +38,7 @@ import {
 import { accessClaims, idClaims, issuer, seedDemo, subOf, type Mail } from "./scripts/cognito-local";
 import { point, recorded, reverse, route, suggest, useAsk, type Op } from "./location";
 import recordings from "./fixtures/location.json";
+import mapLabels from "./fixtures/map-labels.json";
 
 const apply: typeof engine = (s, path, x, time) =>
   engine(s, path, x, time, people);
@@ -799,6 +800,46 @@ function storyBoard(steps = 6) {
   console.log(
     "PASS routeChanges flags only the carrier's newly unassigned run",
   );
+}
+
+{
+  const { hindiLabel, mapRequest, styleUrl } = await import("./street");
+  const local = new URL(styleUrl(true, {}), "http://127.0.0.1");
+  assert.equal(local.origin + local.pathname, "http://127.0.0.1/aws/maps/v2/styles/Standard/descriptor");
+  assert.deepEqual(Object.fromEntries(local.searchParams), { "color-scheme": "Dark", "political-view": "IND" });
+  const config = { VITE_LOCATION_KEY: "v1.public.test", VITE_LOCATION_REGION: "ap-south-1" };
+  const site = new URL(styleUrl(false, config));
+  assert.equal(site.origin + site.pathname, "https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Standard/descriptor");
+  assert.deepEqual(Object.fromEntries(site.searchParams), {
+    "color-scheme": "Light",
+    "political-view": "IND",
+    key: "v1.public.test",
+  });
+  const tile = site.origin + "/v2/tiles/1?size=2";
+  assert.equal(mapRequest(tile, config)?.url, tile + "&key=v1.public.test");
+  assert.equal(mapRequest(site.href, config), undefined);
+  assert.equal(mapRequest(tile, {}), undefined);
+  assert.equal(mapRequest("https://other.amazonaws.com/v2/tiles", config), undefined);
+  assert.equal(mapRequest("https://other.example/" + tile, config), undefined);
+  const reads = (f: unknown, name: string): boolean =>
+    Array.isArray(f) && ((f[0] === "get" && f[1] === name) || f.some((x) => reads(x, name)));
+  let named = 0;
+  for (const [id, field] of mapLabels.labels as [string, unknown][]) {
+    const hi = hindiLabel(field);
+    if (!reads(field, "name:en")) {
+      assert.deepEqual(hi, field, id);
+      continue;
+    }
+    named++;
+    assert(reads(hi, "name:hi") && reads(hi, "name") && !reads(hi, "name:en"), id);
+  }
+  assert(named >= 30);
+  assert.deepEqual(hindiLabel(["coalesce", ["get", "name:en"], ["get", "name"]]), [
+    "coalesce",
+    ["get", "name:hi"],
+    ["get", "name"],
+  ]);
+  console.log("PASS map style address and " + named + " Amazon label layers prefer Hindi names");
 }
 
 {

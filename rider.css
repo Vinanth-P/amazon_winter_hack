@@ -39,30 +39,30 @@
 }
 .rideSheet {min-width:0;padding:var(--inset);background:var(--paper)}
 .withMap .rideSheet {grid-area:sheet;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.rideGeo {position:relative;isolation:isolate;grid-area:geo;overflow:hidden;background:var(--raised)}
-.rideTiles {position:absolute;inset:0;z-index:0;background:var(--raised);font-family:"Inter Variable",sans-serif}
-.rideTiles .leaflet-tile-pane {filter:saturate(.56) contrast(.97)}
-[data-theme=night] .rideTiles .leaflet-tile-pane {filter:invert(1) hue-rotate(175deg) grayscale(.75) brightness(1.6);opacity:.58}
-.rideTiles .leaflet-control-attribution {font-size:10px}
-.rideTiles .ridePlace {font-size:13px;font-weight:700;padding:6px 10px;border-radius:8px;line-height:1.25;border:none;box-shadow:0 2px 12px #101b3933;background:#fff;color:#13223e;opacity:1!important}
-.ridePin span {
-  display:grid;place-items:center;background:#1556c7;color:white;transform:rotate(-45deg);
-  height:34px;width:34px;border-radius:50% 50% 50% 4px;border:3px solid white;
-  box-shadow:0 4px 14px #05153566;font-size:0;
+.rideGeo {position:relative;isolation:isolate;grid-area:geo;overflow:hidden;background:var(--raised);--chip:color-mix(in srgb,var(--paper) 88%,transparent)}
+.rideGeo .rideTiles {position:absolute;inset:0;z-index:0;background:var(--raised);--route:var(--accent);--casing:var(--paper)}
+[data-theme=day] .rideGeo {--chip:color-mix(in srgb,var(--surface) 92%,transparent)}
+.rideGeo .mapMissing {padding-top:74px}
+.rideTiles .mapTip {font-size:13px;font-weight:700;padding:6px 11px;border-radius:999px;background:var(--chip);color:var(--ink);box-shadow:0 4px 14px #0003}
+.ridePin {width:42px;height:42px}
+.ridePin [data-letter] {
+  display:grid;place-items:center;background:var(--accent);color:var(--paper);transform:rotate(-45deg);
+  height:38px;width:38px;margin:0 auto;border-radius:50% 50% 50% 4px;border:3px solid #fff;
+  box-shadow:0 4px 12px #0006;
 }
-.ridePin span::after {content:attr(data-letter);font:750 15px "Inter Variable";transform:rotate(45deg)}
-.dropPin span {background:#047459}
-.mapKeys,.mapDistance,.routeCredit {position:absolute;border-radius:14px;box-shadow:0 4px 20px #06182d26;background:var(--surface);color:var(--ink)}
-.mapKeys {top:22px;right:20px;display:grid;overflow:hidden}
-.mapKeys button {height:44px;width:44px}
-.mapKeys button+button {border-top:1px solid var(--line)}
+.ridePin [data-letter]::after {content:attr(data-letter);font:750 15px "Inter Variable",system-ui,sans-serif;transform:rotate(45deg)}
+.dropPin [data-letter] {background:#ff7a6b;color:#fff}
+.donePin [data-letter] {background:var(--success);color:var(--paper)}
+.mapKeys,.mapDistance {position:absolute;z-index:2}
+.mapKeys {top:20px;right:20px;display:grid;gap:8px}
+.mapKeys button,.mapDistance {background:var(--chip,var(--surface));color:var(--ink);box-shadow:0 4px 14px #0004;backdrop-filter:blur(6px)}
+.mapKeys button {height:48px;width:48px;border-radius:50%}
 .mapKeys button:hover {background:var(--selected)}
-.mapDistance {bottom:32px;left:50%;translate:-50% 0;gap:9px;white-space:nowrap;font-size:14px;font-weight:650;padding:0 14px;min-height:46px}
-.mapDistance button {color:var(--accent);font-size:13px;min-height:46px;padding-left:10px;border-left:1px solid var(--line)}
+.mapDistance {top:20px;left:20px;gap:9px;white-space:nowrap;font-size:14px;font-weight:650;padding:0 6px 0 16px;min-height:48px;border-radius:999px}
+.mapDistance button {color:var(--accent);font-size:13px;min-height:48px;padding:0 10px;border-left:1px solid var(--line)}
 .mapDistance svg {color:var(--accent)}
 .routeText {display:grid;line-height:1.2}
 .routeText small {font-size:11px;font-weight:550;color:var(--muted)}
-.routeCredit {left:12px;bottom:3px;font-size:11px;padding:2px 5px}
 .rideFallback {position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:14px;background:var(--raised);padding:32px 60px 72px 20px;text-align:center}
 .rideFallback span {color:var(--muted)}
 .rideFallback ol {gap:8px;font-weight:650;flex-wrap:wrap;justify-content:center}
@@ -159,13 +159,12 @@
   .rideLayout .rideSheet {margin:auto;width:100%;max-width:680px;overflow:visible;padding:14px var(--inset) calc(var(--dock) + 30px)}
   .rideLayout.withMap .rideSheet {border-radius:22px 22px 0 0;margin-top:-14px;position:relative}
   .rideLayout.withMap .rideSheet::before {content:"";display:block;width:36px;height:4px;border-radius:8px;background:var(--field);margin:0 auto 7px}
-  .rideGeo .leaflet-control-attribution {margin-bottom:15px;font-size:9px}
-  .mapKeys {top:9px;right:8px;border-radius:12px}
-  .mapKeys button {height:38px;width:38px}
-  .mapDistance {bottom:32px;left:12px;translate:0;gap:6px;min-height:40px;font-size:12px;padding-inline:10px}
-  .mapDistance button {min-height:40px;padding-left:7px;font-size:12px}
-  .routeCredit {bottom:14px}
-  .rideTiles .ridePlace {font-size:11px;padding:4px 7px}
+  .rideTiles .maplibregl-ctrl-bottom-right {bottom:14px}
+  .mapKeys {top:auto;bottom:52px;right:12px}
+  .mapKeys .zoomKey {display:none}
+  .mapDistance {top:12px;left:12px;right:12px;width:max-content;max-width:calc(100% - 24px);gap:6px;min-height:44px;font-size:12px;padding-left:12px}
+  .mapDistance button {min-height:44px;padding:0 8px;font-size:12px}
+  .rideTiles .mapTip {font-size:11px;padding:4px 9px}
   .riderHeading {margin-bottom:8px}
   .riderHeading h1 {font-size:24px}
   .rider .tools {margin-bottom:12px}

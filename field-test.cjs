@@ -62,8 +62,6 @@ async function login(p, role, name) {
     const p = await context.newPage();
     p.setDefaultTimeout(20000);
     p.on("pageerror", (e) => errors.push(e.message));
-    if (!live)
-      await p.route("https://tile.openstreetmap.org/**", (r) => r.abort());
     tabs.push({ p, name, context });
     return p;
   }
@@ -212,7 +210,7 @@ async function login(p, role, name) {
     if (live) {
       await btn(m, "Plan road route").click();
       await m.getByText(/min by car/).waitFor();
-      await m.locator(".streetMap img.leaflet-tile-loaded").first().waitFor();
+      await m.locator(".streetMap [data-map=ready]").waitFor();
       await m
         .locator(".streetMap")
         .evaluate((el) => el.scrollIntoView({ block: "center" }));
