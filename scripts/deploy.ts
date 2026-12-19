@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
+import { poolName } from "./auth-setup";
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
@@ -363,8 +364,17 @@ async function fn() {
   state.function = arn("lambda", "function:" + name);
 }
 
+const throttle = (s: any) => ({
+  ThrottlingRateLimit: s?.ThrottlingRateLimit,
+  ThrottlingBurstLimit: s?.ThrottlingBurstLimit,
+});
+const limits: Record<string, ReturnType<typeof throttle>> = {
+  "GET /places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
+  "GET /route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+};
+
 async function api() {
-  const RouteKey = "ANY /{proxy+}",
+  const keys = ["ANY /{proxy+}", ...Object.keys(limits)],
     sid = name + "-api";
   const stage = {
     StageName: "$default",
@@ -373,6 +383,7 @@ async function api() {
       ThrottlingRateLimit: 100,
       ThrottlingBurstLimit: 200,
     },
+    RouteSettings: limits,
   };
   const target = {
     IntegrationType: "AWS_PROXY",
@@ -390,10 +401,14 @@ async function api() {
       (x: any) => x.IntegrationUri === state.function,
     );
   let IntegrationId: string = i?.IntegrationId;
-  const r =
-    a &&
-    aws("apigatewayv2 get-routes", { ApiId }).Items?.find(
-      (x: any) => x.RouteKey === RouteKey,
+  const routes: any[] = a
+    ? (aws("apigatewayv2 get-routes", { ApiId }).Items ?? [])
+    : [];
+  const stale = () =>
+    keys.filter(
+      (k) =>
+        routes.find((x) => x.RouteKey === k)?.Target !==
+        "integrations/" + IntegrationId,
     );
   const s =
     a && look("apigatewayv2 get-stage", { ApiId, StageName: "$default" });
@@ -433,23 +448,28 @@ async function api() {
             ...target,
           }),
       ],
-    r?.Target !== "integrations/" + IntegrationId && [
-      "route",
+    stale().length > 0 && [
+      "routes",
       () => {
         const Target = "integrations/" + IntegrationId;
-        if (r)
-          aws("apigatewayv2 update-route", {
-            ApiId,
-            RouteId: r.RouteId,
-            Target,
-          });
-        else aws("apigatewayv2 create-route", { ApiId, RouteKey, Target });
+        for (const RouteKey of stale()) {
+          const r = routes.find((x) => x.RouteKey === RouteKey);
+          if (r)
+            aws("apigatewayv2 update-route", {
+              ApiId,
+              RouteId: r.RouteId,
+              Target,
+            });
+          else aws("apigatewayv2 create-route", { ApiId, RouteKey, Target });
+        }
       },
     ],
     (!s ||
       !s.AutoDeploy ||
-      s.DefaultRouteSettings?.ThrottlingRateLimit !== 100 ||
-      s.DefaultRouteSettings?.ThrottlingBurstLimit !== 200) && [
+      !same(throttle(s.DefaultRouteSettings), stage.DefaultRouteSettings) ||
+      Object.keys(limits).some(
+        (k) => !same(throttle(s.RouteSettings?.[k]), limits[k]),
+      )) && [
       "stage",
       () =>
         aws("apigatewayv2 " + (s ? "update-stage" : "create-stage"), {
@@ -546,44 +566,50 @@ async function app(api: string) {
 
 async function key(domain: string) {
   const KeyName = name + "-maps";
-  const Restrictions = {
-    AllowActions: [
+  const maps = (...a: string[]) => a.map((x) => "geo-maps:" + x).sort();
+  const tiles = maps("GetTile", "GetStaticMap"),
+    full = maps(
       "GetTile",
       "GetStaticMap",
       "GetStyleDescriptor",
       "GetGlyphs",
       "GetSprites",
-    ].map((a) => "geo-maps:" + a),
+    );
+  const restrict = (AllowActions: string[]) => ({
+    AllowActions,
     AllowResources: [provider("geo-maps")],
-    AllowReferers: ["https://main." + domain + "/*", "http://localhost:*"],
+    AllowReferers: [
+      "https://main." + domain + "/*",
+      "http://localhost:*",
+      "http://127.0.0.1:*",
+    ],
+  });
+  const write = (command: string, rest: object) => {
+    try {
+      return aws(command, { KeyName, Restrictions: restrict(full), ...rest });
+    } catch (e: any) {
+      if (!String(e.stderr).includes("(ValidationException)")) throw e;
+      console.log("retrying key with GetTile and GetStaticMap only");
+      return aws(command, { KeyName, Restrictions: restrict(tiles), ...rest });
+    }
   };
-  const sorted = (r: any) =>
-    Object.keys(Restrictions).map((k) => [...(r?.[k] ?? [])].sort());
   const k = aws("location list-keys").Entries?.find(
     (x: any) => x.KeyName === KeyName,
   );
+  const sorted = (r: any) =>
+    ["AllowResources", "AllowReferers"].map((x) => [...(r?.[x] ?? [])].sort());
+  const actions = [...(k?.Restrictions?.AllowActions ?? [])].sort();
   await apply("key", KeyName, !k, [
     !k && [
       "key",
-      () => {
-        const made = aws("location create-key", {
-          KeyName,
-          Restrictions,
-          NoExpiry: true,
-        });
-        state.key = made.Key;
-      },
+      () => (state.key = write("location create-key", { NoExpiry: true }).Key),
     ],
     !!k &&
-      !same(sorted(k.Restrictions), sorted(Restrictions)) && [
+      (!same(sorted(k.Restrictions), sorted(restrict(full))) ||
+        (!same(actions, full) && !same(actions, tiles))) && [
         "restrictions",
         () =>
-          aws("location update-key", {
-            KeyName,
-            Restrictions,
-            NoExpiry: true,
-            ForceUpdate: true,
-          }),
+          write("location update-key", { NoExpiry: true, ForceUpdate: true }),
       ],
   ]);
   if (yes && k) state.key = aws("location describe-key", { KeyName }).Key;
@@ -728,6 +754,15 @@ try {
   account = aws("sts get-caller-identity").Account;
   Object.assign(state, { region, account });
   console.log("account " + account + " · region " + region + " · name " + name);
+  const pool = look("cognito-idp describe-user-pool", {
+    UserPoolId: cognito.userPoolId,
+  })?.UserPool;
+  if (pool?.Name !== poolName) {
+    console.log(
+      `warning   cognito.json points at ${cognito.userPoolId} (${pool?.Name ?? "not found"}), not the ${poolName} pool from npm run auth:setup`,
+    );
+    if (yes) throw Error("Run npm run auth:setup before deploy --yes.");
+  }
   const built = yes ? build(state.key) : "";
   await table();
   await role();

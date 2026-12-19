@@ -20,9 +20,18 @@ if (asExe || require.main === module) {
       fs.copyFileSync(a.slice(8), call.file);
     }
   }
-  fs.appendFileSync(log, JSON.stringify(call) + "\n");
   const op = args[0] + " " + args[1];
-  const answer = answers[op];
+  const seen = fs.existsSync(log)
+    ? fs
+        .readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l && JSON.parse(l).args.slice(0, 2).join(" ") === op)
+        .length
+    : 0;
+  fs.appendFileSync(log, JSON.stringify(call) + "\n");
+  const answer = Array.isArray(answers[op])
+    ? answers[op][Math.min(seen, answers[op].length - 1)]
+    : answers[op];
   if (answer === undefined) {
     fs.writeSync(2, "fake aws has no answer for " + op + "\n");
     process.exit(1);

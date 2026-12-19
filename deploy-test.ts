@@ -95,12 +95,23 @@ const locationActions = [
   "geo-places:GetPlace",
 ];
 const mapActions = [
-  "geo-maps:GetTile",
-  "geo-maps:GetStaticMap",
-  "geo-maps:GetStyleDescriptor",
   "geo-maps:GetGlyphs",
   "geo-maps:GetSprites",
+  "geo-maps:GetStaticMap",
+  "geo-maps:GetStyleDescriptor",
+  "geo-maps:GetTile",
 ];
+const tileActions = ["geo-maps:GetStaticMap", "geo-maps:GetTile"];
+const referers = (domain: string) => [
+  `https://main.${domain}/*`,
+  "http://localhost:*",
+  "http://127.0.0.1:*",
+];
+const routeKeys = ["ANY /{proxy+}", "GET /places/{proxy+}", "GET /route"];
+const routeSettings = {
+  "GET /places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
+  "GET /route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+};
 const variables = {
   TABLE: name,
   COGNITO_USER_POOL_ID: "ap-south-1_Test",
@@ -175,6 +186,9 @@ const writes = {
   "sts get-caller-identity": {
     Account: account,
     Arn: `arn:aws:iam::${account}:user/test`,
+  },
+  "cognito-idp describe-user-pool": {
+    UserPool: { Id: "ap-south-1_Test", Name: "blanket-run-accounts" },
   },
   "dynamodb create-table": { TableDescription: { TableName: name } },
   "dynamodb wait": null,
@@ -280,16 +294,31 @@ const deployed = {
     ],
   },
   "apigatewayv2 get-routes": {
-    Items: [
-      { RouteId: "r1", RouteKey: "ANY /{proxy+}", Target: "integrations/int1" },
-    ],
+    Items: routeKeys.map((RouteKey, i) => ({
+      RouteId: "r" + i,
+      RouteKey,
+      Target: "integrations/int1",
+    })),
   },
   "apigatewayv2 get-stage": {
     StageName: "$default",
     AutoDeploy: true,
     DefaultRouteSettings: {
+      DetailedMetricsEnabled: false,
       ThrottlingBurstLimit: 200,
       ThrottlingRateLimit: 100.0,
+    },
+    RouteSettings: {
+      "GET /places/{proxy+}": {
+        DetailedMetricsEnabled: false,
+        ThrottlingBurstLimit: 10,
+        ThrottlingRateLimit: 2.0,
+      },
+      "GET /route": {
+        DetailedMetricsEnabled: false,
+        ThrottlingBurstLimit: 10,
+        ThrottlingRateLimit: 5.0,
+      },
     },
   },
   "lambda get-policy": {
@@ -338,10 +367,7 @@ const deployed = {
         Restrictions: {
           AllowActions: mapActions,
           AllowResources: [mapsArn],
-          AllowReferers: [
-            "https://main.d1abc.amplifyapp.com/*",
-            "http://localhost:*",
-          ],
+          AllowReferers: referers("d1abc.amplifyapp.com"),
         },
       },
     ],
@@ -482,6 +508,7 @@ const creates = [
 ];
 const allowedReads = [
   "sts get-caller-identity",
+  "cognito-idp describe-user-pool",
   "dynamodb describe-table",
   "iam get-role",
   "lambda get-function",
@@ -553,6 +580,8 @@ assert.deepEqual(r.writes, [
   "lambda create-function",
   "apigatewayv2 create-api",
   "apigatewayv2 create-integration",
+  "apigatewayv2 create-route",
+  "apigatewayv2 create-route",
   "apigatewayv2 create-route",
   "apigatewayv2 create-stage",
   "lambda add-permission",
@@ -636,16 +665,22 @@ assert.deepEqual(input(r, "apigatewayv2 create-integration"), {
   IntegrationUri: fnArn,
   PayloadFormatVersion: "1.0",
 });
-assert.deepEqual(input(r, "apigatewayv2 create-route"), {
-  ApiId: "new1",
-  RouteKey: "ANY /{proxy+}",
-  Target: "integrations/int9",
-});
+assert.deepEqual(
+  r.calls
+    .filter((c) => op(c) === "apigatewayv2 create-route")
+    .map((c) => c.input),
+  routeKeys.map((RouteKey) => ({
+    ApiId: "new1",
+    RouteKey,
+    Target: "integrations/int9",
+  })),
+);
 assert.deepEqual(input(r, "apigatewayv2 create-stage"), {
   ApiId: "new1",
   StageName: "$default",
   AutoDeploy: true,
   DefaultRouteSettings: { ThrottlingRateLimit: 100, ThrottlingBurstLimit: 200 },
+  RouteSettings: routeSettings,
 });
 assert.deepEqual(input(r, "lambda add-permission"), {
   FunctionName: name,
@@ -655,7 +690,7 @@ assert.deepEqual(input(r, "lambda add-permission"), {
   SourceArn: `arn:aws:execute-api:ap-south-1:${account}:new1/*/*`,
 });
 console.log(
-  "PASS the API proxies ANY /{proxy+} with payload format 1.0, auto-deploys and throttles at 100/s with a 200 burst",
+  "PASS the API sends ANY /{proxy+}, GET /places/{proxy+} and GET /route to one integration, throttling 100/s, 2/s and 5/s",
 );
 
 assert.deepEqual(input(r, "amplify create-app").customRules, [
@@ -684,7 +719,7 @@ assert.deepEqual(input(r, "location create-key"), {
   Restrictions: {
     AllowActions: mapActions,
     AllowResources: [mapsArn],
-    AllowReferers: ["https://main.dnew.amplifyapp.com/*", "http://localhost:*"],
+    AllowReferers: referers("dnew.amplifyapp.com"),
   },
 });
 const builds = readFileSync(join(project, "builds.jsonl"), "utf8")
@@ -708,7 +743,7 @@ assert.deepEqual(
   readFileSync(join(project, "dist", "index.html")),
 );
 console.log(
-  "PASS the map key allows five map reads from the Amplify domain and localhost, and the uploaded site was built with it",
+  "PASS the map key allows five map reads from the Amplify domain, localhost and 127.0.0.1, and the uploaded site was built with it",
 );
 
 assert.deepEqual(input(r, "cloudwatch put-metric-alarm"), {
@@ -752,8 +787,14 @@ r = await deploy(
   {
     ...deployed,
     "lambda get-function": { Configuration: { ...fnConfig, MemorySize: 256 } },
+    "apigatewayv2 get-routes": {
+      Items: [
+        { RouteId: "r0", RouteKey: routeKeys[0], Target: "integrations/int1" },
+      ],
+    },
     "apigatewayv2 get-stage": {
-      ...deployed["apigatewayv2 get-stage"],
+      StageName: "$default",
+      AutoDeploy: true,
       DefaultRouteSettings: {
         ThrottlingBurstLimit: 50,
         ThrottlingRateLimit: 20,
@@ -776,16 +817,28 @@ assert.deepEqual(r.plan, [
   "create budget",
 ]);
 assert.match(r.lines[2], /\(MemorySize\)/);
-assert.match(r.lines[3], /\(stage\)/);
+assert.match(r.lines[3], /\(routes, stage\)/);
 assert.deepEqual(r.writes, [
   "lambda update-function-configuration",
   "lambda update-function-code",
+  "apigatewayv2 create-route",
+  "apigatewayv2 create-route",
   "apigatewayv2 update-stage",
   "amplify create-deployment",
   "amplify start-deployment",
   "budgets create-budget",
 ]);
 assert.equal(input(r, "lambda update-function-configuration").MemorySize, 512);
+assert.deepEqual(
+  r.calls
+    .filter((c) => op(c) === "apigatewayv2 create-route")
+    .map((c) => c.input.RouteKey),
+  routeKeys.slice(1),
+);
+assert.deepEqual(
+  input(r, "apigatewayv2 update-stage").RouteSettings,
+  routeSettings,
+);
 const plan = input(r, "budgets create-budget");
 assert.deepEqual(plan.Budget, {
   BudgetName: name,
@@ -806,6 +859,112 @@ assert.deepEqual(
 );
 console.log(
   "PASS a second run fixes only what drifted, and --budget adds a $10 budget that emails at 80% actual and 100% forecast",
+);
+
+const stage = deployed["apigatewayv2 get-stage"];
+r = await deploy(
+  {
+    ...deployed,
+    "apigatewayv2 get-stage": {
+      ...stage,
+      RouteSettings: {
+        ...stage.RouteSettings,
+        "GET /places/{proxy+}": {
+          ThrottlingBurstLimit: 10,
+          ThrottlingRateLimit: 20,
+        },
+      },
+    },
+  },
+  [],
+);
+ok(r);
+assert.match(r.lines[3], /^update\s+api\s+\S+ \(stage\)$/);
+console.log("PASS a places throttle that drifted to 20/s plans a stage update");
+
+const rejected = { error: "ValidationException" };
+rmSync(join(project, ".deploy.json"));
+r = await deploy(
+  {
+    ...empty,
+    "location create-key": [rejected, writes["location create-key"]],
+  },
+  ["--yes"],
+);
+ok(r);
+const keyCalls = r.calls.filter((c) => op(c) === "location create-key");
+assert.deepEqual(
+  keyCalls.map((c) => c.input.Restrictions.AllowActions),
+  [mapActions, tileActions],
+);
+assert.deepEqual(
+  keyCalls[1].input.Restrictions.AllowReferers,
+  referers("dnew.amplifyapp.com"),
+);
+assert.equal(state().key, "v1.public.fresh");
+const tilesKey = (AllowReferers: string[]) => ({
+  "location list-keys": {
+    Entries: [
+      {
+        KeyName: name + "-maps",
+        Restrictions: {
+          AllowActions: tileActions,
+          AllowResources: [mapsArn],
+          AllowReferers,
+        },
+      },
+    ],
+  },
+});
+r = await deploy(
+  { ...deployed, ...tilesKey(referers("d1abc.amplifyapp.com")) },
+  [],
+);
+ok(r);
+assert.deepEqual(
+  r.plan.slice(0, 8),
+  creates.map((k) => "unchanged " + k),
+);
+rmSync(join(project, ".deploy.json"));
+r = await deploy(
+  {
+    ...deployed,
+    ...tilesKey(["https://main.d1abc.amplifyapp.com/*", "http://localhost:*"]),
+    "location update-key": [rejected, {}],
+  },
+  ["--yes"],
+);
+ok(r);
+assert.match(r.lines[5], /^update\s+key\s+\S+ \(restrictions\)/);
+assert.deepEqual(
+  r.calls
+    .filter((c) => op(c) === "location update-key")
+    .map((c) => c.input.Restrictions.AllowActions),
+  [mapActions, tileActions],
+);
+console.log(
+  "PASS when AWS rejects the five map actions, create-key and update-key retry with GetTile and GetStaticMap, and a tiles-only key stays unchanged",
+);
+
+const oldPool = {
+  "cognito-idp describe-user-pool": {
+    UserPool: { Id: "ap-south-1_Test", Name: "blanket-run-users" },
+  },
+};
+r = await deploy({ ...empty, ...oldPool }, ["--yes"]);
+assert.notEqual(r.code, 0);
+assert.deepEqual(r.writes, []);
+assert.match(r.out, /^warning .*blanket-run-users.*npm run auth:setup/m);
+assert.match(r.err, /auth:setup/);
+r = await deploy({ ...empty, ...oldPool }, ["--plan"]);
+ok(r);
+assert.match(r.out, /^warning .*blanket-run-accounts/m);
+assert.deepEqual(r.plan, [
+  ...creates.map((k) => "create " + k),
+  "skipped budget",
+]);
+console.log(
+  "PASS --yes stops before any write while cognito.json names a pool other than blanket-run-accounts, and --plan only warns",
 );
 
 server.close();
