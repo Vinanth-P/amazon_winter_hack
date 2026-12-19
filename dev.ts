@@ -135,6 +135,10 @@ async function maps(req: IncomingMessage, res: ServerResponse) {
 await init();
 const app = await vite({
   cacheDir: "node_modules/.vite-dispatch" + (process.env.PORT || ""),
+  optimizeDeps: {
+    entries: ["index.html"],
+    include: ["react/jsx-dev-runtime", "react/jsx-runtime", "qrcode", "maplibre-gl"],
+  },
   server: {
     middlewareMode: true,
     hmr: process.env.PORT ? { port: Number(process.env.PORT) + 20000 } : false,

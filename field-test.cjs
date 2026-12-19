@@ -61,7 +61,10 @@ async function login(p, role, name) {
     });
     const p = await context.newPage();
     p.setDefaultTimeout(20000);
-    p.on("pageerror", (e) => errors.push(e.message));
+    p.on("pageerror", (e) => {
+      console.error(name, e.message);
+      errors.push(e.message);
+    });
     tabs.push({ p, name, context });
     return p;
   }
@@ -69,8 +72,9 @@ async function login(p, role, name) {
     const [d, c, a, m] = await Promise.all(
       ["donor", "desk", "lead", "partner"].map(tab),
     );
+    await d.goto(base);
+    await btn(d, "Sign in").waitFor({ timeout: 45000 });
     await Promise.all([
-      d.goto(base),
       login(c, "Coordinator", "Ananya Singh"),
       login(a, "Volunteer", "Aarav"),
       login(m, "Volunteer", "Meera"),
