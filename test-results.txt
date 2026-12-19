@@ -1,19 +1,29 @@
-Blanket Run | Local verification | 18 December 2026
+Blanket Run | Local verification | 19 December 2026 | base 218e834 (jay_patch1)
 
-All users and locations are synthetic. Browser automation used Chrome, Node 22, a local Cognito stand-in and DynamoDB Local on Windows. These are separate exercises, each starting with a demo board. No human impact is inferred.
+All users, places, donations, and GPS fixes are synthetic. Every suite ran locally on Windows with Node 22, Chrome, DynamoDB Local (127.0.0.1:18141), a local Cognito stand-in, recorded Amazon Location fixtures (LOCATION=fixture, MAPS=fixture), and blanked AWS credentials. Live AWS calls recorded in dev logs: 0.
 
-Build and configuration
-npm run build completed, including TypeScript, Vite and the packaged Lambda. The main JavaScript chunk is 565.68 kB before gzip and 181.13 kB compressed. Vite reported its chunk-size warning and skipped two Lucide "use client" directives.
-sam validate --template-file template.yaml --region ap-south-1 --lint passed.
-PASS persistent 5188 preview, public donation form, street tiles, local sign-in, coordinator driving route and no AWS calls
-PASS evidence copy, local identity disclosure and mobile landing page
-
-Engine, API, concurrency
+========================================================================
+1. Unit, DynamoDB Local, and offline deploy tests (npm test)
+========================================================================
 > blanket-run@1.0.0 test
-> tsx unit-test.ts && tsx test.ts
+> tsx unit-test.ts && tsx test.ts && tsx deploy-test.ts
 
+PASS coordinator priority follows the actual reservation, excess and current handoff
+PASS only the current stop can confirm arrival, then direct receipt works
+PASS successive cuts alert for 6 then 10 blankets, unchanged routes and reroutes stay quiet
+PASS pickups match exact requests, split stops and collection points
+PASS one reservation per volunteer until release or pickup
+PASS claims and partners must be volunteers the caller names
+PASS arrival preserves custody, clears on changes and requires shelter receipt
+PASS an expired report never becomes a need, and volunteers verify only within 200 m
+PASS report, verify, claim and deliver keep the ledger equal and close the spot
+PASS nobody here returns every item to stock, releases other claims and closes the spot
+PASS closing a spot keeps other couriers' stock in their custody until they return it
+PASS a split run returns only the missing street stop and still needs the shelter receipt
+PASS at 10:00 IST a street spot takes no new claims and closes once its last run delivers
 PASS multi-shelter pickup, changed capacity, full release and Delhi midnight expiry
-PASS asymmetric road times, unreachable roads, directions, same-stop pairing and encrypted positions
+PASS directions, same-stop pairing, position freshness and progress along route
+PASS GPS filter, smoothing, off-route reroute once a minute, two-fix arrival and minutes left
 PASS custody log records the 10 → 4 + 6 story
 PASS donation and return carry time and origin
 PASS sample data has donation times and matching custody logs
@@ -23,13 +33,22 @@ PASS journey tells the 10 → 4 + 6 story without volunteer names
 PASS status lines
 PASS returned stock stays on the donor's journey
 PASS journey falls back to drops on older boards
-PASS roster maps every app identity once
-PASS bearer tokens and Cognito claims map to app identities
-PASS access tokens are verified against the pool's keys
+PASS demo accounts cover every role once and seed as approved members
+PASS bearer tokens and ID token claims parse at the boundary
+PASS people join pending, get unique names, and only coordinators approve, suspend or promote others
+PASS ID tokens are verified against the pool's keys and app
 PASS changes without a valid sign-in get 401
 PASS sessions renew within a minute of expiry
-PASS local Cognito stand-in signs in, renews and refuses wrong passwords
+PASS temporary renewal failures keep sessions and late replies cannot undo sign-out
+PASS local Cognito stand-in signs demo accounts in, refuses wrong passwords and keeps one sub across sign-ins and refreshes
+PASS local sign-up mails a 6-digit code to /mailbox, confirms it and signs the new user in
+PASS local password reset by code, and an invited coordinator sets a password and name at first sign-in
+PASS auth:setup asks for an email pool with sign-up, code checks, email recovery, 30-day sessions and emailed coordinator invites
 PASS routeChanges flags only the carrier's newly unassigned run
+PASS map style address and 32 Amazon label layers prefer Hindi names
+PASS 2h archiving, counts invariance, return families, live slice and 20-family cap
+PASS recorded Amazon routes, optimized stops, Hindi steps, 5-minute cache, failures and places
+PASS new places, active work blocks retirement, stale claims fail and renamed shelters retain receipts
 Simulation | 0s delay | double commitments / 11: chat 0, coordinator 0, Blanket Run 0
 Simulation | 1s delay | double commitments / 11: chat 1, coordinator 0, Blanket Run 0
 Simulation | 3s delay | double commitments / 11: chat 3, coordinator 0, Blanket Run 0
@@ -45,46 +64,190 @@ DynamoDB transaction 5 Delivery confirmed
 DynamoDB transaction 6 Delivery confirmed
 PASS 10 → 4 + 6, custody, shelter identity, idempotent pickup and handoff
 DynamoDB transaction 7 Demo reset
-DynamoDB transaction 8 Donation added
-DynamoDB transaction 9 Pickup claimed
+DynamoDB transaction 8 Pickup claimed
+PASS simultaneous claims by one volunteer reserve just one bundle
+DynamoDB transaction 9 Demo reset
+DynamoDB transaction 10 Donation added
+DynamoDB transaction 11 Pickup claimed
 2 simultaneous writes → 1 committed, 1 conflicts
 PASS different bundles competing for same demand
 PASS 15-minute expiry leaves collected stock untouched
 PASS no capacity → custody → physical return
-DynamoDB transaction 10 Demo reset
-DynamoDB transaction 11 Donation added
-DynamoDB transaction 12 Request updated
-DynamoDB transaction 13 Pickup claimed
-DynamoDB transaction 14 Pickup claimed
-DynamoDB transaction 15 On the way
-DynamoDB transaction 16 On the way
-DynamoDB transaction 17 Request updated
-DynamoDB transaction 18 Route updated
+DynamoDB transaction 12 Demo reset
+DynamoDB transaction 13 Donation added
+DynamoDB transaction 14 Request updated
+DynamoDB transaction 15 Pickup claimed
+DynamoDB transaction 16 Pickup claimed
+DynamoDB transaction 17 On the way
+DynamoDB transaction 18 On the way
+DynamoDB transaction 19 Request updated
+DynamoDB transaction 20 Route updated
 2 simultaneous writes → 1 committed, 1 conflicts
 PASS final 6 spaces | assigned once | 6 still in custody
-DynamoDB transaction 19 Return confirmed
+DynamoDB transaction 21 Return confirmed
 PASS physical return | 6 restored | 236 items accounted for
-DynamoDB transaction 20 Demo reset
-DynamoDB transaction 21 Pickup claimed
-DynamoDB transaction 22 On the way
-DynamoDB transaction 23 Delivery confirmed
-DynamoDB transaction 24 Demo reset
-DynamoDB transaction 25 Offer updated
-DynamoDB transaction 26 Offer updated
-DynamoDB transaction 27 Donation added
+DynamoDB transaction 22 Demo reset
+DynamoDB transaction 23 Pickup claimed
+DynamoDB transaction 24 On the way
+DynamoDB transaction 25 Delivery confirmed
+DynamoDB transaction 26 Demo reset
+DynamoDB transaction 27 Offer updated
 DynamoDB transaction 28 Offer updated
-DynamoDB transaction 29 Offer updated
+DynamoDB transaction 29 Donation added
+DynamoDB transaction 30 Offer updated
+DynamoDB transaction 31 Offer updated
 PASS offers, cancellation, private status, verified stock credited once
-DynamoDB transaction 30 Pickup claimed
-DynamoDB transaction 31 Team updated
-DynamoDB transaction 32 Team updated
+DynamoDB transaction 32 Pickup claimed
 DynamoDB transaction 33 Team updated
-DynamoDB transaction 34 On the way
-DynamoDB transaction 35 Delivery confirmed
-PASS team consent, private chat, single carrier, location stop and handoff cutoff
+DynamoDB transaction 34 Team updated
+DynamoDB transaction 35 Team updated
+PASS anonymous runs, activity and tracking hide volunteer names
+DynamoDB transaction 36 On the way
+DynamoDB transaction 37 Donation added
+DynamoDB transaction 38 Pickup claimed
+DynamoDB transaction 39 On the way
+DynamoDB transaction 40 Delivery confirmed
+DynamoDB transaction 41 Delivery confirmed
+PASS team consent, private chat, single carrier, authorized live positions, donor privacy, 10-min cutoff and share token lifecycle
+DynamoDB transaction 42 Demo reset
+PASS ?rev=N short-circuit, HTTP API v2 paths and >1KB gzip negotiation
+DynamoDB transaction 43 Pickup claimed
+DynamoDB transaction 44 On the way
+DynamoDB transaction 45 Demo reset
+DynamoDB transaction 46 Donation added
+PASS live/archived /track/<code>, counts equality and /reset idempotence on b11
+DynamoDB transaction 47 Pickup claimed
+DynamoDB transaction 48 Claim expired
+PASS op# and expiry# carry 7-day TTL while track# does not expire
+DynamoDB transaction 1 Place added
+DynamoDB transaction 2 Place added
+DynamoDB transaction 3 Place added
+DynamoDB transaction 4 Request updated
+DynamoDB transaction 5 Donation added
+DynamoDB transaction 6 Pickup claimed
+DynamoDB transaction 7 On the way
+DynamoDB transaction 8 Delivery confirmed
+DynamoDB transaction 9 Place updated
+DynamoDB transaction 10 Place retired
+DynamoDB transaction 11 Place retired
+PASS empty setup, storage lookup, staff assignment, handoff and retired shelter tracking
+DynamoDB transaction 1 Demo reset
+PASS SEED=places omits demo runs and bundles while /reset keeps demo seed
+ValidationException: No route (expected error-path check in test.ts)
+PASS signed-in routes, shared 5-minute cache, bad input, route failure and anonymous address search
+DynamoDB transaction 2 Demo reset
+PASS a new sub becomes a pending volunteer who reads like a visitor and can't claim or route
+DynamoDB transaction 3 Pickup claimed
+PASS after approval the same token claims and routes, and Priya joins the crew
+PASS a suspended person is refused writes and routes
+DynamoDB transaction 4 Request updated
+PASS coordinators approve shelter staff, can't change themselves and lose to a newer version
+DynamoDB transaction 5 Pickup claimed
+DynamoDB transaction 6 Pickup claimed
+DynamoDB transaction 7 On the way
+PASS two people named Rahul become Rahul and Rahul 2 with separate runs
+PASS board reads carry no emails, and anonymous ones no names
+PASS a listed email counts only once verified, and a coordinator can make another
+DynamoDB transaction 8 Demo reset
+PASS anyone reports without an account, and only approved members read reports
+PASS the 4th report in an hour and the 41st open report are refused, and 40 open reports leave the board unchanged
+DynamoDB transaction 9 Street report verified
+PASS a volunteer within 200 m verifies once, and strangers see no street reports or stops
+PASS an expired report is hidden from reads and never becomes a need
+PASS verify and dismiss race to a single result, and retries never reopen the report
+DynamoDB transaction 10 Donation added
+DynamoDB transaction 11 Pickup claimed
+DynamoDB transaction 12 On the way
+DynamoDB transaction 13 Volunteer arrived
+DynamoDB transaction 14 Street report closed
+DynamoDB transaction 15 Donation added
+PASS anonymous inventory and live and archived donation receipts reveal no street location or stop ID
+DynamoDB transaction 16 Demo reset
+PASS coordinators dismiss a report once, a dismissed report can't be verified, and reset clears reports
 PASS signed-in identity overrides the request body
+PASS --plan on an empty account plans 8 creates, skips the budget and only reads
+PASS --plan --budget adds one budget create
+PASS a deployed account plans no change, with or without --budget
+PASS --yes without ALARM_EMAIL stops before any AWS call
+PASS --yes on an empty account creates table, role, function, api, app, key, topic and alarm in order
+PASS the role policy names only the table, the five Location reads and its own log group
+PASS the function runs index.cjs on nodejs22.x arm64 with 512 MB, 10 s and no reserved concurrency
+PASS the API sends ANY /{proxy+}, GET /places/{proxy+} and GET /route to one integration, throttling 100/s, 2/s and 5/s
+PASS /api/<*> rewrites to the API, other paths fall back to index.html and --lock keeps its password in .deploy.json only
+PASS the map key allows five map reads from the Amplify domain, localhost and 127.0.0.1, and the uploaded site was built with it
+PASS the alarm emails ALARM_EMAIL at 5 errors in 5 minutes, and .deploy.json keeps ids and the key but not the email
+PASS --yes on a deployed account only uploads the Lambda code and the site
+PASS a second run fixes only what drifted, and --budget adds a $10 budget that emails at 80% actual and 100% forecast
+PASS a places throttle that drifted to 20/s plans a stage update
+PASS when AWS rejects the five map actions, create-key and update-key retry with GetTile and GetStaticMap, and a tiles-only key stays unchanged
+PASS --yes stops before any write while cognito.json names a pool other than blanket-run-accounts, and --plan only warns
+PASS the bundled handler answers a v1 GET /board with base64 gzip that decodes to the board
 
-Offline exercise
+========================================================================
+2. Amazon Places fixture and setup tests (npx tsx place-test.ts)
+========================================================================
+PASS new places, active work blocks retirement, stale claims fail and renamed shelters retain receipts
+
+========================================================================
+3. TypeScript, Vite, and Lambda build (npm run build)
+========================================================================
+> blanket-run@1.0.0 build
+> tsc --noEmit && vite build && npm run bundle
+
+vite v6.4.6 building for production...
+transforming...
+node_modules/lucide-react/dist/esm/context.mjs (2:0): "use client" directive ignored.
+node_modules/lucide-react/dist/esm/Icon.mjs (2:0): "use client" directive ignored.
+✓ 2336 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                             2.18 kB │ gzip:   1.12 kB
+dist/assets/inter-vietnamese-wght-normal-DhWuCktV.woff2                    10.30 kB
+dist/assets/instrument-sans-latin-ext-wght-normal-B5bTHO_g.woff2           11.14 kB
+dist/assets/dm-mono-latin-400-normal--0xN8mdc.woff                         11.21 kB
+dist/assets/inter-greek-ext-wght-normal-B3KD7d9_.woff2                     11.33 kB
+dist/assets/dm-mono-latin-400-normal-4GdczIuU.woff2                        14.82 kB
+dist/assets/inter-cyrillic-wght-normal-2agz58b6.woff2                      18.78 kB
+dist/assets/inter-greek-wght-normal-Cya7PFu9.woff2                         18.91 kB
+dist/assets/inter-cyrillic-ext-wght-normal-msQlbvh4.woff2                  25.99 kB
+dist/assets/instrument-sans-latin-wght-normal-BbzFLZTg.woff2               30.09 kB
+dist/assets/inter-latin-wght-normal-B-_oQOMI.woff2                         48.37 kB
+dist/assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2                     85.16 kB
+dist/assets/noto-sans-devanagari-devanagari-wght-normal-CRxw3WK1.woff2    120.06 kB
+dist/assets/places-Ca7ZvCwR.css                                             2.85 kB │ gzip:   1.07 kB
+dist/assets/map-view-B-YMMjus.css                                          69.94 kB │ gzip:  10.06 kB
+dist/assets/index-Dfuz0Rgj.css                                             84.28 kB │ gzip:  19.94 kB
+dist/assets/_commonjsHelpers-CqkleIqs.js                                    0.12 kB │ gzip:   0.13 kB
+dist/assets/copy-iVEw1aaT.js                                                0.27 kB │ gzip:   0.23 kB
+dist/assets/map-BwkN5Y4L.js                                                 5.52 kB │ gzip:   2.35 kB
+dist/assets/report-D0qhvMh1.js                                              6.65 kB │ gzip:   2.75 kB
+dist/assets/track-Tio9Ww9J.js                                               7.77 kB │ gzip:   3.20 kB
+dist/assets/places-DPRcZVA8.js                                              8.13 kB │ gzip:   3.10 kB
+dist/assets/intake-f3vamsUx.js                                              9.29 kB │ gzip:   3.81 kB
+dist/assets/travel-DzI0BT6s.js                                             10.99 kB │ gzip:   4.41 kB
+dist/assets/landing-CIWwPt1z.js                                            23.43 kB │ gzip:   8.61 kB
+dist/assets/browser-CujOq0-h.js                                            25.79 kB │ gzip:  10.14 kB
+dist/assets/index-NDLeUgNZ.js                                             372.18 kB │ gzip: 120.33 kB
+dist/assets/map-view-JSn1ckOG.js                                        1,066.98 kB │ gzip: 289.29 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: 
+https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 10.17s
+
+> blanket-run@1.0.0 bundle
+> esbuild api.ts --platform=node --bundle --outfile=lambda/index.cjs
+
+
+  lambda\index.cjs  1.9mb
+
+Done in 134ms
+
+========================================================================
+4. Offline standalone practice build and test (npm run standalone, npm run test:practice)
+========================================================================
 > blanket-run@1.0.0 standalone
 > node standalone.mjs
 
@@ -93,37 +256,101 @@ Standalone practice saved in dist/practice.html
 > blanket-run@1.0.0 test:practice
 > node practice-test.cjs dist/practice.html
 
+PASS Hindi volunteer delivery, language persistence and English fallback
 PASS comparison thresholds and coordinator approval, practice 10 → 4 + 6, timing export, clean reload and no backend traffic
 
-Field workflow with external map requests blocked
+========================================================================
+5. Empty-board setup and street reports browser suite (SETUP_PORT=5474 npm run test:setup)
+========================================================================
+> blanket-run@1.0.0 test:setup
+> node scripts/setup-test.cjs
+
+Sign-in: local Cognito stand-in on 127.0.0.1:9474
+http://127.0.0.1:5474
+PASS new board, coordinator setup and every view for each role with zero places
+Local address fixtures, 10 searches, p95 237 ms
+DynamoDB transaction 1 Place added
+DynamoDB transaction 2 Place added
+DynamoDB transaction 3 Place added
+DynamoDB transaction 4 Request updated
+PASS assigned staff posted a new request visible to a volunteer
+DynamoDB transaction 5 Donation added
+DynamoDB transaction 6 Pickup claimed
+DynamoDB transaction 7 On the way
+DynamoDB transaction 8 Delivery confirmed
+PASS three blankets from a new collection point to a new shelter with a confirmed receipt
+DynamoDB transaction 9 Street report verified
+DynamoDB transaction 10 Donation added
+DynamoDB transaction 11 Pickup claimed
+DynamoDB transaction 12 On the way
+DynamoDB transaction 13 Street report closed
+PASS guest report, verification, pickup and anonymous street receipt 6
+DynamoDB transaction 14 Street report verified
+DynamoDB transaction 15 Donation added
+DynamoDB transaction 16 Pickup claimed
+DynamoDB transaction 17 On the way
+DynamoDB transaction 18 Street report closed
+PASS guest report, verification, pickup and return to stock 2
+
+========================================================================
+6. Live run tracking, shelter ETA, donor privacy, and share tokens (npm run test:b4)
+========================================================================
+> blanket-run@1.0.0 test:b4
+> node scripts/b4-test.cjs
+
+PERF coord delay over 10 moves (2443 m): p50=1736 ms, p95=1814 ms, all=[729,1814,1704,1717,1749,1735,1747,1740,1737,1720]
+PASS shelter ETA updated from "Arriving in 11 min" to "Arriving in 3 min"
+PASS donor tracking shows progress and ETA: ETA ~3 min 75% along route · Paharganj Shelter
+PASS tapping coordinator live dot opens run details
+PASS donor privacy verified across 8 /api/track responses (0 volunteer coords, 0 names)
+PASS delivery ends share token (404), removes live dot and completes donor 4 stages
+B4 PASS
+
+========================================================================
+7. Volunteer live GPS filtering, arrival, and visibility pause/resume (npm run test:gps)
+========================================================================
+> blanket-run@1.0.0 test:gps
+> node scripts/gps-test.cjs
+
+GPS marker p95 over 20 simulated fixes 35 ms
+PASS two nearby fixes show arrival after 23 ms, handoff remains manual
+PASS tracking paused while hidden and shared again in 95 ms
+
+========================================================================
+8. Donor intake, paired travel, and multi-stop routes (npm run test:field)
+========================================================================
 > blanket-run@1.0.0 test:field
 > node field-test.cjs
 
-PASS donor geolocation, one blanket, coordinated intake, QR receipt and matching donor code
+PASS dashboard route and two-stop map 18.2 km · ~39 min
+PASS donor area search, donor geolocation, one blanket, coordinated intake, QR receipt and matching donor code
 PASS run invitation, partner acceptance, chat, dial link, sole carrier controls and unavailable router fallback
-PASS two simulated GPS fixes decrypted across browsers, then explicit revocation
+PASS two simulated GPS fixes followed across browsers, then explicit revocation
 PASS one blanket delivered and tracked, chat closed, 360px layouts
 
-Optional live road checks with LIVE_MAP=1
-PASS live dashboard route and two-stop road matrix 15.6 km · about 20 min by road
-PASS live OSRM route and street tiles 3.7 km · about 6 min by road
-Timing reflects the road service response for example points, without live traffic. Browser fixes were simulated. The dialer link was checked without placing a phone call.
-
-Five-session browser test
+========================================================================
+9. Five-session end-to-end UI race, offline session renewal, and sign-up (npm run test:ui)
+========================================================================
 > blanket-run@1.0.0 test:ui
 > node browser.cjs
 
 PASS sign-in, wrong password, mobile inventory, receipt grammar, seeded reroute and cross-session reset
+PASS release requires confirmation and can be cancelled
 Pickup claimed · Aarav · 10 blankets · Karol Bagh Hub Already claimed. Choose another pickup below.
-route change alert in 1397 ms
+PASS expired session renewed after 20 seconds offline
+route change alert in 1420 ms
+PASS sign-up with an emailed code waits for approval, then can claim
 UI PASS
 
-Local Lambda readback after the five-session test
-The isolated SAM invocation used the same packaged handler with a local table override. Only receipt.ts output is included below. The seven-item QR exercise follows the 230-item race. The resulting count is 237. The earlier recorded race in the video used a separate board, without the QR exercise.
-HTTP 200  |  Board revision 73
-Receipt B451897D  |  Aarav
-Paharganj Shelter       4 received
-Yamuna Night Shelter    6 received
-Total received          10 blankets
-Ledger 125 + 26 + 36 + 50 = 237
-PASS  Both handoffs verified in the SAM response
+========================================================================
+10. Full video shot-list story walkthrough (PACE_MS=150 npm run demo:story)
+========================================================================
+> blanket-run@1.0.0 demo:story
+> node scripts/story-demo.cjs
+
+PASS 1/5 simultaneous claim race (1 won, 1 saw Already claimed)
+PASS 2/5 live GPS + coordinator dot + shelter (Arriving in 3 min) + donor (ETA ~4 min 66% along route · Paharganj Shelter)
+PASS 3/5 shelter cut 10->4, reroute to Yamuna, delivered 4+6 (ledger 230)
+PASS 4/5 guest street report -> coordinator verify -> volunteer delivery (6 blankets)
+PASS 5/5 final ledger exact (118 + 26 + 36 + 56 = 236)
+STORY PASS

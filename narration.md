@@ -1,56 +1,37 @@
-## One bundle, two volunteers
+# Blanket Run demo narration (2:50)
 
-Ten blankets in Delhi. Two volunteers see the same pickup. Watch both press Claim. One gets the reservation. The other sees alternatives before leaving.
+## 0:00 Delhi relief night
 
-## What’s in stock?
+Winter nights in Delhi move fast. Donated blankets sit at collection points, five night shelters post what they need tonight, and volunteers ride out on scooters. Every screen here uses fictional sample people and places.
 
-The Delhi board uses fictional data. See the blanket row. Forty available, eighteen reserved including our ten, none delivered.
+## 0:15 Two volunteers tap Claim at once
 
-## Collection
+Watch Aarav and Meera tap Claim on the same ten blankets at Karol Bagh Hub at the exact same moment. DynamoDB commits one reservation in a single transaction. Aarav gets the pickup, and Meera immediately sees it is already claimed.
 
-The volunteer confirms collection. Paharganj sees ten blankets coming. The fifteen minute reservation ends. The volunteer now has custody.
+## 0:35 Shelter cuts need mid-route
 
-## A change at the shelter
+Aarav confirms pickup and heads toward Paharganj Shelter. Halfway there, another donor arrives, so Paharganj cuts its need from ten blankets to four. Within one refresh, Aarav's phone chimes and shows six extra blankets waiting for a new stop. He accepts the reroute, and the server checks capacity at Yamuna Night Shelter.
 
-A donor brings six blankets directly to Paharganj. The shelter changes its outstanding request from ten to four. Watch the volunteer’s screen.
+## 1:00 Ledger stays exact
 
-## Who has the other six?
+Paharganj confirms four blankets, and Yamuna confirms six. Open the coordinator's inventory ledger. Available, reserved, in transit, and delivered still add up to two hundred and thirty items. Every blanket is accounted for with a receipt.
 
-The stripes show six blankets still in the van. Yamuna needs six. The server rechecks capacity when the volunteer accepts.
+## 1:15 Email sign-up and coordinator approval
 
-## The connection drops
+Bringing a new volunteer on board takes one minute. Nisha creates an account with her email and a six-digit code from Amazon Cognito. She stays pending until the coordinator approves her on the People screen.
 
-While the shelter is offline, the receipt button is disabled. When the connection returns, Paharganj confirms four. Six remain on the road.
+## 1:30 Live run on Amazon dark map
 
-## Independent receipts
+Out on the road, Blanket Run renders a dark Amazon Location map with live car or scooter traffic and the India political view. Starting GPS adds Aarav's filtered blue dot and live minutes left, keeps the screen awake, and prompts arrival after two nearby fixes. One tap switches labels to Hindi.
 
-Yamuna confirms six. The volunteer sees both handoffs on one receipt. Remember the receipt code. We’ll check it against the database.
+## 1:55 Anonymous street report and volunteer delivery
 
-## A fair comparison
+Anyone who sees people sleeping outdoors can submit an anonymous street report with a rounded location and a note. Reports expire at ten in the morning. The coordinator verifies the spot, and a volunteer delivers blankets or returns unused stock.
 
-Would group chat work? In this simulation, the volunteers act zero to ten seconds apart. With immediate messages, nobody doubles up. At three seconds of delay, both commit in three of eleven cases. A single coordinator also avoids duplicates. Blanket Run automates that check.
+## 2:15 Donor tracker, shelter ETA, and coordinator live map
 
-## A second race
+As the volunteer drives, three views stay in sync. The coordinator sees moving dots on the dispatch map. The shelter sees live arrival minutes on its screen. The donor opens a four-step tracker showing progress and ETA, with zero volunteer names or volunteer coordinates exposed.
 
-Now a separate test. Two volunteers already carrying supplies compete for the last six places at Yamuna. Only one reroute succeeds. The other six stay with their carrier until a physical return.
+## 2:30 AWS services on screen
 
-## Twenty claims
-
-We send twenty claims to DynamoDB Local. One commits. Nineteen conflict. One transaction saves both the board and a retry receipt. Retrying a confirmation cannot double count a delivery.
-
-## The same receipt through AWS
-
-The browser used a local Node server. Now AWS SAM invokes the packaged Lambda against the same database. The receipt code matches. Four blankets at Paharganj and six at Yamuna.
-
-## Every blanket accounted for
-
-Forty blankets available, ten delivered. All two hundred and thirty items accounted for. One pickup, two shelters, and a receipt for every blanket.
-
-## Donor drop-off
-
-A separate trial starts with one blanket. A donor picks a hub. Only a verified drop-off adds stock and unlocks the tracking receipt.
-
-## Two people, one carrier
-
-Aarav invites Meera. They agree where to meet and get driving directions. Two volunteers can travel together, while one stays accountable.
-
+Everything runs on AWS. Amplify Hosting serves the web app. API Gateway HTTP API and AWS Lambda run the shared handler. DynamoDB keeps the ledger exact. Amazon Cognito handles sign-in, and Amazon Location powers maps, routes, and places.
