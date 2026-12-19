@@ -126,7 +126,7 @@ When a coordinator adds a donation, a receipt shows its 8-character tracking cod
 
 The `/api/track/<code>` response sanitizes all volunteer fields. Volunteer names and live volunteer coordinates never appear in the donor page or its network responses. Finished donation families archive automatically to `track#<code>` items after 2 hours so tracking links keep working after the live board clears old runs.
 
-![Earlier recorded tracking demonstration showing 4 blankets delivered to Paharganj Shelter and 6 to Yamuna Night Shelter](docs/tracker.png)
+![Fieldwork donation tracking page showing 4 blankets delivered to Paharganj Shelter and 6 to Yamuna Night Shelter](docs/tracker.png)
 
 ## Coordinator handbook
 
