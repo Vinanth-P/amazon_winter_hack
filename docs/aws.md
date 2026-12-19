@@ -49,7 +49,9 @@ For the optional real road check in PowerShell, set `$env:LIVE_MAP='1'` before t
 6. Open the subscription email from Amazon SNS and confirm it. Alarms reach you only after that.
 7. Open the address on the last line, `https://main.<app id>.amplifyapp.com`.
 
-Every `--yes` run builds the site and the Lambda bundle, uploads the Lambda code, and uploads `dist/` to Amplify, even when no resource changed. The build gets `VITE_API=/api`, `VITE_LOCATION_KEY` and `VITE_LOCATION_REGION`. The map key, IDs and URLs go to `.deploy.json`, which git ignores. `ALARM_EMAIL` is never written to a file in the repo.
+Every `--yes` run builds the site and the Lambda bundle, uploads the Lambda code, and uploads `dist/` to Amplify, even when no resource changed. The final build gets the API Gateway endpoint as `VITE_API`, plus `VITE_LOCATION_KEY` and `VITE_LOCATION_REGION`. The map key, IDs and URLs go to `.deploy.json`, which git ignores. `ALARM_EMAIL` is never written to a file in the repo.
+
+During a locked preview, Amplify uses the Authorization header for the website password. The browser sends the Cognito bearer token directly to API Gateway on a separate origin. Gateway allows browser requests from the exact Amplify site origin. The API is reachable independently, so Lambda still checks identity and group permissions for private operations. After deploying, sign in and load **My groups** to verify both logins.
 
 These flags change what `--yes` does:
 

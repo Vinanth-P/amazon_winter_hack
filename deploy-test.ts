@@ -140,6 +140,7 @@ const policy = {
       Effect: "Allow",
       Action: [
         "dynamodb:GetItem",
+        "dynamodb:BatchGetItem",
         "dynamodb:PutItem",
         "dynamodb:UpdateItem",
         "dynamodb:DeleteItem",
@@ -202,6 +203,7 @@ const writes = {
   "lambda update-function-code": { FunctionArn: fnArn },
   "lambda wait": null,
   "lambda add-permission": {},
+  "apigatewayv2 update-api": {},
   "apigatewayv2 create-api": {
     ApiId: "new1",
     ApiEndpoint: "https://new1.execute-api.ap-south-1.amazonaws.com",
@@ -282,6 +284,12 @@ const deployed = {
         Name: name,
         ProtocolType: "HTTP",
         ApiEndpoint: "https://abc1.execute-api.ap-south-1.amazonaws.com",
+        CorsConfiguration: {
+          AllowOrigins: ["https://main.d1abc.amplifyapp.com"],
+          AllowHeaders: ["authorization", "content-type"],
+          AllowMethods: ["GET", "PATCH", "POST"],
+          MaxAge: 300,
+        },
       },
     ],
   },
@@ -588,6 +596,7 @@ assert.deepEqual(r.writes, [
   "lambda add-permission",
   "amplify create-app",
   "amplify create-branch",
+  "apigatewayv2 update-api",
   "location create-key",
   "amplify create-deployment",
   "amplify start-deployment",
@@ -604,6 +613,11 @@ console.log(
 );
 
 const doc = JSON.parse(input(r, "iam put-role-policy").PolicyDocument);
+assert.deepEqual(
+  doc.Statement.filter((s: any) => s.Action.includes("dynamodb:BatchGetItem")).map((s: any) => s.Resource),
+  [[tableArn]],
+  "Street reports require batch reads only on the app table",
+);
 const scope: Record<string, string[]> = {
   dynamodb: [tableArn],
   "geo-routes": [routesArn],
@@ -727,8 +741,17 @@ const builds = readFileSync(join(project, "builds.jsonl"), "utf8")
   .trim()
   .split("\n")
   .map((l) => JSON.parse(l));
+assert.deepEqual(input(r, "apigatewayv2 update-api"), {
+  ApiId: "new1",
+  CorsConfiguration: {
+    AllowOrigins: ["https://main.dnew.amplifyapp.com"],
+    AllowHeaders: ["authorization", "content-type"],
+    AllowMethods: ["GET", "PATCH", "POST"],
+    MaxAge: 300,
+  },
+});
 assert.deepEqual(builds.at(-1), {
-  api: "/api",
+  api: "https://new1.execute-api.ap-south-1.amazonaws.com",
   key: "v1.public.fresh",
   region: "ap-south-1",
 });

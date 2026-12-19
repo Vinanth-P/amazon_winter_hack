@@ -836,6 +836,7 @@ async function request(event: any, path: string) {
     "Access-Control-Allow-Origin":
       process.env.WEB_ORIGIN || "http://127.0.0.1:5179",
     "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,PATCH,POST",
   };
   const enc = Object.entries(event.headers ?? {}).find(
     ([k]) => k.toLowerCase() === "accept-encoding",
@@ -869,6 +870,9 @@ async function request(event: any, path: string) {
       };
     return { headers: { ...headers, ...extra }, statusCode, body: json };
   };
+  // The gateway's ANY route forwards browser preflights to Lambda too.
+  // Return no application data and leave origin checks to API Gateway.
+  if (method === "OPTIONS") return { ...respond(204, null), body: "" };
   try {
     const directory = !group && (
       (path === "/groups" && ["GET", "POST"].includes(method)) ||

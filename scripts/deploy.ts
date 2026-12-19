@@ -113,9 +113,11 @@ async function apply(kind: string, id: string, fresh: boolean, list: Fix[]) {
   save();
 }
 
-function build(key = "") {
+function build(key = "", endpoint = "") {
   const { VITE_COGNITO_ENDPOINT, ...rest } = process.env;
-  const vite = { VITE_API: "/api", VITE_LOCATION_REGION: region };
+  // Amplify Basic auth and Cognito both need Authorization. Send app requests
+  // to the verified gateway origin so the browser keeps the two logins separate.
+  const vite = { VITE_API: endpoint || "/api", VITE_LOCATION_REGION: region };
   const r = spawnSync("npm", ["run", "build"], {
     shell: true,
     stdio: ["ignore", 2, 2],
@@ -241,6 +243,7 @@ async function role() {
         "Table",
         [
           "GetItem",
+          "BatchGetItem",
           "PutItem",
           "UpdateItem",
           "DeleteItem",
@@ -375,7 +378,7 @@ const limits: Record<string, ReturnType<typeof throttle>> = {
   "GET /g/{group}/route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
 };
 
-async function api() {
+async function apiGateway() {
   const keys = ["ANY /{proxy+}", ...Object.keys(limits)],
     sid = name + "-api";
   const stage = {
@@ -498,10 +501,10 @@ async function api() {
     ],
   ]);
   if (ApiId) Object.assign(state, { apiId: ApiId, api: url });
-  return url;
+  return { url, cors: a?.CorsConfiguration };
 }
 
-async function app(api: string) {
+async function app({ url: api, cors }: Awaited<ReturnType<typeof apiGateway>>) {
   const branchName = "main";
   const customRules = [
     { source: "/api/<*>", target: api + "/<*>", status: "200" },
@@ -562,7 +565,20 @@ async function app(api: string) {
         () => aws("amplify update-branch", { appId, branchName, ...auth() }),
       ],
   ]);
-  if (appId) Object.assign(state, { appId, site: "https://main." + domain });
+  if (appId) {
+    const site = "https://main." + domain;
+    Object.assign(state, { appId, site });
+    const CorsConfiguration = {
+      AllowOrigins: [site],
+      AllowMethods: ["GET", "PATCH", "POST"],
+      AllowHeaders: ["authorization", "content-type"],
+      MaxAge: 300,
+    };
+    if (!same(cors, CorsConfiguration)) {
+      console.log("Configure browser access from " + site);
+      if (yes) aws("apigatewayv2 update-api", { ApiId: state.apiId, CorsConfiguration });
+    }
+  }
   return domain;
 }
 
@@ -765,13 +781,14 @@ try {
     );
     if (yes) throw Error("Run npm run auth:setup before deploy --yes.");
   }
-  const built = yes ? build(state.key) : "";
+  const endpoint = state.api;
+  const built = yes ? build(state.key, endpoint) : "";
   await table();
   await role();
   await fn();
-  await key(await app(await api()));
+  await key(await app(await apiGateway()));
   if (yes) {
-    if (state.key !== built) build(state.key);
+    if (state.key !== built || endpoint !== state.api) build(state.key, state.api);
     await site();
   }
   await topic();

@@ -772,6 +772,12 @@ function storyBoard(steps = 6) {
     op: randomUUID(),
   });
   const none = await handler({ path: "/donations", httpMethod: "POST", body });
+  for (const path of ["/groups", "/g/" + "a".repeat(32) + "/requests/1"]) {
+    const preflight = await handler({ path, httpMethod: "OPTIONS" });
+    assert.equal(preflight.statusCode, 204);
+    assert.equal(preflight.body, "");
+    assert.match(preflight.headers["Access-Control-Allow-Methods"], /PATCH/);
+  }
   assert.equal(none.statusCode, 401);
   assert.deepEqual(JSON.parse(none.body), { error: "Sign in to continue" });
   assert.match(none.headers["Access-Control-Allow-Headers"], /Authorization/);
