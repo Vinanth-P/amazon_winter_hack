@@ -36,6 +36,7 @@ import {
   Route,
   Menu,
   LogOut,
+  Users,
 } from "lucide-react";
 import { Drawing, Emblem, Skyline, Jacket } from "./art";
 import Delhi from "./map";
@@ -53,6 +54,7 @@ import { Give, Intake } from "./intake";
 import { TripStops } from "./TripStops";
 import { RoadPlan } from "./street";
 import { Follow, Share, Team } from "./travel";
+import { People, usePeople } from "./people";
 import { directions } from "./roads";
 import { Journey } from "./parts";
 import { nextAction } from "./priority";
@@ -255,6 +257,8 @@ function App({
     version = useRef(0),
     timer = useRef(0);
   const accountModal = practice ? "Switch role" : "Account";
+  const [members, setMembers] = usePeople(role === roles[0] && !!me);
+  const waiting = members?.filter((p) => p.status === "pending").length ?? 0;
   const coord = role === roles[0],
     vol = role === roles[1],
     sh = role === roles[2];
@@ -1012,8 +1016,8 @@ function App({
           </button>
           <nav aria-label={t("Workspace")}>
             <small>{t("Workspace")}</small>
-            {pages.map((p, i) => {
-              let I = icons[i];
+            {(coord && me ? [...pages, "People"] : pages).map((p, i) => {
+              let I = [...icons, Users][i];
               return (
                 <button
                   key={p}
@@ -1027,6 +1031,7 @@ function App({
                 >
                   <I />
                   {t(vol && i === 0 ? "Pickups" : vol && i === 2 ? "My runs" : p)}
+                  {i === 4 && waiting > 0 && <span className="count" aria-label={waiting + " waiting"}>{waiting}</span>}
                 </button>
               );
             })}
@@ -1072,7 +1077,7 @@ function App({
         </div>
       </header>}
       <div className={vol ? "rideLayout" + (pins.length ? " withMap" : "") : "regularWorkspace"}>
-      {pins.length > 0 && <RideMap points={pins} hi={hi} pickup={page === 0 || !trip?.drops.length} />}
+      {pins.length > 0 && <RideMap points={pins} hi={hi} pickup={page === 0 || !trip?.drops.length} roads={approved} />}
       <main ref={sheet} className={vol ? "rideSheet volunteerApp" : "wrap"}>
         {!vol && <div className="utility">
           <span>
@@ -1138,6 +1143,7 @@ function App({
                     "Inventory",
                     vol ? "My runs" : "Delivery runs",
                     sh ? display : "Shelter requests",
+                    "People",
                   ][page])
                 }
               </h1>
@@ -1176,11 +1182,12 @@ function App({
                       " items still needed across " +
                       s.sites.length +
                       " shelters",
+                  "Approve the people who join and choose who coordinates",
                 ][page]
               }
             </p>
           </div>
-          {coord && (
+          {coord && page !== 4 && (
             <button className="primary" onClick={() => open("Add donation")}>
               <Plus />
               Add donation
@@ -1226,6 +1233,15 @@ function App({
             <button className="notice mb-4" onClick={() => { setFocusRun(custody[0]?.id ?? ""); navigate(2); }}>
               {t("Shelter needs changed · Review your route")} <ArrowRight />
             </button>
+          )}
+          {coord && page === 0 && waiting > 0 && (
+            <button className="notice mb-4" onClick={() => go(4)}>
+              {waiting === 1 ? "1 new volunteer is" : waiting + " new volunteers are"} waiting
+              for approval <ArrowRight />
+            </button>
+          )}
+          {coord && page === 4 && me && (
+            <People list={members} me={me} sites={s.sites} update={setMembers} />
           )}
           {coord && page === 0 && (
             <>

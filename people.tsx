@@ -1,0 +1,206 @@
+// The coordinator's people screen: approve new volunteers or shelter staff,
+// make co-leads, and turn someone's access off or back on.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, House, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { type Member, type Place } from "./model";
+import { idToken } from "./session";
+
+const api = import.meta.env.VITE_API || "/api";
+type List = { v: number; people: Member[] };
+type Change = Pick<Member, "status" | "role" | "site">;
+
+/** Everyone in the group, polled every 5 s. An unchanged list costs a few bytes. */
+export function usePeople(on: boolean) {
+  const [list, setList] = useState<Member[] | null>(null);
+  const version = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    async function load() {
+      try {
+        const token = await idToken();
+        if (!token) return;
+        const q = version.current === undefined ? "" : "?v=" + version.current;
+        const res = await fetch(api + "/people" + q, {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok || !live) return;
+        const data: List | { v: number; same: true } = await res.json();
+        version.current = data.v;
+        if (!("same" in data)) setList(data.people);
+      } catch {}
+    }
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [on]);
+  const update = (next: List) => {
+    version.current = next.v;
+    setList(next.people);
+  };
+  return [list, update] as const;
+}
+
+export function People({
+  list,
+  me,
+  sites,
+  update,
+}: {
+  list: Member[] | null;
+  me: Member;
+  sites: Place[];
+  update: (next: List) => void;
+}) {
+  const [busy, setBusy] = useState("");
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [shelters, setShelters] = useState<Record<string, string>>({});
+  async function change(p: Member, x: Change) {
+    setBusy(p.sub);
+    setProblems((old) => ({ ...old, [p.sub]: "" }));
+    try {
+      const token = await idToken();
+      const res = await fetch(api + "/people/" + p.sub, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ ...x, v: p.v }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const body = await res.json();
+      if (res.ok) update(body);
+      else setProblems((old) => ({ ...old, [p.sub]: body.error }));
+    } catch {
+      setProblems((old) => ({ ...old, [p.sub]: "No answer. Check your connection and try again." }));
+    }
+    setBusy("");
+  }
+  if (!list) return <p role="status">Loading people…</p>;
+  const site = (p: Member) => p.site ?? shelters[p.sub] ?? sites[0]?.id;
+  const role = (p: Member) =>
+    p.role === "Shelter"
+      ? "Shelter staff · " + (sites.find((s) => s.id === p.site)?.name ?? p.site)
+      : p.role;
+  const group = (status: Member["status"]) => list.filter((p) => p.status === status);
+  const row = (p: Member, actions: ReactNode) => (
+    <article key={p.sub} className="person">
+      <div className="who">
+        <span className="initial">{p.name[0]}</span>
+        <span>
+          <b>{p.name}</b>
+          <small>{p.email}</small>
+          {p.status !== "pending" && <small>{role(p)}</small>}
+        </span>
+      </div>
+      <fieldset className="actions" disabled={busy === p.sub} aria-label={"Access for " + p.name}>
+        {actions}
+      </fieldset>
+      {problems[p.sub] && (
+        <p className="error" role="alert">
+          {problems[p.sub]}
+        </p>
+      )}
+    </article>
+  );
+  const waiting = group("pending"),
+    off = group("suspended");
+  return (
+    <div className="people">
+      <section className="panel">
+        <div className="heading">
+          <h2>
+            New volunteers <span className="count">{waiting.length}</span>
+          </h2>
+        </div>
+        {!waiting.length && <p className="empty">No one is waiting for approval.</p>}
+        {waiting.map((p) =>
+          row(
+            p,
+            <>
+              <button className="primary" onClick={() => change(p, { status: "approved", role: "Volunteer" })}>
+                <Check /> Approve
+              </button>
+              <label>
+                Shelter
+                <select
+                  value={site(p)}
+                  onChange={(e) => setShelters((old) => ({ ...old, [p.sub]: e.target.value }))}
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="secondary"
+                onClick={() => change(p, { status: "approved", role: "Shelter", site: site(p) })}
+              >
+                <House /> Approve as shelter staff
+              </button>
+              <button onClick={() => change(p, { status: "suspended", role: p.role })}>
+                <UserX /> Decline
+              </button>
+            </>,
+          ),
+        )}
+      </section>
+      <section className="panel">
+        <div className="heading">
+          <h2>
+            Approved <span className="count">{group("approved").length}</span>
+          </h2>
+        </div>
+        {group("approved").map((p) =>
+          row(
+            p,
+            p.sub === me.sub ? (
+              <small>You</small>
+            ) : (
+              <>
+                {p.role !== "Coordinator" && (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      if (confirm("Make " + p.name + " a coordinator? They can approve people and manage every run."))
+                        change(p, { status: "approved", role: "Coordinator" });
+                    }}
+                  >
+                    <ShieldCheck /> Make coordinator
+                  </button>
+                )}
+                <button onClick={() => change(p, { status: "suspended", role: p.role, site: p.site })}>
+                  <UserX /> Suspend
+                </button>
+              </>
+            ),
+          ),
+        )}
+      </section>
+      {off.length > 0 && (
+        <section className="panel">
+          <div className="heading">
+            <h2>
+              Access turned off <span className="count">{off.length}</span>
+            </h2>
+          </div>
+          {off.map((p) =>
+            row(
+              p,
+              <button className="secondary" onClick={() => change(p, { status: "approved", role: p.role, site: p.site })}>
+                <UserCheck /> Turn access back on
+              </button>,
+            ),
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

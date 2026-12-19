@@ -10,14 +10,14 @@ type Plan = Awaited<ReturnType<typeof roadPlan>>;
 const standalone = location.protocol === "file:" || location.pathname.endsWith("/practice.html");
 const demo = standalone || new URLSearchParams(location.search).has("practice");
 
-export function RideMap({ points, hi, pickup = true }: {
-  points: Place[]; hi: boolean; pickup?: boolean;
+export function RideMap({ points, hi, pickup = true, roads = true }: {
+  points: Place[]; hi: boolean; pickup?: boolean; roads?: boolean;
 }) {
   // Board polling replaces objects even when the displayed route hasn't changed.
-  return <RouteView key={JSON.stringify([points, pickup])} points={points} hi={hi} pickup={pickup} />;
+  return <RouteView key={JSON.stringify([points, pickup])} points={points} hi={hi} pickup={pickup} roads={roads} />;
 }
 
-function RouteView({points, hi, pickup}: {points: Place[]; hi: boolean; pickup: boolean}) {
+function RouteView({points, hi, pickup, roads}: {points: Place[]; hi: boolean; pickup: boolean; roads: boolean}) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const reset = useRef(() => {});
@@ -27,7 +27,8 @@ function RouteView({points, hi, pickup}: {points: Place[]; hi: boolean; pickup: 
   const [loaded, setLoaded] = useState(false);
   const [missing, setMissing] = useState(false);
   const [mode, setMode] = useState(travel);
-  const route = points.length > 1 && !demo;
+  // Road routes are paid Amazon calls, so the API serves them only to approved people.
+  const route = points.length > 1 && !demo && roads;
   // RouteView remounts for a new set of stops, not for each board refresh.
   const [itinerary] = useState(points);
   useEffect(() => {

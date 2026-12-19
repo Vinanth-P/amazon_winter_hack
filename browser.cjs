@@ -377,6 +377,31 @@ const { chromium } = require("playwright-core"),
   await btn(receipt, "Copy link").waitFor();
   await shot(c, "receipt");
   await btn(receipt, "Close").click();
+  // Anyone can sign up with an emailed code, then waits for a coordinator.
+  const email = "new" + Date.now() + "@example.com";
+  const joiner = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  joiner.on("pageerror", (e) => errors.push(e.message));
+  await joiner.goto(base + "/?signin");
+  await btn(joiner.getByRole("dialog"), "New here? Create account").click();
+  const create = joiner.getByRole("dialog", { name: "Create account" });
+  await create.getByLabel("Name").fill("Nisha");
+  await create.getByLabel("Email").fill(email);
+  await create.getByLabel("Password", { exact: true }).fill("warm-hands");
+  await btn(create, "Create account").click();
+  const confirmEmail = joiner.getByRole("dialog", { name: "Confirm email" });
+  await confirmEmail.getByText(email, { exact: false }).waitFor();
+  const mail = await (await fetch(idp + "mailbox")).json();
+  await confirmEmail
+    .getByLabel("6-digit code")
+    .fill(mail.filter((x) => x.to === email).at(-1).code);
+  await btn(confirmEmail, "Confirm email").click();
+  await joiner.getByText("Waiting for a coordinator to approve you").waitFor();
+  assert.equal(await joiner.getByText("Claim pickup").count(), 0);
+  await m.getByRole("button", { name: /^People/ }).click();
+  await btn(m.locator(".person").filter({ hasText: email }), "Approve").click();
+  await joiner.getByText("Claim pickup").first().waitFor({ timeout: 5000 });
+  await joiner.close();
+  console.log("PASS sign-up with an emailed code waits for approval, then can claim");
   // A session the API no longer accepts sends the person back to sign in.
   await w.evaluate(() => {
     const s = JSON.parse(sessionStorage.getItem("blanket-session"));
