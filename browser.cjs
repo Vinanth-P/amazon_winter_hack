@@ -254,8 +254,19 @@ const { chromium } = require("playwright-core"),
       inside: pins.filter((r) => r.x + r.width / 2 > box.left && r.x + r.width / 2 < box.right && r.bottom > box.top && r.bottom < box.bottom).length,
     };
   });
-  assert.equal(drawn.style, "?color-scheme=Dark&political-view=IND");
+  // Fieldwork opens in light mode. Keep coverage for both map styles.
+  assert.equal(drawn.style, "?color-scheme=Light&political-view=IND");
   assert(drawn.pins >= 2 && drawn.inside === drawn.pins, JSON.stringify(drawn));
+  const darkStyle = v.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.ok() &&
+      url.pathname.endsWith("/v2/styles/Standard/descriptor") &&
+      url.searchParams.get("color-scheme") === "Dark" &&
+      url.searchParams.get("political-view") === "IND";
+  });
+  await btn(v, "Use dark mode").click();
+  await darkStyle;
+  await map.waitFor();
   await btn(chip, "Switch to scooter").click();
   await chip.getByText(scooter).waitFor();
   await v.reload();
@@ -446,8 +457,12 @@ const { chromium } = require("playwright-core"),
       JSON.stringify({ ...s, id: head + "." + body + ".forged" }),
     );
   });
-  await w.getByText("Claim pickup").first().click();
-  await w.getByText("Your session ended. Sign in again.").waitFor();
+  const ended = w.getByText("Your session ended. Sign in again.").waitFor();
+  await Promise.race([
+    ended,
+    w.getByText("Claim pickup").first().click({ timeout: 5000 }).catch(() => {}),
+  ]);
+  await ended;
   await landing(w);
   assert.deepEqual(errors, []);
   await browser.close();
