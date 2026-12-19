@@ -116,6 +116,7 @@ const Tracker = lazy(() => import("./track").then((m) => ({ default: m.Tracker }
 import { api, groupId, groupUrl, invalidGroup } from "./scope";
 import { useNotifications, NotificationCenter } from "./notifications";
 import "./notifications.css";
+import "./fieldwork.css";
 const GroupPicker = lazy(() => import("./groups").then(m => ({default: m.GroupPicker})));
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
@@ -1472,30 +1473,30 @@ function App({
                   },
                 )}
               </div>
-              {priority && (
-                <button
-                  className="dispatchPriority"
-                  data-kind={priority.kind}
-                  onClick={() => {
-                    if (priority.kind === "urgent" || priority.kind === "open")
-                      open("Place details", priority.id);
-                    else open("Run details", priority.id);
-                  }}
-                >
-                  <span className="priorityFlag">
-                    {priority.kind === "reroute" ? <Route /> : priority.kind === "covered" ? <PackageCheck /> : <HandHeart />}
-                    {{reroute:"Needs a stop",urgent:"Urgent",covered:"Covered",arrived:"At shelter",open:"Open request"}[priority.kind]}
-                  </span>
-                  <span className="priorityMessage" aria-live="polite">
-                    <strong>{priority.title}</strong>
-                    <span>{priority.detail}</span>
-                  </span>
-                  <span className="priorityAction">
-                    {priority.kind === "urgent" || priority.kind === "open" ? "View request" : "Review run"} <ArrowRight />
-                  </span>
-                </button>
-              )}
               <div className="dashboard">
+                {priority && (
+                  <button
+                    className="dispatchPriority"
+                    data-kind={priority.kind}
+                    onClick={() => {
+                      if (priority.kind === "urgent" || priority.kind === "open")
+                        open("Place details", priority.id);
+                      else open("Run details", priority.id);
+                    }}
+                  >
+                    <span className="priorityFlag" aria-hidden="true">
+                      {priority.kind === "reroute" ? <Route /> : priority.kind === "covered" ? <PackageCheck /> : <HandHeart />}
+                    </span>
+                    <span className="priorityMessage" aria-live="polite">
+                      <span className="priorityKicker">{{reroute:"Needs a stop",urgent:"Urgent",covered:"Covered",arrived:"At shelter",open:"Open request"}[priority.kind]}</span>
+                      <strong>{priority.title}</strong>
+                      <span>{priority.detail}</span>
+                    </span>
+                    <span className="priorityAction">
+                      {priority.kind === "urgent" || priority.kind === "open" ? "View request" : "Review run"} <ArrowRight />
+                    </span>
+                  </button>
+                )}
                 {points.length || sites.length ? <Suspense fallback={<section className="panel map" />}><Delhi
                   s={s}
                   positions={positions}
@@ -2093,4 +2094,11 @@ function Workspace() {
     />
   );
 }
-createRoot(document.getElementById("root")!).render(<Workspace />);
+const root = createRoot(document.getElementById("root")!);
+if (new URLSearchParams(location.search).has("styles")) {
+  import("./CoordinatorStyles").then(({ CoordinatorStyles }) =>
+    root.render(<CoordinatorStyles />),
+  );
+} else {
+  root.render(<Workspace />);
+}

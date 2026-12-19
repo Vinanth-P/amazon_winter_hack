@@ -5,29 +5,14 @@
 }
 
 .front {
-  --sky: #315ea6;
-  --orb: #ffebbb;
+  --sky: #445e45;
+  --orb: #e8c789;
   --land-pad: max(5.8vw, (100vw - 1330px)/2);
-  background: #0a162c;
-  --surface: #10213d;
-  --paper: #0a162c;
-  --line: #253857;
-  --muted: #b2c3dd;
-  --action: #ffbf69;
-  --on-action: #162039;
-  --hover: #ffcf8d;
+  background: var(--paper);
 }
 [data-theme="day"] .front {
-  --sky: #a2ceff;
-  --orb: #ffbe55;
-  --action: #164fae;
-  --on-action: white;
-  --hover: #113a8d;
-  background: #f3f8ff;
-  --surface: white;
-  --paper: #f3f8ff;
-  --line: #d4e1f2;
-  --muted: #465e7b;
+  --sky: #e4dfbd;
+  --orb: #d9a954;
 }
 .front .landBar {
   position: sticky;
@@ -108,7 +93,7 @@
 .front .receiptDemo h2 {font-size:clamp(32px,3vw,50px);line-height:1.1}
 .receiptDemo > div > p {font-size:17px;max-width:42ch;margin-top:18px}
 .front :is(.roles,.flow,.proof) {max-width:none}
-.front .shade {background:#020b1bbb;backdrop-filter:blur(9px)}
+.front .shade {background:#122b20a8;backdrop-filter:blur(9px)}
 .front .signIn {border-radius:24px;border:1px solid var(--line);width:min(94vw,490px);background:var(--surface)}
 .signIn .heading {padding:22px 26px 0;border:0;justify-content:space-between}
 .signIn .heading h2 {font-size:26px}

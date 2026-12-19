@@ -143,21 +143,17 @@ export default function Delhi({
       ),
     );
   if (!stops && layer !== "Collections")
-    sites.filter((p) => layer !== "Shelters" || p.kind !== "street").forEach((p) =>
+    sites.filter((p) => layer !== "Shelters" || p.kind !== "street").forEach((p) => {
+      const needs = s.needs.filter((n) => n.site === p.id);
+      const urgent = needs.some((n) => n.urgent && n.q > incoming(s, n.id));
       marker(
         p,
-        p.kind === "street" ? "street" : "home",
+        p.kind === "street" ? "street" : urgent ? "home urgentShelter" : "home",
         p.kind === "street" ? <MapPinCheck /> : <Heart size={17} fill="currentColor" />,
-        p.name +
-          " · " +
-          sum(
-            s.needs
-              .filter((n) => n.site === p.id)
-              .map((n) => n.q - incoming(s, n.id)),
-          ) +
-          " needed",
-      ),
-    );
+        p.name + " · " + sum(needs.map((n) => n.q - incoming(s, n.id))) +
+          " needed" + (urgent ? " · Urgent" : ""),
+      );
+    });
   if (layer === "All")
     for (const r of reports)
       pins.push({

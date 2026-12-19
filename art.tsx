@@ -1,29 +1,9 @@
 // Original vector artwork for the Delhi network.
 export function Emblem() {
   return (
-    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
-      <path
-        d="M8 26 39 15l4 16c1 3-1 6-4 7l-24 7C6 47 1 34 8 26"
-        fill="#3285ec"
-      />
-      <path
-        d="m10 16 27-8 5 13c1 4-1 6-4 7l-25 8C4 38 0 21 10 16"
-        fill="#76c3ff"
-        stroke="#0d2036"
-        strokeWidth="2"
-      />
-      <path
-        d="M9 10 32 3c11-3 15 12 6 15l-24 8C4 29-1 14 9 10Z"
-        fill="#f1faff"
-        stroke="#0d2036"
-        strokeWidth="2"
-      />
-      <path
-        d="M14 25c7-3 4-16-4-15m-1 6c-2 4 5 6 4 2M20 30l17-5m-15 13 16-5"
-        stroke="#0d2036"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-      />
+    <svg className="emblem" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <path d="M5 9 18 3l13 6-13 6z" fill="currentColor"/>
+      <path d="M5 9q-5 4 0 8l13 6 13-6q4-4 0-8M5 17q-5 4 0 8l13 6 13-6q4-4 0-8"/>
     </svg>
   );
 }

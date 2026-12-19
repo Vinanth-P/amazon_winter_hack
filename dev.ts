@@ -103,11 +103,17 @@ async function maps(req: IncomingMessage, res: ServerResponse) {
               attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
             },
           },
-          layers: [{ id: "streets", type: "raster", source: "streets" }],
+          layers: [{
+            id: "streets", type: "raster", source: "streets",
+            paint: {
+              "raster-saturation": light ? -0.35 : -0.6,
+              "raster-brightness-max": light ? 1 : 0.54,
+            },
+          }],
         } : {
           version: 8,
           sources: {},
-          layers: [{ id: "land", type: "background", paint: { "background-color": light ? "#eef2f7" : "#0b1424" } }],
+          layers: [{ id: "land", type: "background", paint: { "background-color": light ? "#e9eee1" : "#202f26" } }],
         }),
       ),
     };

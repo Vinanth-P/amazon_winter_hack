@@ -25,7 +25,7 @@ const script = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
 writeFileSync(
   "dist/practice.html",
   `<!doctype html>
-<html lang="en" data-theme="night"><head>
+<html lang="en" data-theme="day"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; img-src data:; font-src data:; object-src 'none'; base-uri 'none'">
 <title>Blanket Run · Practice</title>

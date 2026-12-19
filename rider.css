@@ -1,14 +1,7 @@
 .regularWorkspace { display: contents; }
 .rider {
-  --paper:#09152a; --surface:#10223e; --raised:#192e4e; --line:#263e60;
-  --field:#40597c; --muted:#aac0db; --selected:#17365b; --accent:#83caff;
-  --action:#ffbf60; --on-action:#162137; --hover:#ffd18e;
   --bar:76px; --inset:clamp(20px,2vw,32px);
   background:var(--paper); min-height:100dvh;
-}
-[data-theme=day] .rider {
-  --paper:#f4f7fc; --surface:#fff; --raised:#edf3fc; --field:#c1d0e5; --muted:#50617c;
-  --line:#d5dfed; --accent:#174fb0; --selected:#e1edff; --action:#1556c7; --on-action:#fff; --hover:#16469b;
 }
 .riderBar,.riderBrand,.riderTabs,.riderControls,.riderHeading,.offerTop,.offerLinks,.mapsOut,
 .rideKicker,.introCopy>small,.rideFallback ol,.mapDistance,.offerStops li,.offerLinks a {
@@ -51,7 +44,7 @@
   box-shadow:0 4px 12px #0006;
 }
 .ridePin [data-letter]::after {content:attr(data-letter);font:750 15px "Inter Variable",system-ui,sans-serif;transform:rotate(45deg)}
-.dropPin [data-letter] {background:#ff7a6b;color:#fff}
+.dropPin [data-letter] {background:#a56837;color:#fff}
 .donePin [data-letter] {background:var(--success);color:var(--paper)}
 .mapKeys,.mapDistance {position:absolute;z-index:2}
 .mapKeys {top:20px;right:20px;display:grid;gap:8px}
