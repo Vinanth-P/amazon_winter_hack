@@ -22,7 +22,7 @@ async function exercise(browser) {
   p.on("pageerror", e => errors.push(e.message));
   let sends = 0;
   p.on("request", r => {
-    if (r.url().includes("/api/beacons/") && r.method() === "POST" && r.postDataJSON()?.data) sends++;
+    if (r.url().includes("/api/positions/") && r.method() === "POST" && !r.postDataJSON()?.stop) sends++;
   });
   await c.addInitScript(() => { window.confirm = () => true; });
   await sign(c, "Coordinator", "Ananya Singh");
@@ -82,7 +82,6 @@ async function exercise(browser) {
     mins=n;
     if(i===0) {
       await p.locator(".meDot[data-heading]").waitFor();
-      assert.equal(sends,0);
       await p.waitForTimeout(600);
       await p.mouse.move(160,192);
       await p.mouse.down();
@@ -97,7 +96,7 @@ async function exercise(browser) {
   const sorted = times.slice().sort((a,b) => a-b);
   console.log("GPS marker p95 over 20 simulated fixes", Math.round(sorted[18]), "ms");
   assert(sorted[18]<300);
-  assert.equal(sends,0);
+  assert(sends>0);
   await p.evaluate(t => window.fix([77.21575,28.644], t),at+20*35000);
   await p.waitForTimeout(450);
   assert.equal(await p.locator(".arrivedHere").count(),0);
@@ -112,9 +111,9 @@ async function exercise(browser) {
   await btn(p, "Start GPS").click();
   await p.waitForFunction(() => window.hasWatch());
   await p.evaluate(point => window.fix(point, Date.now()),route[0]);
-  await btn(p,"Share live location").click();
-  await p.getByLabel("Private location link").waitFor();
-  await p.waitForTimeout(1500);
+  await btn(p,"Share trip").click();
+  await p.getByLabel("Live trip link").waitFor();
+  await p.waitForTimeout(1000);
   assert(sends>0);
   await p.evaluate(() => window.hiddenForTest(true));
   await p.waitForFunction(() => !window.hasWatch());
@@ -124,7 +123,7 @@ async function exercise(browser) {
   const start = Date.now();
   await p.evaluate(() => window.hiddenForTest(false));
   await p.waitForFunction(() => window.hasWatch());
-  const resumed = p.waitForResponse(r=>r.url().includes("/api/beacons/") && r.request().method()==="POST" && r.ok() && !!r.request().postDataJSON()?.data,{timeout:9500});
+  const resumed = p.waitForResponse(r=>r.url().includes("/api/positions/") && r.request().method()==="POST" && r.ok() && !r.request().postDataJSON()?.stop,{timeout:9500});
   await p.evaluate(point => window.fix(point, Date.now()),route[1]);
   await resumed;
   assert(Date.now()-start<10000);

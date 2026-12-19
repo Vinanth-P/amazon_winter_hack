@@ -234,14 +234,13 @@ async function login(p, role, name) {
       "PASS run invitation, partner acceptance, chat, dial link, sole carrier controls and unavailable router fallback",
     );
     await btn(a, "Start GPS").click();
-    await btn(a, "Share live location").click();
-    const link = await a.getByLabel("Private location link").inputValue();
+    await btn(a, "Share trip").click();
+    const link = await a.getByLabel("Live trip link").inputValue();
+    assert(link.includes("?follow=") && !link.includes("#"), link);
     const follower = await tab();
     await follower.goto(link);
-    await follower.getByText("28.65112, 77.19034").waitFor();
-    await btn(follower, "Show on street map").click();
-    await follower.locator(".streetPin").waitFor();
-    await delay(4000);
+    await follower.locator('.liveRunDot[data-lat="28.65112"]').waitFor();
+    await follower.getByText(/On the way to Paharganj Shelter/).waitFor();
     await a
       .context()
       .setGeolocation({
@@ -249,11 +248,13 @@ async function login(p, role, name) {
         longitude: 77.19119,
         accuracy: 10,
       });
-    await follower.getByText("28.65172, 77.19119").waitFor({ timeout: 30000 });
+    await follower
+      .locator('.liveRunDot[data-lat="28.65172"]')
+      .waitFor({ timeout: 15000 });
     await btn(a, "Stop sharing").click();
-    await follower.getByText(/No recent position/).waitFor();
+    await follower.getByRole("heading", { name: "This trip has ended" }).waitFor();
     console.log(
-      "PASS two simulated GPS fixes decrypted across browsers, then explicit revocation",
+      "PASS two simulated GPS fixes followed across browsers, then explicit revocation",
     );
     const h = await tab();
     await login(h, "Shelter", "Paharganj Shelter");

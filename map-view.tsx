@@ -21,6 +21,9 @@ export type Pin = {
   body?: ReactNode;
   tip?: "top" | "bottom";
   anchor?: "center" | "bottom";
+  data?: Record<string, string | undefined>;
+  style?: Record<string, string>;
+  live?: boolean;
   onClick?: () => void;
 };
 export type Line = {
@@ -271,7 +274,9 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
     }
   }, [dark, state]);
 
-  const sig = JSON.stringify(pins.map((p) => [p.lat, p.lng, p.label, p.className, p.anchor, !!p.onClick]));
+  const sig = JSON.stringify(
+    pins.map((p) => [p.lat, p.lng, p.label, p.className, p.anchor, p.data, p.style, !!p.onClick]),
+  );
   useEffect(() => {
     const m = map.current;
     if (!m) return;
@@ -279,6 +284,12 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
       const el = document.createElement("div");
       el.className = "mapPin " + p.className;
       el.setAttribute("aria-label", p.label);
+      if (p.data)
+        for (const [k, v] of Object.entries(p.data))
+          if (v !== undefined) el.dataset[k] = v;
+      if (p.style)
+        for (const [k, v] of Object.entries(p.style))
+          el.style.setProperty(k, v);
       el.role = p.onClick ? "button" : "img";
       if (p.onClick) {
         el.tabIndex = 0;
@@ -319,7 +330,8 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
   }, [me?.lat, me?.lng, me?.accuracy, me?.heading, follow, hi]);
 
   const path = JSON.stringify(lines);
-  const bounds = JSON.stringify([pins.map((p) => [p.lat, p.lng]), fit]);
+  const framePins = fit?.length ? pins.filter((p) => !p.live) : pins;
+  const bounds = JSON.stringify([framePins.map((p) => [p.lat, p.lng]), fit]);
   useEffect(labels, [hi]);
   useEffect(draw, [path]);
   useEffect(() => {

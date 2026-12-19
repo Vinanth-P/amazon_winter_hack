@@ -5,7 +5,26 @@ import type { Keys } from "./map-view";
 import { chooseTravel, roadPlan, travel } from "./roads";
 import type { Place } from "./model";
 import { hindi } from "./volunteer";
-import { arrived, fresh, left, reroute, track, type Fix, type Guide, type Point } from "./gps";
+import { arrived, fresh, left, meters, reroute, track, type Fix, type Guide, type Point } from "./gps";
+import { progressAlong } from "./positions";
+import { idToken } from "./session";
+
+const api = import.meta.env.VITE_API || "/api";
+
+async function postLivePosition(runId: string, body: object, signal?: AbortSignal) {
+  const token = await idToken();
+  if (!token || signal?.aborted) return;
+  await fetch(api + "/positions/" + runId, {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
+    keepalive: true,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + token,
+    },
+  });
+}
 
 type Plan = Awaited<ReturnType<typeof roadPlan>>;
 type Gps = "idle" | "finding" | "on" | "weak" | "lost" | "denied" | "off";
@@ -158,18 +177,112 @@ export function useLive(leg: Leg | undefined) {
     };
   }, [run, visible]);
 
+  const togo = plan && guide.dot ? left(plan.path, plan.minutes, guide.dot) : undefined;
+  const sent = useRef<{ run: string; lat: number; lng: number; postedAt: number } | null>(null);
+  const pausedAt = useRef(0);
+  const latestPos = useRef<{ leg?: Leg; pos?: Fix; togo?: ReturnType<typeof left>; planKm?: number }>({});
+  latestPos.current = {
+    leg,
+    pos: guide.dot ?? guide.fix,
+    togo,
+    planKm: plan ? Number(plan.km) : undefined,
+  };
+  const pushRef = useRef<() => void>(null);
+
+  useEffect(() => {
+    if (demo || !active || !leg) {
+      pushRef.current = null;
+      return;
+    }
+    if (!visible) {
+      pausedAt.current = latestPos.current.pos?.at ?? 0;
+      sent.current = null;
+      pushRef.current = null;
+      return;
+    }
+    const ac = new AbortController();
+    let busy = false,
+      queued = false;
+    const push = () => {
+      if (ac.signal.aborted || document.hidden) return;
+      if (busy) {
+        queued = true;
+        return;
+      }
+      const { leg: cur, pos, togo: rem, planKm } = latestPos.current;
+      if (!cur || !pos) return;
+      if (pausedAt.current && pos.at <= pausedAt.current) return;
+      const prev = sent.current;
+      const now = Date.now();
+      const first = !prev || prev.run !== cur.run;
+      const moved = !first && meters(prev, pos) >= 25;
+      const due = !first && now - prev.postedAt >= 5000;
+      if (!first && !moved && !due) return;
+      const fallback = progressAlong(cur.from, cur.to, pos);
+      const km = rem ? Math.round(rem.km * 10) / 10 : fallback.km;
+      const minutes = rem ? rem.minutes : fallback.minutes;
+      const pct =
+        rem && planKm
+          ? Math.max(0, Math.min(100, Math.round((1 - rem.km / planKm) * 100)))
+          : fallback.pct;
+      pausedAt.current = 0;
+      busy = true;
+      sent.current = { run: cur.run, lat: pos.lat, lng: pos.lng, postedAt: now };
+      postLivePosition(
+        cur.run,
+        {
+          lat: pos.lat,
+          lng: pos.lng,
+          accuracy: pos.accuracy,
+          ...(Number.isFinite(pos.heading) && { heading: pos.heading }),
+          at: pos.at,
+          minutes,
+          km,
+          pct,
+          stopId: cur.id,
+        },
+        ac.signal,
+      )
+        .catch(() => {})
+        .finally(() => {
+          busy = false;
+          if (queued && !ac.signal.aborted) {
+            queued = false;
+            push();
+          }
+        });
+    };
+    pushRef.current = push;
+    push();
+    const timer = window.setInterval(push, 5000);
+    return () => {
+      ac.abort();
+      clearInterval(timer);
+      pushRef.current = null;
+    };
+  }, [leg?.run, active, visible]);
+
+  useEffect(() => {
+    pushRef.current?.();
+  }, [guide.dot?.lat, guide.dot?.lng, guide.dot?.at, leg?.id]);
+
   function route(mode: Ride["mode"], from: Point) {
     if (leg) set({ ...ride, mode, failed: false, plan: undefined, request: { from, to: leg.to } });
   }
 
   return {
     leg, plan, failed, mode, gps, active,
-    togo: plan && guide.dot ? left(plan.path, plan.minutes, guide.dot) : undefined,
+    togo,
     dot: guide.dot,
     fix: guide.fix,
     arrived: arrived(guide),
     toggle: () => {
       if (!active) return set({ ...ride, gps: navigator.geolocation ? "finding" : "off" });
+      if (leg && !demo) {
+        sent.current = null;
+        pausedAt.current = 0;
+        postLivePosition(leg.run, { stop: true }).catch(() => {});
+      }
       set({ ...ride, gps: "idle", guide: fresh, failed: false, plan: undefined,
         request: leg && { from: leg.from, to: leg.to } });
     },

@@ -4,6 +4,7 @@ import { Moon, Sun } from "lucide-react";
 import { Emblem } from "./art";
 import { journey, trackingCode } from "./journey";
 import type { Board, Bundle, Report } from "./model";
+import type { Position } from "./positions";
 import { idToken } from "./session";
 
 export const demoBoard = !!import.meta.env.VITE_COGNITO_ENDPOINT && import.meta.env.VITE_EMPTY_BOARD !== "1";
@@ -52,6 +53,43 @@ export function useReports(enabled: boolean, recheck: () => void) {
   }, [enabled, revision, recheck]);
   const now = Date.now();
   return { reports: enabled && !unavailable ? list.filter((r) => r.until > now) : [], reload, unavailable };
+}
+
+export function usePositions(enabled: boolean) {
+  const [list, setList] = useState<Position[]>([]);
+  useEffect(() => {
+    if (!enabled) {
+      setList([]);
+      return;
+    }
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const token = await idToken();
+        if (!token || controller.signal.aborted) return;
+        const res = await fetch((import.meta.env.VITE_API || "/api") + "/positions", {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (res.status === 401 || res.status === 403) {
+          setList([]);
+          return;
+        }
+        if (!res.ok) return;
+        const data: { positions?: Position[] } = await res.json();
+        if (!controller.signal.aborted && Array.isArray(data.positions))
+          setList(data.positions);
+      } catch {}
+    }
+    load();
+    const timer = setInterval(load, 2000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [enabled]);
+  return enabled ? list : [];
 }
 
 export const when = (t: number, withDate = false) =>

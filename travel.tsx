@@ -1,10 +1,12 @@
-import { useState, useEffect, useRef } from "react";
-import { LocateFixed, Users, Phone, Send, Copy } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Share2, Users, Phone, Send, Copy, Heart, Warehouse } from "lucide-react";
 import { Brand, useThemeButton, when } from "./parts";
 import { type Run, type Board } from "./model";
 import { companions } from "./roads";
-import { MiniMap } from "./street";
-import { seal, unseal, makeSecret, type Fix } from "./positions";
+import { MapView } from "./street";
+import type { Line, Pin } from "./map-view";
+import { isStale } from "./positions";
+import { quantityText } from "./journey";
 import { hindiEvent } from "./volunteer";
 import { idToken } from "./session";
 
@@ -172,218 +174,265 @@ export function Team({
   );
 }
 
-async function upload(id: string, data: string | null, allowed?: () => boolean) {
-  const token = await idToken();
-  if (data !== null && !allowed?.()) return;
-  if (!token) throw Error("Sign in again");
-  const response = await fetch(api + "/beacons/" + id, {
-    method: "POST",
-    body: JSON.stringify({ data }),
-    signal: AbortSignal.timeout(8000),
-    keepalive: true,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + token,
-    },
-  });
-  if (!response.ok) throw Error("Unable to update");
-}
-
 const words = {
-  waiting: ["Waiting for a location fix…", "लोकेशन का इंतज़ार है…"],
-  failed: ["Update failed. Retrying while this page is open.", "अपडेट नहीं हुआ। पेज खुला रहने पर फिर कोशिश करेंगे।"],
-  copied: ["Location link copied", "लोकेशन लिंक कॉपी हुआ"],
-  copy: ["Select and copy the private link.", "निजी लिंक चुनकर कॉपी करें।"],
-  secure: ["Location sharing needs HTTPS or localhost.", "लोकेशन साझा करने के लिए HTTPS या localhost चाहिए।"],
+  failed: ["Could not update share link. Try again.", "साझा लिंक अपडेट नहीं हुआ। फिर कोशिश करें।"],
+  copied: ["Trip link copied", "यात्रा लिंक कॉपी हुआ"],
+  copy: ["Select and copy the trip link.", "यात्रा लिंक चुनकर कॉपी करें।"],
+  stopped: ["Link stopped working.", "लिंक बंद हो गया है।"],
 };
 
-export function Share({ id, fix, hi }: { id: string; fix?: Fix; hi: boolean }) {
-  const [secret, enable] = useState(""),
-    [note, tell] = useState<keyof typeof words | number>(),
-    [ready, set] = useState(false);
-  const seq = useRef(Promise.resolve());
-  const latest = useRef(fix);
-  latest.current = fix;
-  const link =
-    location.origin + location.pathname + "?follow=" + id + "#" + secret;
-  useEffect(() => {
-    if (!secret) return;
-    let live = true,
-      session = 0,
-      sent = 0,
-      posted = 0;
-    const began = Date.now();
-    const end = () => {
-      live = false;
-      enable("");
-      set(false);
-    };
-    const post = async () => {
-      if (!live || document.hidden) return;
-      if (Date.now() - began >= 30 * 60000) return end();
-      const f = latest.current;
-      if (f && f.at !== sent && Date.now() - posted >= 4000) {
-        const current = session;
-        const allowed = () => live && !document.hidden && session === current && Date.now() - began < 30 * 60000;
-        posted = Date.now();
-        try {
-          const data = await seal(secret, id, { lat: f.lat, lng: f.lng, accuracy: f.accuracy, at: f.at });
-          if (!allowed()) return;
-          seq.current = seq.current
-            .catch(() => {})
-            .then(() => upload(id, data, allowed));
-          await seq.current;
-          if (allowed()) {
-            sent = f.at;
-            set(true);
-            tell(f.at);
-          }
-        } catch {
-          if (allowed()) tell("failed");
-        }
-      }
-    };
-    const visibility = () => {
-      session++;
-      if (document.hidden) sent = latest.current?.at ?? 0;
-      else {
-        posted = 0;
-        tell("waiting");
-        post();
-      }
-    };
-    const timer = window.setInterval(post, 1000);
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("pagehide", end);
-    post();
-    return () => {
-      live = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("pagehide", end);
-      seq.current = seq.current
-        .catch(() => {})
-        .then(() => upload(id, null))
-        .catch(() => {});
-    };
-  }, [secret, id]);
+export function Share({ id, hi, gpsOn }: { id: string; hi: boolean; gpsOn?: boolean }) {
+  const [token, setToken] = useState(""),
+    [busy, setBusy] = useState(false),
+    [note, tell] = useState<keyof typeof words | "">("");
+  const link = token ? location.origin + location.pathname + "?follow=" + token : "";
   const t = (en: string, hindiText: string) => (hi ? hindiText : en);
+
+  async function start() {
+    setBusy(true);
+    tell("");
+    try {
+      const auth = await idToken();
+      if (!auth) throw Error();
+      const res = await fetch(api + "/runs/" + id + "/share", {
+        method: "POST",
+        body: "{}",
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + auth,
+        },
+      });
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      setToken(data.token);
+      const url = location.origin + location.pathname + "?follow=" + data.token;
+      if (typeof navigator.share === "function") {
+        navigator
+          .share({
+            title: t("Blanket Run · Live trip", "Blanket Run · लाइव यात्रा"),
+            url,
+          })
+          .catch(() => {});
+      }
+    } catch {
+      tell("failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke() {
+    setBusy(true);
+    try {
+      const auth = await idToken();
+      if (!auth) throw Error();
+      const res = await fetch(api + "/runs/" + id + "/share", {
+        method: "POST",
+        body: JSON.stringify({ revoke: true }),
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + auth,
+        },
+      });
+      if (!res.ok) throw Error();
+      setToken("");
+      tell("stopped");
+    } catch {
+      tell("failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="tripTools">
-      {secret ? (
+      {token ? (
         <>
-          <button
-            className="secondary"
-            onClick={() => {
-              enable("");
-              set(false);
-            }}
-          >
-            {t("Stop sharing", "साझा करना बंद करें")}
-          </button>
-          {ready && (
-            <>
-              <input
-                aria-label={t("Private location link", "निजी लोकेशन लिंक")}
-                readOnly
-                value={link}
-                onFocus={(e) => e.target.select()}
-              />
-              <button
-                className="textLink"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(link);
-                    tell("copied");
-                  } catch {
-                    tell("copy");
-                  }
-                }}
-              >
-                <Copy /> {t("Copy location link", "लोकेशन लिंक कॉपी करें")}
-              </button>
-            </>
+          <input
+            aria-label={t("Live trip link", "लाइव यात्रा लिंक")}
+            readOnly
+            value={link}
+            onFocus={(e) => e.target.select()}
+          />
+          <div className="actions">
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(link);
+                  tell("copied");
+                } catch {
+                  tell("copy");
+                }
+              }}
+            >
+              <Copy /> {t("Copy link", "लिंक कॉपी करें")}
+            </button>
+            <button disabled={busy} onClick={revoke}>
+              {t("Stop sharing", "साझा करना बंद करें")}
+            </button>
+          </div>
+          {!gpsOn && (
+            <small>
+              {t(
+                "Turn on Start GPS on the map so the link shows your live dot.",
+                "नक्शे पर GPS चालू करें ताकि लिंक में आपकी लाइव जगह दिखे।",
+              )}
+            </small>
           )}
-          <p role="status">
-            {typeof note === "number"
-              ? t("Sharing · Updated " + when(note) + " IST", "साझा हो रही है · " + when(note) + " IST पर अपडेट")
-              : note && words[note][hi ? 1 : 0]}
-          </p>
         </>
       ) : (
-        <button
-          className="textLink"
-          onClick={() => {
-            if (!navigator.geolocation || !crypto.subtle) return tell("secure");
-            tell("waiting");
-            enable(makeSecret());
-          }}
-        >
-          <LocateFixed />
-          {t("Share live location", "लाइव लोकेशन साझा करें")}
+        <button className="textLink" disabled={busy} onClick={start}>
+          <Share2 />
+          {t("Share trip", "यात्रा साझा करें")}
         </button>
       )}
-      {!secret && note === "secure" && <small>{words.secure[hi ? 1 : 0]}</small>}
+      {note && <p role="status">{words[note][hi ? 1 : 0]}</p>}
       <small>
         {t(
-          "Anyone with the private link can see your position. Share only with trusted people. Sharing pauses while Blanket Run is hidden. It stops when you leave this run or after 30 minutes. Updates expire in 75 seconds.",
-          "निजी लिंक वाला कोई भी व्यक्ति आपकी जगह देख सकता है। केवल भरोसेमंद लोगों से साझा करें। Blanket Run छिपा होने पर साझा करना रुकता है। यह यात्रा छोड़ने पर या 30 मिनट बाद बंद हो जाता है। अपडेट 75 सेकंड में हट जाते हैं।",
+          "Share with family or a partner so they can follow this delivery. The link stops working automatically when the run ends.",
+          "परिवार या साथी के साथ साझा करें ताकि वे यह डिलीवरी देख सकें। यात्रा पूरी होते ही लिंक अपने आप बंद हो जाता है।",
         )}
       </small>
     </div>
   );
 }
 
-export function Follow({ id }: { id: string }) {
+type FollowData = {
+  runId: string;
+  who: string;
+  item: string;
+  q: number;
+  point: { name: string; lat: number; lng: number };
+  destination?: { name: string; lat?: number; lng?: number };
+  position: {
+    lat: number;
+    lng: number;
+    accuracy: number;
+    heading?: number;
+    at: number;
+  } | null;
+  minutes?: number;
+  km?: number;
+  pct?: number;
+  at: number | null;
+};
+
+export function Follow({ token }: { token: string }) {
   const theme = useThemeButton(),
-    [fix, show] = useState<Fix>(),
-    [msg, tell] = useState("Checking for a recent position…");
-  const [street, open] = useState(false);
+    [data, setData] = useState<FollowData | null>(null),
+    [ended, setEnded] = useState(false),
+    [msg, tell] = useState("Checking live trip…");
+
   useEffect(() => {
     let live = true,
-      timeout = 0,
-      expire = 0;
-    const secret = location.hash.slice(1);
+      timeout = 0;
     async function tick() {
       try {
-        if (!secret || !/^[-\w]+$/.test(id)) throw Error();
-        const res = await fetch(api + "/beacons/" + id, {
+        if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
+          if (live) {
+            setData(null);
+            setEnded(true);
+            tell("This share link is no longer active.");
+          }
+          return;
+        }
+        const res = await fetch(api + "/follow/" + encodeURIComponent(token), {
           signal: AbortSignal.timeout(6000),
         });
-        if (!res.ok) throw Error();
-        const { data } = await res.json();
-        const position = data ? await unseal(secret, id, data) : undefined;
         if (!live) return;
-        clearTimeout(expire);
-        const remaining = position ? position.at + 75000 - Date.now() : 0;
-        if (position && remaining > 0) {
-          show(position);
-          expire = window.setTimeout(
-            () => {
-              show(undefined);
-              tell("The last update expired.");
-            },
-            Math.min(remaining, 75000),
-          );
-        } else {
-          show(undefined);
-          tell("No recent position. Sharing may have ended.");
+        if (res.status === 404) {
+          setData(null);
+          setEnded(true);
+          tell("This share link is no longer active.");
+          return;
         }
+        if (!res.ok) throw Error();
+        const body: FollowData = await res.json();
+        if (!live) return;
+        setEnded(false);
+        setData(body);
       } catch {
-        if (live) {
-          show(undefined);
-          tell("Unable to read this location. Check the link and connection.");
-        }
+        if (live) tell("Unable to load this trip. Retrying…");
       }
-      if (live) timeout = window.setTimeout(tick, 5000);
+      if (live) timeout = window.setTimeout(tick, 3000);
     }
     tick();
     return () => {
       live = false;
       clearTimeout(timeout);
-      clearTimeout(expire);
     };
-  }, [id]);
+  }, [token]);
+
+  const pins: Pin[] = [];
+  const lines: Line[] = [];
+  const fit: [number, number][] = [];
+  if (data) {
+    if (data.point) {
+      pins.push({
+        lat: data.point.lat,
+        lng: data.point.lng,
+        label: data.point.name,
+        className: "pin hub",
+        body: <Warehouse size={16} />,
+      });
+      fit.push([data.point.lat, data.point.lng]);
+    }
+    if (data.destination && data.destination.lat !== undefined && data.destination.lng !== undefined) {
+      pins.push({
+        lat: data.destination.lat,
+        lng: data.destination.lng,
+        label: data.destination.name,
+        className: "pin home",
+        body: <Heart size={16} fill="currentColor" />,
+      });
+      fit.push([data.destination.lat, data.destination.lng]);
+    }
+    if (data.position) {
+      const stale = isStale(data.position.at);
+      pins.push({
+        lat: data.position.lat,
+        lng: data.position.lng,
+        label: data.who + (stale ? " · Signal fading" : " · Live"),
+        className: "liveRunDot" + (stale ? " stale" : ""),
+        body: (
+          <>
+            <span className="dotCore" />
+            <b className="dotArrow" />
+          </>
+        ),
+        data: {
+          run: data.runId,
+          lat: data.position.lat.toFixed(5),
+          lng: data.position.lng.toFixed(5),
+          at: String(data.position.at),
+          ...(Number.isFinite(data.position.heading)
+            ? { heading: String(Math.round(data.position.heading!)) }
+            : {}),
+        },
+        style: Number.isFinite(data.position.heading)
+          ? { "--heading": data.position.heading + "deg" }
+          : undefined,
+      });
+      fit.push([data.position.lat, data.position.lng]);
+    }
+    if (data.destination && data.destination.lat !== undefined && data.destination.lng !== undefined) {
+      const from = data.position ?? data.point;
+      lines.push({
+        path: [
+          [from.lat, from.lng],
+          [data.destination.lat, data.destination.lng],
+        ],
+        color: "--route",
+        casing: "--casing",
+        width: 5,
+      });
+    }
+  }
+
   return (
     <div className="land">
       <div className="landBar">
@@ -391,29 +440,44 @@ export function Follow({ id }: { id: string }) {
         {theme}
       </div>
       <main className="follow fieldStack">
-        <div className="eyebrow">Private link · Carrier</div>
-        <h1>Live location</h1>
-        {fix ? (
+        <div className="eyebrow">
+          {data ? "Live trip · " + data.who : "Shared trip"}
+        </div>
+        <h1>
+          {ended
+            ? "This trip has ended"
+            : data
+              ? data.destination
+                ? "On the way to " + data.destination.name
+                : "On the way"
+              : "Live trip"}
+        </h1>
+        {data ? (
           <>
-            <p>
-              Updated {when(fix.at)} IST · Accuracy ±{Math.ceil(fix.accuracy)} m
+            <p className="followEta" role="status">
+              <b>
+                {data.position
+                  ? data.minutes !== undefined
+                    ? data.minutes < 1
+                      ? "Arriving soon"
+                      : "Arriving in " + data.minutes + " min"
+                    : "Live location active"
+                  : "Waiting for live location…"}
+              </b>
+              {data.km !== undefined && " · " + data.km.toFixed(1) + " km left"}
+              {" · "}
+              {quantityText(data.q, data.item)}
+              {data.at ? " · Updated " + when(data.at) + " IST" : ""}
             </p>
-            <b>
-              {fix.lat.toFixed(5)}, {fix.lng.toFixed(5)}
-            </b>
-            {street ? (
-              <MiniMap points={[{ ...fix, id, name: "Carrier" }]} />
-            ) : (
-              <>
-                <p>
-                  Loading map tiles shares the approximate area with the map
-                  provider.
-                </p>
-                <button className="primary" onClick={() => open(true)}>
-                  Show on street map
-                </button>
-              </>
-            )}
+            <div className="streetMap">
+              <MapView
+                pins={pins}
+                lines={lines}
+                fit={fit}
+                pad={36}
+                label="Live trip map"
+              />
+            </div>
           </>
         ) : (
           <p role="status">{msg}</p>

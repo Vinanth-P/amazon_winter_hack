@@ -1,6 +1,6 @@
 // Public donation tracking, and the receipt a coordinator hands to a donor.
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Copy } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Heart, Warehouse } from "lucide-react";
 import {
   Brand,
   Journey,
@@ -9,8 +9,10 @@ import {
   useThemeButton,
   when,
 } from "./parts";
-import { findByCode, quantityText, status, trackingCode } from "./journey";
-import { get, type Board } from "./model";
+import { family, findByCode, quantityText, status, trackingCode } from "./journey";
+import { droppedAt, get, type Board, type Place } from "./model";
+import { MapView } from "./street";
+import type { Line, Pin } from "./map-view";
 
 const api = import.meta.env.VITE_API || "/api";
 
@@ -92,6 +94,64 @@ export function DonationReceipt({ s, id }: { s: Board; id: string }) {
   );
 }
 
+function stagesOf(board: Board, bundleId: string) {
+  const b = get(board.bundles, bundleId);
+  const fam = family(board, b);
+  const logs = fam.runs.flatMap((r) => r.log ?? []);
+  const earliest = (what: string) => {
+    const times = logs.filter((e) => e.what === what).map((e) => e.time);
+    return times.length ? Math.min(...times) : undefined;
+  };
+  const dropTimes = fam.runs.flatMap((r) => r.drops.map((d) => d.time));
+  const allDelivered =
+    dropTimes.length > 0 &&
+    !fam.runs.some((r) => r.left > 0) &&
+    !fam.members.some((m) => m.state === "Reserved" || m.state === "In transit");
+  const donatedAt = fam.root.time;
+  const claimedAt = earliest("claim");
+  const collectedAt = earliest("pickup");
+  const deliveredAt = allDelivered ? Math.max(...dropTimes) : undefined;
+  const moving = fam.runs.find(
+    (r) => r.left > 0 && get(board.bundles, r.b).state === "In transit",
+  );
+  const origin = board.points.find((p) => p.id === fam.root.point);
+  let dest: Place | undefined;
+  if (moving) {
+    const nid = Object.keys(moving.alloc)[0];
+    if (nid) {
+      const need = board.needs.find((n) => n.id === nid);
+      if (need) dest = board.sites.find((p) => p.id === need.site && p.kind !== "street");
+    }
+  }
+  if (!dest) {
+    const latestDrop = fam.runs
+      .flatMap((r) => r.drops)
+      .sort((a, b) => b.time - a.time)[0];
+    if (latestDrop)
+      dest = board.sites.find((p) => p.kind !== "street" && droppedAt(latestDrop, p));
+  }
+  if (!dest && fam.runs.length) {
+    const nid = Object.keys(fam.runs[0].alloc)[0];
+    const need = nid ? board.needs.find((n) => n.id === nid) : undefined;
+    if (need) dest = board.sites.find((p) => p.id === need.site && p.kind !== "street");
+  }
+  const stages = [
+    { label: "Donated", time: donatedAt, done: true },
+    {
+      label: "Claimed",
+      time: claimedAt,
+      done: Boolean(claimedAt || collectedAt || deliveredAt),
+    },
+    {
+      label: "Collected",
+      time: collectedAt,
+      done: Boolean(collectedAt || deliveredAt),
+    },
+    { label: "Delivered", time: deliveredAt, done: allDelivered },
+  ];
+  return { stages, origin, dest, inTransit: Boolean(moving) };
+}
+
 /** The donor's page: where the items are now and how they got there. */
 export function Tracker({ code }: { code: string }) {
   const [board, setBoard] = useState<Board | null | undefined>(undefined);
@@ -99,17 +159,21 @@ export function Tracker({ code }: { code: string }) {
   const [throttled, setThrottled] = useState(false);
   const [checked, setChecked] = useState(0);
   const lastRev = useRef<number | undefined>(undefined);
+  const lastPos = useRef<string | undefined>(undefined);
   const theme = useThemeButton();
   useEffect(() => {
     let live = true;
     lastRev.current = undefined;
+    lastPos.current = undefined;
     setBoard(undefined);
     setNotFound(false);
     setThrottled(false);
     const load = async () => {
       try {
-        const q =
-          lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
+        const qs = new URLSearchParams();
+        if (lastRev.current !== undefined) qs.set("rev", String(lastRev.current));
+        if (lastPos.current !== undefined) qs.set("pos", lastPos.current);
+        const q = qs.toString() ? "?" + qs.toString() : "";
         const r = await fetch(
           api + "/track/" + encodeURIComponent(code) + q,
           { signal: AbortSignal.timeout(5000) },
@@ -117,6 +181,7 @@ export function Tracker({ code }: { code: string }) {
         if (!live) return;
         if (r.status === 404) {
           lastRev.current = undefined;
+          lastPos.current = undefined;
           setNotFound(true);
           setThrottled(false);
           setBoard(null);
@@ -133,7 +198,10 @@ export function Tracker({ code }: { code: string }) {
         lastRev.current = b.rev;
         setNotFound(false);
         setThrottled(false);
-        if (!("same" in b)) setBoard(b);
+        if (!("same" in b)) {
+          lastPos.current = b.tracking?.at ? String(b.tracking.at) : "";
+          setBoard(b);
+        }
         setChecked(Date.now());
       } catch {
         if (!live) return;
@@ -142,7 +210,7 @@ export function Tracker({ code }: { code: string }) {
       }
     };
     load();
-    const timer = setInterval(load, 5000);
+    const timer = setInterval(load, 3000);
     return () => {
       live = false;
       clearInterval(timer);
@@ -154,6 +222,66 @@ export function Tracker({ code }: { code: string }) {
       ? "Donation " + trackingCode(bundle.id) + " · Blanket Run"
       : "Track a donation · Blanket Run";
   }, [bundle?.id]);
+
+  const info = board && bundle ? stagesOf(board, bundle.id) : undefined;
+  const tracking = board?.tracking;
+  const mapPins: Pin[] = [];
+  const mapLines: Line[] = [];
+  if (info?.origin && info.dest) {
+    const { origin, dest, inTransit } = info;
+    mapPins.push(
+      {
+        lat: origin.lat,
+        lng: origin.lng,
+        label: origin.name,
+        className: "pin hub",
+        body: <Warehouse size={16} />,
+      },
+      {
+        lat: dest.lat,
+        lng: dest.lng,
+        label: dest.name,
+        className: "pin home",
+        body: <Heart size={16} fill="currentColor" />,
+      },
+    );
+    if (inTransit && tracking) {
+      const f = Math.max(0, Math.min(1, tracking.pct / 100));
+      const mid: [number, number] = [
+        origin.lat + (dest.lat - origin.lat) * f,
+        origin.lng + (dest.lng - origin.lng) * f,
+      ];
+      mapLines.push(
+        {
+          path: [[origin.lat, origin.lng], [dest.lat, dest.lng]],
+          color: "--link",
+          width: 4,
+          dash: true,
+        },
+        {
+          path: [[origin.lat, origin.lng], mid],
+          color: "--route",
+          casing: "--casing",
+          width: 5,
+        },
+      );
+      mapPins.push({
+        lat: mid[0],
+        lng: mid[1],
+        label: tracking.pct + "% along route",
+        className: "progressPin",
+        body: <span>{tracking.pct}%</span>,
+      });
+    } else {
+      mapLines.push({
+        path: [[origin.lat, origin.lng], [dest.lat, dest.lng]],
+        color: "--route",
+        casing: "--casing",
+        width: 5,
+        dash: !inTransit,
+      });
+    }
+  }
 
   return (
     <div className="land">
@@ -207,6 +335,52 @@ export function Tracker({ code }: { code: string }) {
                   : "Live · checked " + when(checked)}
               </span>
             </p>
+            {info && (
+              <ol className="trackStages" aria-label="Delivery stages">
+                {info.stages.map((st) => (
+                  <li key={st.label} className={st.done ? "done" : ""}>
+                    <b>{st.label}</b>
+                    {st.time ? <time>{when(st.time)}</time> : <time>—</time>}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {info?.origin && info.dest && (
+              <section className="panel trackMapCard">
+                {info.inTransit && tracking && (
+                  <div className="trackEta" role="status">
+                    <strong>
+                      {tracking.minutes !== undefined
+                        ? tracking.minutes < 1
+                          ? "Arriving soon"
+                          : "ETA ~" + tracking.minutes + " min"
+                        : "On the way"}
+                    </strong>
+                    <span>
+                      {tracking.pct}% along route
+                      {tracking.stop ? " · " + tracking.stop : ""}
+                    </span>
+                    <progress
+                      max={100}
+                      value={tracking.pct}
+                      aria-label="Delivery progress"
+                    />
+                  </div>
+                )}
+                <div className="streetMap">
+                  <MapView
+                    label="Donation route map"
+                    pins={mapPins}
+                    lines={mapLines}
+                    fit={[
+                      [info.origin.lat, info.origin.lng],
+                      [info.dest.lat, info.dest.lng],
+                    ]}
+                    pad={34}
+                  />
+                </div>
+              </section>
+            )}
             <div className="ticket">
               <div className="ticketHead">
                 <span>Donation receipt</span>

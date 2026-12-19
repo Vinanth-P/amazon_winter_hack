@@ -11,6 +11,7 @@ import {
   MapPinCheck,
 } from "lucide-react";
 import { type Board, get, sum, incoming, type Place, type Report } from "./model";
+import { isFresh, isStale, type Position } from "./positions";
 import { MapView } from "./street";
 import type { Keys, Line, Pin } from "./map-view";
 import { roadPlan, routeStops } from "./roads";
@@ -21,12 +22,14 @@ export default function Delhi({
   run,
   reports,
   review,
+  positions = [],
 }: {
   s: Board;
   run: (id: string) => void;
   open: (p: Place) => void;
   reports: Report[];
   review: (id: string) => void;
+  positions?: Position[];
 }) {
   const keys = useRef<Keys>(null),
     [big, set] = useState(false),
@@ -165,6 +168,47 @@ export default function Delhi({
         body: <MapPin />,
         onClick: () => review(r.id),
       });
+  const now = Date.now();
+  const livePositions = positions.filter((pos) => {
+    if (!isFresh(pos.at, now)) return false;
+    const activeRun = s.runs.find(
+      (r) => r.id === pos.runId && r.left > 0 && get(s.bundles, r.b).state === "In transit",
+    );
+    if (!activeRun) return false;
+    return layer === "All" || layer === "In transit" || layer === pos.runId;
+  });
+  for (const pos of livePositions) {
+    const stale = isStale(pos.at, now);
+    pins.push({
+      lat: pos.lat,
+      lng: pos.lng,
+      label:
+        (pos.who ?? "Volunteer") +
+        (pos.minutes !== undefined ? " · ~" + pos.minutes + " min" : "") +
+        (stale ? " · Signal fading" : " · Live"),
+      className: "liveRunDot" + (stale ? " stale" : ""),
+      live: true,
+      body: (
+        <>
+          <span className="dotCore" />
+          <b className="dotArrow" />
+        </>
+      ),
+      data: {
+        run: pos.runId,
+        lat: pos.lat.toFixed(5),
+        lng: pos.lng.toFixed(5),
+        at: String(pos.at),
+        ...(Number.isFinite(pos.heading)
+          ? { heading: String(Math.round(pos.heading!)) }
+          : {}),
+      },
+      style: Number.isFinite(pos.heading)
+        ? { "--heading": pos.heading + "deg" }
+        : undefined,
+      onClick: () => run(pos.runId),
+    });
+  }
   const all = stops
     ? [...(route?.path || []), coords(stops.start), ...stops.stops.map(coords)]
     : [...points, ...sites].map(coords);
@@ -244,6 +288,12 @@ export default function Delhi({
             <Route />
             Assigned stops
           </span>
+          {livePositions.length > 0 && (
+            <span className="liveKey">
+              <i />
+              Live run
+            </span>
+          )}
         </div>
       )}
     </section>

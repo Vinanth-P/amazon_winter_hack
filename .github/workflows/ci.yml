@@ -39,6 +39,7 @@ jobs:
           done
           npm run test:field
           npm run test:gps
+          npm run test:b4
           npm run test:ui
       - name: Dev server log
         if: failure()

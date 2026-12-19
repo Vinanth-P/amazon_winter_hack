@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   Package,
   Truck,
+  Heart,
   HeartHandshake,
   MapPin,
   ChevronDown,
@@ -49,10 +50,11 @@ import {
   type Step,
 } from "./practice";
 import { TripStops } from "./TripStops";
-import { warmMap } from "./street";
+import { MapView, warmMap } from "./street";
 import { People, usePeople } from "./people";
 import { directions } from "./roads";
-import { demoBoard, Journey, useReports } from "./parts";
+import { demoBoard, Journey, usePositions, useReports } from "./parts";
+import { isFresh, isStale } from "./positions";
 import { nextAction } from "./priority";
 import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
@@ -296,6 +298,7 @@ function App({
     vol = role === roles[1],
     sh = role === roles[2];
   const { reports, reload, unavailable } = useReports(!!me && approved && (coord || vol), recheck);
+  const positions = usePositions(!practice && !!me && approved && (coord || sh));
   const hi = vol && language === "hi";
   const t = (text: string) => hi ? hindi(text) : text;
   const modeButton = themeControl(hi);
@@ -769,7 +772,10 @@ function App({
       recipients = new Set(r.drops.map((d) => d.name)).size,
       reserved = b.state === "Reserved",
       own = vol && who === r.who,
-      guiding = own && r.left > 0;
+      guiding = own && r.left > 0,
+      livePos = sh && shelter && !reserved
+        ? positions.find((p) => p.runId === r.id && isFresh(p.at, latest))
+        : undefined;
     const act = (action: string, extra = {}) =>
       send("/runs/" + r.id + "/" + action, { v: r.v, ...extra });
     return (
@@ -815,6 +821,79 @@ function App({
             ) : null,
           )}
         </div>
+        {sh && shelter && livePos && (
+          <div className="incomingLive" data-run={r.id}>
+            <div className="incomingEta" role="status">
+              <strong>
+                {livePos.minutes !== undefined
+                  ? livePos.minutes < 1
+                    ? "Arriving soon"
+                    : "Arriving in " + livePos.minutes + " min"
+                  : "On the way"}
+              </strong>
+              <span>
+                {livePos.km !== undefined ? livePos.km.toFixed(1) + " km away" : "Live GPS"}
+                {isStale(livePos.at, latest)
+                  ? " · Signal fading"
+                  : " · Updated " + time(livePos.at) + " IST"}
+              </span>
+            </div>
+            <div className="streetMap">
+              <MapView
+                label={"Incoming delivery from " + r.who}
+                pins={[
+                  {
+                    lat: livePos.lat,
+                    lng: livePos.lng,
+                    label: r.who + " · Live",
+                    className: "liveRunDot" + (isStale(livePos.at, latest) ? " stale" : ""),
+                    body: (
+                      <>
+                        <span className="dotCore" />
+                        <b className="dotArrow" />
+                      </>
+                    ),
+                    data: {
+                      run: r.id,
+                      lat: livePos.lat.toFixed(5),
+                      lng: livePos.lng.toFixed(5),
+                      at: String(livePos.at),
+                      ...(Number.isFinite(livePos.heading)
+                        ? { heading: String(Math.round(livePos.heading!)) }
+                        : {}),
+                    },
+                    style: Number.isFinite(livePos.heading)
+                      ? { "--heading": livePos.heading + "deg" }
+                      : undefined,
+                  },
+                  {
+                    lat: shelter.lat,
+                    lng: shelter.lng,
+                    label: shelter.name,
+                    className: "pin home",
+                    body: <Heart size={16} fill="currentColor" />,
+                  },
+                ]}
+                lines={[
+                  {
+                    path: [
+                      [livePos.lat, livePos.lng],
+                      [shelter.lat, shelter.lng],
+                    ],
+                    color: "--route",
+                    casing: "--casing",
+                    width: 5,
+                  },
+                ]}
+                fit={[
+                  [livePos.lat, livePos.lng],
+                  [shelter.lat, shelter.lng],
+                ]}
+                pad={30}
+              />
+            </div>
+          </div>
+        )}
         {!guiding && <>
         <p>
           <Warehouse /> {t("Pickup")} · {t(place(b.point).name)}
@@ -925,7 +1004,7 @@ function App({
                 send={(x) => send("/runs/" + r.id + "/team", x)}
               />
             )}
-            {carrying?.id === r.id && live.active && <Share key={r.id} id={r.id} fix={live.fix} hi={hi} />}
+            {carrying?.id === r.id && <Share key={r.id} id={r.id} hi={hi} gpsOn={live.active} />}
           </Suspense>
         )}
       </section>
@@ -1383,6 +1462,7 @@ function App({
               <div className="dashboard">
                 {points.length || sites.length ? <Suspense fallback={<section className="panel map" />}><Delhi
                   s={s}
+                  positions={positions}
                   reports={reports}
                   review={(id) => open("Street reports", id)}
                   open={(p) => open("Place details", p.id)}
@@ -1882,7 +1962,7 @@ function Workspace() {
     );
   if (params.has("give")) return <Suspense fallback={null}><Give id={params.get("give")!} /></Suspense>;
   if (params.has("report")) return <Suspense fallback={<p role="status" className="p-5">Loading the report form…</p>}><ReportForm /></Suspense>;
-  if (params.has("follow")) return <Suspense fallback={null}><Follow id={params.get("follow")!} /></Suspense>;
+  if (params.has("follow")) return <Suspense fallback={null}><Follow token={params.get("follow")!} /></Suspense>;
   const tracking = params.get("track");
   if (tracking !== null) return <Suspense fallback={null}><Tracker code={tracking} /></Suspense>;
   if (!session)

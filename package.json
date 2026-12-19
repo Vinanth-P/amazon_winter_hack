@@ -17,6 +17,7 @@
     "test:field": "node field-test.cjs",
     "test:setup": "node scripts/setup-test.cjs",
     "test:gps": "node scripts/gps-test.cjs",
+    "test:b4": "node scripts/b4-test.cjs",
     "standalone": "node standalone.mjs",
     "test:practice": "node practice-test.cjs dist/practice.html",
     "night-sim": "tsx scripts/night-sim.ts",

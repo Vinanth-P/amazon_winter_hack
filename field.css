@@ -229,3 +229,146 @@
 .give .textLink {
   justify-content: flex-start;
 }
+.liveRunDot {
+  width: 24px;
+  height: 24px;
+  z-index: 4;
+  transition: opacity 0.25s ease;
+}
+.liveRunDot .dotCore {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 5px #38bdf844, 0 2px 8px #0008;
+}
+.liveRunDot .dotArrow {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom: 10px solid #38bdf8;
+  transform: translate(-50%, -50%) rotate(var(--heading, 0deg)) translateY(-17px);
+}
+.liveRunDot[data-heading] .dotArrow {
+  display: block;
+}
+.liveRunDot.stale {
+  opacity: 0.42;
+  filter: grayscale(0.45);
+}
+.legend .liveKey i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 2px #38bdf844;
+}
+.incomingLive {
+  display: grid;
+  gap: 10px;
+}
+.incomingEta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--selected);
+  color: var(--ink);
+}
+.incomingEta strong {
+  font-size: 16px;
+  color: var(--accent);
+}
+.incomingEta span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.incomingLive .streetMap > div {
+  height: 210px;
+}
+.followEta {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.followEta b {
+  color: var(--accent);
+}
+.trackStages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 22px 0 20px;
+  max-width: 560px;
+}
+.trackStages li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+}
+.trackStages li.done {
+  border-color: var(--success);
+  color: var(--ink);
+}
+.trackStages b {
+  font-size: 13px;
+  font-weight: 650;
+}
+.trackStages li.done b {
+  color: var(--success);
+}
+.trackStages time {
+  font-family: "DM Mono", monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+.trackMapCard {
+  max-width: 560px;
+  padding: 14px;
+  margin: 0 0 24px;
+  display: grid;
+  gap: 12px;
+}
+.trackEta {
+  display: grid;
+  gap: 6px;
+}
+.trackEta strong {
+  font-size: 17px;
+  color: var(--accent);
+}
+.trackEta span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.trackMapCard .streetMap > div {
+  height: 220px;
+}
+.progressPin {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--paper);
+  font: 700 11px/1.2 "DM Mono", monospace;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px #0006;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .trackStages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
