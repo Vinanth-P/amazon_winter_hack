@@ -10,6 +10,7 @@ import {
   accounts,
   counts,
   demoPassword,
+  people,
   seed,
   type Account,
   type Board,
@@ -34,7 +35,7 @@ function exampleReceipt() {
     q: 10,
     op: "example-gift",
   }, at(0));
-  apply(s, "/bundles/example-gift/claim", { ...volunteer, need: "n0", op: "example-run" }, at(9));
+  apply(s, "/bundles/example-gift/claim", { ...volunteer, need: "n0", op: "example-run" }, at(9), people);
   apply(s, "/runs/example-run/pickup", { ...volunteer, v: 1 }, at(17));
   apply(s, "/requests/n0", { role: "Shelter", who: "s0", q: 4, v: 3 }, at(24));
   apply(s, "/runs/example-run/reroute", { ...volunteer, v: 3, add: { n1: 6 } }, at(25));

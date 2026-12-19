@@ -11,7 +11,7 @@ import {
 import { Emblem } from "./art";
 import { comparePickups } from "./comparison";
 import { apply, expire } from "./engine";
-import { get, seed, type Board } from "./model";
+import { get, people, seed, type Board } from "./model";
 import { directions } from "./roads";
 import { RideMap } from "./RideMap";
 import { OfferStops } from "./Rider";
@@ -158,7 +158,7 @@ export function tryAction(
 ) {
   const next = structuredClone(board);
   expire(next, Date.now());
-  apply(next, path, input);
+  apply(next, path, input, Date.now(), people);
   const event = next.events[0];
   const run = next.runs.find(
     (r) => r.b === "b0" && r.who === "Aarav" && (r.left || r.drops.length),

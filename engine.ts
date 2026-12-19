@@ -6,7 +6,6 @@ import {
   counts,
   propose,
   pickupPlan,
-  people,
   type Board,
   type Run,
   type LogEntry,
@@ -46,7 +45,13 @@ export function expire(s: Board, t: number) {
     }
   return changed;
 }
-export function apply(s: Board, path: string, x: any, time = Date.now()) {
+export function apply(
+  s: Board,
+  path: string,
+  x: any,
+  time = Date.now(),
+  crew: readonly string[] = [],
+) {
   const { q, item, who, role, op } = x,
     [, kind, id, action] = path.split("/");
   const valid = () =>
@@ -228,7 +233,7 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       "request",
     );
   } else if (kind === "bundles") {
-    check(role === "Volunteer" && people.includes(who));
+    check(role === "Volunteer" && crew.includes(who));
     const b = get(s.bundles, id);
     check(
       b.state === "Available",
@@ -293,14 +298,14 @@ export function apply(s: Board, path: string, x: any, time = Date.now()) {
       check(
         r.left &&
           (role === "Coordinator" ||
-            (role === "Volunteer" && people.includes(who))),
+            (role === "Volunteer" && crew.includes(who))),
         "Run unavailable",
       );
       const lead = role === "Volunteer" && who === r.who;
       const team = r.team;
       if (x.intent === "invite") {
         check(
-          lead && !team && people.includes(x.partner) && who !== x.partner,
+          lead && !team && crew.includes(x.partner) && who !== x.partner,
           "Choose another volunteer",
         );
         r.team = { partner: x.partner, joined: false, chat: [] };

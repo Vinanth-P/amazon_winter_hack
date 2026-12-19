@@ -1,5 +1,5 @@
 import { apply } from "./engine";
-import { seed } from "./model";
+import { people, seed } from "./model";
 
 // Deterministic sensitivity analysis. Each pair starts from a fresh board.
 // A message is visible at its arrival time, including a tie.
@@ -29,6 +29,7 @@ export function comparePickups(delaySeconds: number) {
           "/bundles/b0/claim",
           { role: "Volunteer", who, op: "trial-" + who, need: "n0" },
           at * 1000,
+          people,
         );
       } catch (e) {
         if (!(e instanceof Error && e.message.startsWith("Already claimed")))

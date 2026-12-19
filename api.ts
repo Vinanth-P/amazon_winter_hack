@@ -12,7 +12,7 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { get, seed, sum, type Board, type Bundle, type Account } from "./model";
+import { get, people, seed, sum, type Board, type Bundle, type Account } from "./model";
 import { apply, expire, check } from "./engine";
 import { family, findByCode, normalizeCode, trackingCode } from "./journey";
 import { authenticate, bearer } from "./auth";
@@ -133,7 +133,11 @@ export function archive(s: Board, time: number, afterMin = 120) {
   s.runs = s.runs.filter((r) => !dropRuns.has(r.id));
   return rows;
 }
-export async function dispatch(path: string, x: any = {}) {
+export async function dispatch(
+  path: string,
+  x: any = {},
+  crew: readonly string[] = [],
+) {
   const board = path === "/board";
   if (!board)
     check(
@@ -176,7 +180,7 @@ export async function dispatch(path: string, x: any = {}) {
       if (path === "/reset") {
         check(local && x.role === "Coordinator");
         s = seed();
-      } else apply(s, path, x, time);
+      } else apply(s, path, x, time, crew);
     }
     s.events = s.events.slice(0, 60);
     s.rev = rev + 1;
@@ -459,7 +463,7 @@ export async function handler(event: any) {
       x.who = me.who;
       x.role = me.role;
     }
-    return ok(await dispatch(path, x));
+    return ok(await dispatch(path, x, people));
   } catch (e: any) {
     if (e.name === "AuthError")
       return respond(401, { error: e.message });

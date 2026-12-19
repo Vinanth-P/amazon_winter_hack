@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {apply} from "./engine";
-import {get, seed} from "./model";
+import {get, people, seed} from "./model";
 import {nextAction} from "./priority";
 
 const board=seed();
@@ -9,7 +9,7 @@ assert.equal(start?.kind,"urgent");
 assert(start?.detail.includes("Karol Bagh Hub"));
 assert(start.title.includes("10 blankets"));
 const volunteer={role:"Volunteer",who:"Aarav"};
-apply(board,"/bundles/b0/claim",{...volunteer,op:"trip",need:"n0"});
+apply(board,"/bundles/b0/claim",{...volunteer,op:"trip",need:"n0"},Date.now(),people);
 assert.equal(nextAction(board)?.kind,"covered");
 const run=get(board.runs,"trip");
 apply(board,"/runs/trip/pickup",{...volunteer,v:run.v});

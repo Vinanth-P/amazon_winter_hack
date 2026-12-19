@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { routeChanges } from "./alert";
 import { apply } from "./engine";
-import { free, get, pickupPlan, seed, serves, type PickupFilter } from "./model";
+import { free, get, people, pickupPlan, seed, serves, type PickupFilter } from "./model";
 
 const volunteer = { role: "Volunteer", who: "Aarav" };
 {
   const s = seed();
-  apply(s, "/bundles/b2/claim", { ...volunteer, op: "split", alloc: { n0: 10, n1: 6 } });
+  apply(s, "/bundles/b2/claim", { ...volunteer, op: "split", alloc: { n0: 10, n1: 6 } }, Date.now(), people);
   const run = get(s.runs, "split");
   apply(s, "/runs/split/pickup", { ...volunteer, v: run.v });
   apply(s, "/runs/split/arrive", { ...volunteer, v: run.v, need: "n0" });
@@ -24,7 +24,7 @@ const volunteer = { role: "Volunteer", who: "Aarav" };
 }
 {
   const s = seed();
-  apply(s, "/bundles/b0/claim", { ...volunteer, op: "cuts", need: "n0" });
+  apply(s, "/bundles/b0/claim", { ...volunteer, op: "cuts", need: "n0" }, Date.now(), people);
   const run = get(s.runs, "cuts");
   apply(s, "/runs/cuts/pickup", { ...volunteer, v: run.v });
   for (const [q, loose] of [[4, 6], [0, 10]]) {

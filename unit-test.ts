@@ -13,7 +13,7 @@ import {
   seed,
   type Board,
 } from "./model";
-import { apply, expire } from "./engine";
+import { apply as engine, expire } from "./engine";
 import { pickupPlan, incoming } from "./model";
 import {
   family,
@@ -29,6 +29,8 @@ import { accessClaims, issuer } from "./scripts/cognito-local";
 import { point, recorded, reverse, route, suggest, useAsk, type Op } from "./location";
 import recordings from "./fixtures/location.json";
 
+const apply: typeof engine = (s, path, x, time) =>
+  engine(s, path, x, time, people);
 const volunteer = { role: "Volunteer", who: "Aarav" };
 const t0 = Date.now();
 {
@@ -49,6 +51,18 @@ const t0 = Date.now();
   assert.equal(get(s.bundles, "b1").state, "In transit");
   assert.equal(get(s.bundles, "b3").state, "Reserved");
   console.log("PASS one reservation per volunteer until release or pickup");
+}
+{
+  const s = seed();
+  const claim = { ...volunteer, need: "n0", op: "crew-run" };
+  assert.throws(() => engine(s, "/bundles/b0/claim", claim, t0, ["Meera"]));
+  engine(s, "/bundles/b0/claim", claim, t0, ["Aarav"]);
+  const invite = (partner: string) =>
+    engine(s, "/runs/crew-run/team", { ...volunteer, intent: "invite", partner }, t0, ["Aarav", "Meera"]);
+  assert.throws(() => invite("Riya"), { message: "Choose another volunteer" });
+  invite("Meera");
+  assert.equal(get(s.runs, "crew-run").team?.partner, "Meera");
+  console.log("PASS claims and partners must be volunteers the caller names");
 }
 {
   const s = seed();

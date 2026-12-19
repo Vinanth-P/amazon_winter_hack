@@ -17,7 +17,7 @@ import {
   type Board,
   seed,
 } from "./model";
-import { apply, expire } from "./engine";
+import { apply as engine, expire } from "./engine";
 import { findByCode, status, trackingCode } from "./journey";
 import { comparePickups } from "./comparison";
 
@@ -44,17 +44,23 @@ process.env.AWS_SAM_LOCAL = "true";
 const { dispatch, init, read: readRow } = await import("./api");
 await init();
 const read = async () => (await dispatch("/board")) as Board;
+const apply: typeof engine = (s, path, x, time) =>
+  engine(s, path, x, time, people);
 const post = (path: string, x: any, who = "Aarav", op: string = randomUUID()) =>
-  dispatch(path, {
-    ...x,
-    who,
-    op,
-    role: who.startsWith("s")
-      ? "Shelter"
-      : who === "admin"
-        ? "Coordinator"
-        : "Volunteer",
-  });
+  dispatch(
+    path,
+    {
+      ...x,
+      who,
+      op,
+      role: who.startsWith("s")
+        ? "Shelter"
+        : who === "admin"
+          ? "Coordinator"
+          : "Volunteer",
+    },
+    people,
+  );
 const win = async (tasks: Promise<any>[]) => {
   const results = await Promise.allSettled(tasks);
   const ok = results.filter((r) => r.status === "fulfilled");
