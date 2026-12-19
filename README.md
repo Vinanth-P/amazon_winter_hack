@@ -6,10 +6,23 @@ Blanket Run is one live record for winter relief in Delhi. Collection points log
 
 [![CI](https://github.com/Vinanth-P/amazon_winter_hack/actions/workflows/ci.yml/badge.svg)](https://github.com/Vinanth-P/amazon_winter_hack/actions/workflows/ci.yml) [Winter Hacks writeup](SUBMISSION.md) · [Verification results](test-results.txt) · [Demo narration](narration.md)
 
-Earlier build · [Download the 2:59 demo video](docs/Blanket-Run-Winter-Hacks.mp4) · [Download captions](docs/Blanket-Run-Winter-Hacks.srt)  
-That earlier recording predates email sign-up, group setup, Amazon Location, live run tracking, and street reports.
+[Run locally](#open-the-local-demo) · [Try the race](#try-the-race) · [Architecture](#how-the-data-moves) · [Verification](#verification)
 
-![Landing page with the headline "Every donated blanket, accounted for" and an example donation receipt](docs/landing.png)
+Earlier build · [Download the 2:59 demo video](docs/Blanket-Run-Winter-Hacks.mp4) · [Download captions](docs/Blanket-Run-Winter-Hacks.srt)  
+The recording shows an earlier release. The current app includes email sign-up, self-service relief groups, Amazon Location, live run tracking, street reports, bilingual notifications, and the Fieldwork redesign.
+
+![Fieldwork landing page with a forest-green blanket delivery illustration, guest actions, and the live Delhi inventory](docs/landing.png)
+
+## Current release
+
+**Fieldwork** is the default visual design throughout Blanket Run. Warm ivory backgrounds, forest-green navigation, serif headings and illustrated inventory totals give the public site and staff workspaces a consistent identity. An evening mode uses deep green surfaces and amber actions for night shifts.
+
+- **Dispatch** brings inventory totals, a priority request or run, an interactive map, live activity, and active deliveries onto one screen.
+- **Volunteer** uses a mobile-first map and pickup/drop-off flow with fixed bottom navigation, English or Hindi, large handoff controls, and an expandable trip sheet.
+- **Shelters and donors** get incoming-delivery status, receipt confirmations, donation tracking, and guest reporting forms.
+- **Relief groups** have isolated boards, expiring QR invitations, coordinator approval, ownership transfer, and a bilingual notification center.
+
+![Fieldwork coordinator dispatch board showing inventory, the Delhi map, priority actions, activity, and active runs](docs/dispatch.png)
 
 [Local proof and AWS deployment](docs/aws.md) · [Comparison method](docs/comparison.md) · [Usability exercise](docs/testing.md)
 
@@ -17,8 +30,8 @@ That earlier recording predates email sign-up, group setup, Amazon Location, liv
 
 | Role | What they do in Blanket Run |
 | --- | --- |
-| Coordinator | Sets up places, approves new members, reviews guest offers and street reports, and oversees live runs |
-| Volunteer | Claims pickups, drives with live GPS and traffic estimates, handles route changes, and confirms street handoffs or returns |
+| Coordinator | Sets up groups and places, approves members, reviews guest reports and offers, and prioritizes live runs |
+| Volunteer | Claims pickups from a phone, navigates in English or Hindi, handles route changes, and confirms street handoffs or returns |
 | Night shelter | Posts and edits tonight's needs, sees incoming ETA on a live map, and confirms what arrives |
 | Donor | Offers items at a public point, saves a private link, and follows a 4-step delivery tracker without an account |
 
@@ -48,6 +61,8 @@ Open **http://127.0.0.1:5188**. Sign in with the displayed local demo password. 
 
 For an empty group, set `SEED=empty` before `npm start` (in PowerShell, `$env:SEED="empty"`). That selects a separate table. Sign in as Ananya, add **Karol Bagh** as a collection point and **Paharganj** as a shelter, then open **Places** to edit the shelter and link its staff account. Unset `SEED` and restart to return to the sample board.
 
+To compare the original design proposals on the same sample board, open [the coordinator style comparison](http://127.0.0.1:5188/?styles=compare) while the local server is running. The separate [pickup-method comparison](http://127.0.0.1:5188/?compare) models group chat, coordinator approval, and Blanket Run.
+
 The [verification workflow](docs/aws.md) uses separate test boards.
 
 | Role | Accounts |
@@ -58,7 +73,14 @@ The [verification workflow](docs/aws.md) uses separate test boards.
 
 Each browser tab keeps its own sign-in, so you can open a volunteer in one tab and a shelter in another. The optional `npm run dev` command signs in against the configured Amazon Cognito user pool.
 
-For a two-minute solo run with no database or sign-in, open http://127.0.0.1:5188/?practice. Running `npm run standalone` saves the same practice as a single offline file at `dist/practice.html`.
+For a two-minute solo run, open [the practice walkthrough](http://127.0.0.1:5188/?practice). Build and export the practice for offline judging or a workshop with these commands.
+
+```sh
+npm run build
+npm run standalone
+```
+
+Open `dist/practice.html` directly. The standalone walkthrough needs neither sign-in nor a database.
 
 ## A one-blanket walkthrough
 
@@ -88,7 +110,7 @@ Choose **Report people in the cold** from the landing page. A guest can submit a
 
 A coordinator on **Dispatch**, or an approved volunteer within 200 m of the report, can verify it into a street delivery stop. Volunteers claim and pick up supplies for that stop just like a shelter. At the stop, the carrier confirms the handoff or chooses **Nobody here** and confirms **Confirm return to stock** once the items are back at the collection point. Public boards and donor tracking never expose the street coordinates or report note.
 
-![Multi-stop drive from Rajendra Place to two Delhi shelters](docs/roads.png)
+![Fieldwork mobile volunteer app showing a mapped pickup and delivery, filters, and the claim action](docs/roads.png)
 
 ## Try the race
 
@@ -104,7 +126,7 @@ When a coordinator adds a donation, a receipt shows its 8-character tracking cod
 
 The `/api/track/<code>` response sanitizes all volunteer fields. Volunteer names and live volunteer coordinates never appear in the donor page or its network responses. Finished donation families archive automatically to `track#<code>` items after 2 hours so tracking links keep working after the live board clears old runs.
 
-![Tracking page for a donation delivered as 4 to Paharganj Shelter and 6 to Yamuna Night Shelter](docs/tracker.png)
+![Earlier recorded tracking demonstration showing 4 blankets delivered to Paharganj Shelter and 6 to Yamuna Night Shelter](docs/tracker.png)
 
 ## Coordinator handbook
 
@@ -162,7 +184,7 @@ flowchart LR
 
 Signed-in screens poll `GET /api/board?rev=<N>` every 2 seconds. Unchanged revisions return a compact response, and JSON payloads over 1 KB are gzip-compressed when the client supports gzip. Each ledger write carries a client UUID and runs inside a DynamoDB `TransactWriteItems` call that updates the versioned board and writes an operation receipt (with a 7-day TTL) together. Retries with the same operation ID return the original result, while conflicting revisions reload and revalidate.
 
-Active points, shelters, needs, bundles, runs, and the latest 60 events live in one versioned `board` item so inventory stays exact. Separate DynamoDB items store archived donation journeys (`track#<code>`), active street reports (`report#<id>` with 10:00 IST expiry), server-authorized live positions (`pos#<runId>` with 10-minute TTL, deleted on run end), and revocable share tokens (`share#<token>` with 30-minute TTL).
+Active points, shelters, needs, bundles, runs, and the latest 60 events live in one versioned board item per group (`group#<id>#board`) so inventory stays exact. Group membership, invitations, ownership and scoped guest links keep relief groups independent. Separate DynamoDB items store archived donation journeys (`track#<code>`), active street reports (`report#<id>` with 10:00 IST expiry), server-authorized live positions (`pos#<runId>` with 10-minute TTL, deleted on run end), and revocable share tokens (`share#<token>` with 30-minute TTL).
 
 ## Project map
 
@@ -172,6 +194,8 @@ Active points, shelters, needs, bundles, runs, and the latest 60 events live in 
 | `engine.ts` | State transitions, permission checks, custody log, street report rules, and ledger invariants |
 | `api.ts` | Shared HTTP handler for local Node and Lambda: routes, ID token check, DynamoDB transactions, archiving, live positions, share tokens, and gzip |
 | `auth.ts`, `people.tsx` | Cognito ID token verification, group membership, and coordinator approval screen |
+| `groups.tsx`, `group-store.ts`, `scope.ts` | Group creation, membership, expiring invitations, ownership transfer, and scoped API paths |
+| `notifications.tsx`, `priority.ts` | Bilingual notification center and the next dispatch action |
 | `location.ts`, `roads.ts`, `street.tsx`, `map-view.tsx` | Amazon Location routes and place search, 5-minute cache, lazy MapLibre GL maps, and Hindi street labels |
 | `gps.ts`, `RideMap.tsx`, `TripStops.tsx`, `Rider.tsx` | Volunteer GPS filtering and smoothing, arrival prompt, Wake Lock, route stops, and mobile volunteer screens |
 | `positions.ts`, `travel.tsx`, `map.tsx` | Live position helpers, revocable `?follow=` page, paired runs, run chat, and coordinator live map |
@@ -180,19 +204,21 @@ Active points, shelters, needs, bundles, runs, and the latest 60 events live in 
 | `alert.ts`, `volunteer.ts` | Route-change chime and vibration alerts, and Hindi volunteer labels |
 | `session.ts`, `landing.tsx`, `intake.tsx` | Browser Cognito sign-in, per-tab sessions, landing page, and guest donation offers |
 | `main.tsx`, `Delivery.tsx`, `art.tsx` | Signed-in app shell, dispatch, inventory, runs, shelters, and illustrations |
+| `style.css`, `fieldwork.css`, `front.css`, `rider.css` | Shared Fieldwork palette, type, responsive public views, and mobile volunteer layout |
+| `CoordinatorStyles.tsx`, `coordinatorStyles.css` | Interactive Fieldwork, Night Shift, and Kindred design previews |
 | `practice.tsx`, `comparison.ts` | Offline solo practice mode and pickup-method comparison |
 | `dev.ts`, `scripts/start.ts`, `scripts/dev-local.ts`, `scripts/cognito-local.ts` | Local server, preview runner, and local Cognito stand-in |
 | `scripts/auth-setup.ts`, `scripts/deploy.ts` | Cognito pool setup and AWS CLI deployment script |
 | `scripts/night-sim.ts`, `scripts/story-demo.cjs` | Nightly polling load simulator and full video-story Chrome walkthrough |
 | `unit-test.ts`, `test.ts`, `deploy-test.ts`, `place-test.ts` | Unit, DynamoDB Local, offline deploy, and place search tests |
-| `browser.cjs`, `field-test.cjs`, `practice-test.cjs`, `scripts/b4-test.cjs`, `scripts/gps-test.cjs`, `scripts/setup-test.cjs` | Chrome end-to-end tests |
+| `browser.cjs`, `field-test.cjs`, `practice-test.cjs`, `scripts/b4-test.cjs`, `scripts/gps-test.cjs`, `scripts/setup-test.cjs`, `scripts/group-flow.cjs` | Chrome end-to-end tests |
 | `receipt.ts`, `template.yaml`, `amplify.yml`, `compose.yaml` | Local SAM receipt check, AWS SAM template, Amplify config, and DynamoDB Local setup |
 
 ## Verification
 
 All automated suites run with blanked AWS credentials against DynamoDB Local, the local Cognito stand-in, and recorded Amazon Location fixtures.
 
-- `npm test` runs `unit-test.ts`, `test.ts`, and `deploy-test.ts` in an isolated DynamoDB Local table. It tests custody logs, journeys, archiving to `track#<code>`, `?rev=N` and gzip, Cognito ID tokens, 20-way claim concurrency, live positions, street reports, and the offline `npm run deploy` plan and throttles.
+- `npm test` runs `unit-test.ts`, `test.ts`, and `deploy-test.ts` in an isolated DynamoDB Local table. It tests custody logs, journeys, archiving to `track#<code>`, `?rev=N` and gzip, Cognito ID tokens, 20-way claim concurrency, live positions, street reports, group creation and isolation, invitation expiry and revocation, ownership and role checks, notification transitions, and the offline `npm run deploy` plan and throttles.
 - `npx tsx place-test.ts` verifies Amazon Places search, `GetPlace` storage lookups, and empty-board setup.
 - `npm run build` runs TypeScript type-checking, Vite production bundling, and the Lambda bundle (`lambda/index.cjs`).
 - `npm run standalone` then `npm run test:practice` build and verify the offline `dist/practice.html` file with zero network requests.
@@ -206,7 +232,9 @@ All automated suites run with blanked AWS credentials against DynamoDB Local, th
   - `npm run demo:story` walks through the full video shot list in phone-sized Chrome windows (`PACE_MS=150` for fast checks, default `1200` for recording, optional `CAPTURE` folder for keyframe screenshots, optional `BASE_URL` for a deployed site).
 - `npm run proof` (run after `npm run test:ui`) reads the board through the packaged Lambda with AWS SAM CLI and checks the 4 and 6 receipt.
 
-GitHub Actions runs the build, unit, DynamoDB, practice, setup, GPS, B4, field, and UI suites on every push via `.github/workflows/ci.yml`.
+GitHub Actions runs the build, unit, DynamoDB, practice, setup, groups, GPS, B4, field, and UI suites on pushes and pull requests through `.github/workflows/ci.yml`.
+
+For the Fieldwork redesign, the production build and offline practice test passed. The live local preview was checked across coordinator, volunteer (English and Hindi), shelter, group, notification, login and guest form screens, with responsive viewport checks from 320 to 1440 pixels. See [the recorded verification results](test-results.txt) for the earlier functional and concurrency suites.
 
 ## AWS SAM
 
