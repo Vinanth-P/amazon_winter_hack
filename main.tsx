@@ -1,4 +1,4 @@
-import { useState, useEffect, useReducer, useRef, type FormEvent } from "react";
+import { lazy, Suspense, useState, useEffect, useReducer, useRef, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Search,
@@ -39,7 +39,6 @@ import {
   Users,
 } from "lucide-react";
 import { Drawing, Emblem, Skyline, Jacket } from "./art";
-import Delhi from "./map";
 import {
   Compare,
   comparison,
@@ -49,16 +48,12 @@ import {
   tryAction,
   type Step,
 } from "./practice";
-import { Landing } from "./landing";
-import { Give, Intake } from "./intake";
 import { TripStops } from "./TripStops";
-import { RoadPlan } from "./street";
-import { Follow, Share, Team } from "./travel";
+import { RoadPlan, warmMap } from "./street";
 import { People, usePeople } from "./people";
 import { directions } from "./roads";
 import { Journey } from "./parts";
 import { nextAction } from "./priority";
-import { DonationReceipt, Tracker } from "./track";
 import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
 import {
@@ -102,6 +97,15 @@ import "./rider.css";
 import { RiderBar, PickupOffer, Availability, RiderEmpty } from "./Rider";
 import { RideMap } from "./RideMap";
 import { routeStops } from "./roads";
+const Delhi = lazy(() => import("./map"));
+const Landing = lazy(() => import("./landing").then((m) => ({ default: m.Landing })));
+const Give = lazy(() => import("./intake").then((m) => ({ default: m.Give })));
+const Intake = lazy(() => import("./intake").then((m) => ({ default: m.Intake })));
+const Follow = lazy(() => import("./travel").then((m) => ({ default: m.Follow })));
+const Share = lazy(() => import("./travel").then((m) => ({ default: m.Share })));
+const Team = lazy(() => import("./travel").then((m) => ({ default: m.Team })));
+const DonationReceipt = lazy(() => import("./track").then((m) => ({ default: m.DonationReceipt })));
+const Tracker = lazy(() => import("./track").then((m) => ({ default: m.Tracker })));
 const api = import.meta.env.VITE_API || "/api";
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
@@ -145,10 +149,12 @@ function App({
   me,
   onSignOut,
   recheck = () => {},
+  boot,
 }: {
   me: Member | null;
   onSignOut: (notice?: string) => void;
   recheck?: () => void;
+  boot?: () => Promise<Response> | undefined;
 }) {
   // Until a coordinator approves them, a person browses pickups as a volunteer and can't change anything.
   const approved = !me || me.status === "approved";
@@ -332,10 +338,11 @@ function App({
       if (!token) return endSession();
       const q =
         lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
-      const resp = await fetch(api + "/board" + q, {
-        headers: { Authorization: "Bearer " + token },
-        signal: AbortSignal.timeout(5000),
-      });
+      const resp = await ((q ? undefined : boot?.()) ??
+        fetch(api + "/board" + q, {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.timeout(5000),
+        }));
       if (resp.status === 401) return endSession();
       if (resp.status === 429 || resp.status === 503) {
         setConnection("throttled");
@@ -856,7 +863,7 @@ function App({
             }} />
         )}
         {!practice && r.left > 0 && (
-          <>
+          <Suspense fallback={null}>
             <RoadPlan key={JSON.stringify([r.v, place(b.point)])} s={s} r={r} />
             {(own || coord || r.team?.partner === who) && (
               <Team
@@ -867,7 +874,7 @@ function App({
               />
             )}
             {own && !reserved && <Share id={r.id} />}
-          </>
+          </Suspense>
         )}
       </section>
     );
@@ -1207,7 +1214,9 @@ function App({
         )}
         <fieldset disabled={busy || offline}>
           {!practice && coord && (page === 0 || page === 1) && (
-            <Intake s={s} send={send} />
+            <Suspense fallback={null}>
+              <Intake s={s} send={send} />
+            </Suspense>
           )}
           {!practice &&
             vol &&
@@ -1297,11 +1306,11 @@ function App({
                 </button>
               )}
               <div className="dashboard">
-                <Delhi
+                <Suspense fallback={<section className="panel map" />}><Delhi
                   s={s}
                   open={(p) => open(p.name, p.id)}
                   run={(id) => open("Run details", id)}
-                />
+                /></Suspense>
                 <section className="panel activity">
                   <div className="heading">
                     <h2>Live activity</h2>
@@ -1601,7 +1610,9 @@ function App({
               ) : modal === "Activity history" ? (
                 feed(true)
               ) : modal === "Donation receipt" ? (
-                <DonationReceipt s={s} id={selected} />
+                <Suspense fallback={<p>Loading the receipt…</p>}>
+                  <DonationReceipt s={s} id={selected} />
+                </Suspense>
               ) : modal === "Run details" ? (
                 selectedRun && (
                   <>
@@ -1736,10 +1747,12 @@ function Workspace() {
   const [me, setMe] = useState<Member | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   const [check, recheck] = useReducer((n: number) => n + 1, 0);
+  const firstBoard = useRef<Promise<Response> | undefined>(undefined);
   const params = new URLSearchParams(location.search);
   const elsewhere =
     comparison || practice || ["give", "follow", "track"].some((k) => params.has(k));
   function signOut(why?: string) {
+    firstBoard.current = undefined;
     clearSession();
     setNotice(why ?? "");
     setMe(null);
@@ -1748,6 +1761,7 @@ function Workspace() {
   // Who this is, from GET /me. Someone not yet approved is asked again every 2 s.
   useEffect(() => {
     if (!session || elsewhere) return;
+    warmMap();
     let live = true,
       timer = 0;
     async function load() {
@@ -1755,10 +1769,28 @@ function Workspace() {
         const token = await idToken();
         if (!live) return;
         if (!token) return signOut(sessionEnded);
-        const res = await fetch(api + "/me", {
-          headers: { Authorization: "Bearer " + token },
-          signal: AbortSignal.timeout(5000),
-        });
+        const boot = (window as { __boot?: { me?: Promise<Response>; board?: Promise<Response> } }).__boot;
+        const preMe = !me ? boot?.me : undefined;
+        const preBoard = !me ? boot?.board : undefined;
+        if (boot) {
+          delete boot.me;
+          delete boot.board;
+        }
+        if (!me && !firstBoard.current) {
+          const pre =
+            preBoard ??
+            fetch(api + "/board", {
+              headers: { Authorization: "Bearer " + token },
+              signal: AbortSignal.timeout(5000),
+            });
+          pre.catch(() => {});
+          firstBoard.current = pre;
+        }
+        const res = await (preMe ??
+          fetch(api + "/me", {
+            headers: { Authorization: "Bearer " + token },
+            signal: AbortSignal.timeout(5000),
+          }));
         if (!live) return;
         if (res.status === 401) return signOut(sessionEnded);
         if (!res.ok) throw Error();
@@ -1768,6 +1800,7 @@ function Workspace() {
         setUnreachable(false);
         if (next.status !== "approved") timer = window.setTimeout(load, 2000);
       } catch {
+        firstBoard.current = undefined;
         if (!live) return;
         setUnreachable(true);
         timer = window.setTimeout(load, 2000);
@@ -1786,20 +1819,22 @@ function Workspace() {
     ) : (
       <PracticeStart start={() => begin(true)} />
     );
-  if (params.has("give")) return <Give id={params.get("give")!} />;
-  if (params.has("follow")) return <Follow id={params.get("follow")!} />;
+  if (params.has("give")) return <Suspense fallback={null}><Give id={params.get("give")!} /></Suspense>;
+  if (params.has("follow")) return <Suspense fallback={null}><Follow id={params.get("follow")!} /></Suspense>;
   const tracking = params.get("track");
-  if (tracking !== null) return <Tracker code={tracking} />;
+  if (tracking !== null) return <Suspense fallback={null}><Tracker code={tracking} /></Suspense>;
   if (!session)
     return (
-      <Landing
-        notice={notice}
-        onSignedIn={(s) => {
-          saveSession(s);
-          setNotice("");
-          setSession(s);
-        }}
-      />
+      <Suspense fallback={null}>
+        <Landing
+          notice={notice}
+          onSignedIn={(s) => {
+            saveSession(s);
+            setNotice("");
+            setSession(s);
+          }}
+        />
+      </Suspense>
     );
   if (!me)
     return (
@@ -1813,6 +1848,11 @@ function Workspace() {
       me={me}
       recheck={recheck}
       onSignOut={signOut}
+      boot={() => {
+        const p = firstBoard.current;
+        firstBoard.current = undefined;
+        return p;
+      }}
     />
   );
 }

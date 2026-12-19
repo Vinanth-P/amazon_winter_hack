@@ -1,6 +1,5 @@
 // Public donation tracking, and the receipt a coordinator hands to a donor.
 import { useEffect, useRef, useState } from "react";
-import QRCode from "qrcode";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import {
   Brand,
@@ -26,13 +25,20 @@ export function DonationReceipt({ s, id }: { s: Board; id: string }) {
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState("");
   useEffect(() => {
-    QRCode.toDataURL(link, {
-      margin: 1,
-      width: 360,
-      color: { dark: "#1c2434", light: "#f3e7d3" },
-    })
-      .then(setQr)
-      .catch(() => setQr(""));
+    let live = true;
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(link, {
+          margin: 1,
+          width: 360,
+          color: { dark: "#1c2434", light: "#f3e7d3" },
+        }),
+      )
+      .then((url) => live && setQr(url))
+      .catch(() => live && setQr(""));
+    return () => {
+      live = false;
+    };
   }, [link]);
   if (!bundle) return <p>Loading the receipt…</p>;
   async function copy() {

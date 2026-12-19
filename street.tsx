@@ -59,15 +59,85 @@ export function Missing({ pins }: Pick<Props, "pins">) {
   );
 }
 
-const Drawn = lazy(() =>
-  import("./map-view").catch(() => ({
+type Boot = {
+  me?: Promise<Response>;
+  board?: Promise<Response>;
+  style?: { url: string; res: Promise<Response> };
+};
+const styles = new Map<string, Promise<any>>();
+let warmStop: AbortController | undefined;
+function warmSignal() {
+  if (!warmStop && typeof window !== "undefined") {
+    warmStop = new AbortController();
+    const stop = () => warmStop?.abort();
+    window.addEventListener("beforeunload", stop);
+    window.addEventListener("pagehide", stop);
+  }
+  return warmStop?.signal;
+}
+function warmAsset(url: string, signal = warmSignal()) {
+  if (signal?.aborted) return;
+  fetch(mapRequest(url)?.url ?? url, { signal }).catch(() => {});
+}
+
+export function warmGlyphs(spec: any, signal?: AbortSignal) {
+  if (typeof spec?.glyphs !== "string" || !Array.isArray(spec.layers)) return;
+  const hi = typeof document !== "undefined" && document.documentElement.lang === "hi";
+  const fonts = new Set<string>();
+  for (const l of spec.layers) {
+    const f = l.layout?.["text-font"];
+    if (Array.isArray(f) && f.length === 1 && typeof f[0] === "string") fonts.add(f[0]);
+  }
+  for (const font of fonts) {
+    const stack = encodeURI(font);
+    warmAsset(spec.glyphs.replace("{fontstack}", stack).replace("{range}", "0-255"), signal);
+    if (hi) warmAsset(spec.glyphs.replace("{fontstack}", stack).replace("{range}", "2304-2559"), signal);
+  }
+}
+
+let mapChunk: Promise<{ default: (p: Props) => any }> | undefined;
+const getMapChunk = () =>
+  (mapChunk ??= import("./map-view").catch(() => ({
     default: (p: Props) => (
       <div className={"mapView " + (p.className ?? "")} data-map="missing">
         <Missing pins={p.pins} />
       </div>
     ),
-  })),
-);
+  })));
+const Drawn = lazy(getMapChunk);
+
+export function loadStyle(url: string, fresh = false) {
+  if (!fresh && styles.has(url)) return styles.get(url)!;
+  const boot = typeof window !== "undefined" ? (window as { __boot?: Boot }).__boot : undefined;
+  const pre = !fresh && boot?.style?.url === url ? boot.style.res : undefined;
+  if (pre && boot) delete boot.style;
+  const signal = warmSignal();
+  const job = (pre ?? fetch(url, { signal })).then(async (r) => {
+    if (!r.ok) throw Error();
+    const spec = await r.json();
+    if (typeof spec.sprite === "string") {
+      const sfx = typeof devicePixelRatio === "number" && devicePixelRatio > 1 ? "@2x" : "";
+      const timer = setTimeout(() => {
+        warmAsset(spec.sprite + sfx + ".json", signal);
+        warmAsset(spec.sprite + sfx + ".png", signal);
+      }, 1500);
+      signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+      getMapChunk().then(() => clearTimeout(timer));
+    }
+    return spec;
+  });
+  job.catch(() => {
+    if (styles.get(url) === job) styles.delete(url);
+  });
+  styles.set(url, job);
+  return job;
+}
+
+export function warmMap() {
+  if (location.protocol === "file:" || location.pathname.endsWith("/practice.html")) return;
+  getMapChunk();
+  loadStyle(styleUrl(document.documentElement.dataset.theme !== "day")).catch(() => {});
+}
 
 export function MapView(p: Props) {
   return (

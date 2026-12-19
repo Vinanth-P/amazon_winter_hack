@@ -10,7 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { hindiLabel, mapRequest, Missing, styleUrl } from "./street";
+import { hindiLabel, loadStyle, mapRequest, Missing, styleUrl, warmGlyphs } from "./street";
 
 export type Pin = {
   lat: number;
@@ -128,11 +128,11 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
 
   useEffect(() => {
     let m: maplibregl.Map;
+    let alive = true;
     try {
       shown.current = styleUrl(dark);
       m = new maplibregl.Map({
         container: box.current!,
-        style: shown.current,
         center: [77.209, 28.614],
         zoom: 11,
         transformRequest: (url) => mapRequest(url),
@@ -149,6 +149,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
     }
     m.touchZoomRotate.disableRotation();
     map.current = m;
+    frame();
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "mapLineTip" });
     const hit = (e: maplibregl.MapMouseEvent) => {
       const layers = drawn.current.filter((id) => m.getLayer(id));
@@ -179,7 +180,21 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
       if (l?.label) tip.setLngLat(e.lngLat).setText(l.label).addTo(m);
       else tip.remove();
     });
+    const ac = new AbortController();
+    const stop = () => ac.abort();
+    window.addEventListener("beforeunload", stop);
+    loadStyle(shown.current).then(
+      (s) => {
+        if (!alive) return;
+        warmGlyphs(s, ac.signal);
+        m.setStyle(s, { diff: false });
+      },
+      () => alive && setState("missing"),
+    );
     return () => {
+      alive = false;
+      ac.abort();
+      window.removeEventListener("beforeunload", stop);
       m.remove();
       map.current = null;
       styled.current = false;
@@ -189,17 +204,28 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
   useEffect(() => {
     const m = map.current, url = styleUrl(dark);
     if (!m) return;
-    const reload = () => {
+    let alive = true;
+    const reload = (fresh = false) => {
       shown.current = url;
       styled.current = false;
       setState("loading");
-      m.setStyle(url, { diff: false });
+      loadStyle(url, fresh).then(
+        (s) => alive && m.setStyle(s, { diff: false }),
+        () => alive && setState("missing"),
+      );
     };
     if (url !== shown.current) reload();
     if (state === "missing") {
-      window.addEventListener("online", reload);
-      return () => window.removeEventListener("online", reload);
+      const retry = () => reload(true);
+      window.addEventListener("online", retry);
+      return () => {
+        alive = false;
+        window.removeEventListener("online", retry);
+      };
     }
+    return () => {
+      alive = false;
+    };
   }, [dark, state]);
 
   const sig = JSON.stringify(pins.map((p) => [p.lat, p.lng, p.label, p.className, p.anchor, !!p.onClick]));
