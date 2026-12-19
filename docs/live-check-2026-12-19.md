@@ -25,6 +25,12 @@ The tester confirmed that one signup message initiated on the deployed website r
 
 After the original walkthrough, the local suite exercised both receipt orders and concurrent confirmations against DynamoDB Local. An unchanged allocation can survive another stop's update, while changed counts and duplicate confirmations are rejected. The browser also staggers reads, backs off on failure and skips position polling when no relevant trip is in transit.
 
+### Split delivery retest on AWS
+
+On the locked preview at revision `8a0c444`, a donor offered three blankets. The coordinator accepted the offer and confirmed the drop-off. The first shelter reduced its request to one while the volunteer was in transit. After rerouting, two shelters confirmed one and two blankets concurrently. Both requests succeeded on the first attempt (HTTP 200). The donor saw all four stages finish and the map stopped sharing the carrier's location.
+
+Between 22:29 and 22:32 IST on 19 December, CloudWatch recorded 244 Lambda invocations, no throttles, no execution errors and peak concurrency of seven. The browsers recorded 109 successful group board reads and no HTTP 429 or 5xx responses. This short sample does not establish peak capacity. The group, its 23 records and four temporary test identities were removed. A separate CI test exposed delayed session renewal after an offline interval. The board now leaves the token renewal timer to the session manager.
+
 ## Remaining risks and repeat checks
 
 - With multiple active browsers, some board, people and position requests returned 503. In a ten-minute sample CloudWatch recorded ten throttles and a concurrency peak of ten, the account limit. Polling recovered. One receipt request returned 409 during rerouting and succeeded on retry. Recheck with staggered polling and real devices before a larger pilot.

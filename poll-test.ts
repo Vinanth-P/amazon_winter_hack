@@ -19,7 +19,7 @@ try {
   const feed = poll(async () => {
     calls++;
     if (calls === 1) return slow;
-    if (calls === 2 || calls === 3) return false as const;
+    if (calls >= 2 && calls <= 5) return false as const;
   }, 2000);
   const edits = [feed.refresh(), feed.refresh()];
   assert.equal(calls, 1);
@@ -30,6 +30,12 @@ try {
   assert(delay >= 3600 && delay <= 4400);
   await feed.refresh();
   assert(delay >= 7200 && delay <= 8800);
+  await feed.refresh();
+  assert(delay >= 7200 && delay <= 8800);
+  win.dispatchEvent(new Event("online"));
+  assert.equal(delay, 0);
+  await feed.refresh();
+  assert(delay >= 3600 && delay <= 4400);
   await feed.refresh();
   assert(delay >= 1500 && delay <= 2200);
   doc.hidden = true;

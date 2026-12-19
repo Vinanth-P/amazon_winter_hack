@@ -419,7 +419,13 @@ function App({
       setConnection("online");
       T(Date.now());
     } catch (error) {
-      setConnection(error instanceof RenewalUnavailable ? "reconnecting" : "offline");
+      if (error instanceof RenewalUnavailable) {
+        // idToken already backs off for up to eight seconds across all feeds.
+        // Check its result at the normal board interval instead of backing off twice.
+        setConnection("reconnecting");
+        return;
+      }
+      setConnection("offline");
       return false;
     }
   }

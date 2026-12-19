@@ -18,13 +18,16 @@ export function poll(load: () => Promise<void | false>, period: number, spread =
     const result = await pending;
     pending = undefined;
     if (stopped) return;
-    failures = result === false ? Math.min(failures + 1, 3) : 0;
+    failures = result === false ? Math.min(failures + 1, 2) : 0;
     const interval = Math.max(document.hidden ? 12000 : 0, Math.min(period * 2 ** failures, 30000));
     const elapsed = failures ? 0 : Date.now() - started;
     schedule(Math.max(500, interval * (0.92 + Math.random() * 0.16) - elapsed));
   }
   function resume() {
-    if (!document.hidden && !pending) schedule(Math.random() * spread);
+    if (!document.hidden && !pending) {
+      failures = 0;
+      schedule(Math.random() * spread);
+    }
   }
   document.addEventListener("visibilitychange", resume);
   window.addEventListener("online", resume);
