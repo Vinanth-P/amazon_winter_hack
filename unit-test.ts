@@ -5,12 +5,12 @@ import { directions, companions } from "./roads";
 import { seal, unseal, makeSecret } from "./positions";
 import { randomUUID } from "node:crypto";
 import {
-  account,
   accounts,
   counts,
   get,
   people,
   seed,
+  whoOf,
   type Board,
 } from "./model";
 import { apply as engine, expire } from "./engine";
@@ -24,8 +24,18 @@ import {
   trackingCode,
 } from "./journey";
 import { archive, familySlice } from "./api";
-import { AuthError, bearer, createVerifier, identityFromClaims } from "./auth";
-import { accessClaims, issuer } from "./scripts/cognito-local";
+import {
+  admit,
+  AuthError,
+  bearer,
+  claimsOf,
+  createVerifier,
+  crew,
+  enroll,
+  identity,
+  review,
+} from "./auth";
+import { accessClaims, idClaims, issuer, seedDemo, subOf, type Mail } from "./scripts/cognito-local";
 import { point, recorded, reverse, route, suggest, useAsk, type Op } from "./location";
 import recordings from "./fixtures/location.json";
 
@@ -134,7 +144,7 @@ const t0 = Date.now();
     "28.644,77.216|28.628,77.251",
   );
   assert.equal(url.searchParams.get("destination"), "28.625,77.195");
-  assert.equal(companions(s, s.runs[1])[0].name, "Kabir");
+  assert.equal(companions(s, s.runs[1], people)[0].name, "Kabir");
   const key = makeSecret(),
     fix = { lat: 28.651, lng: 77.19, accuracy: 10, at: t0 };
   const data = await seal(key, "r1", fix);
@@ -418,33 +428,23 @@ function storyBoard(steps = 6) {
 
 {
   assert.equal(accounts.length, 15);
-  const names = accounts.map((a) => a.username);
-  assert.equal(new Set(names).size, 15);
-  assert(names.every((u) => u === u.toLowerCase() && /^[a-z-]+$/.test(u)));
+  assert.equal(new Set(accounts.map((a) => a.email)).size, 15);
+  assert.equal(new Set(accounts.map((a) => a.name.toLowerCase())).size, 15);
+  assert(accounts.every((a) => /^[a-z-]+@example\.com$/.test(a.email)));
   for (const p of people)
-    assert.deepEqual(
-      [account(p.toLowerCase())?.who, account(p.toLowerCase())?.role],
-      [p, "Volunteer"],
-    );
-  const sites = seed().sites;
+    assert(accounts.some((a) => a.name === p && a.role === "Volunteer"), p);
   const shelters = accounts.filter((a) => a.role === "Shelter");
   assert.deepEqual(
-    shelters.map((a) => [a.who, a.name]),
-    sites.map((x) => [x.id, x.name]),
+    shelters.map((a) => [a.site, a.name]),
+    seed().sites.map((x) => [x.id, x.name]),
   );
-  assert.deepEqual(
-    shelters.map((a) => a.username),
-    ["paharganj", "yamuna", "mandir-marg", "nizamuddin", "gole-market"],
-  );
-  assert.deepEqual(account("ananya"), {
-    username: "ananya",
-    who: "Ananya",
-    role: "Coordinator",
-    name: "Ananya Singh",
-  });
-  assert.equal(account("AARAV")?.who, "Aarav");
-  assert.equal(account("nobody"), undefined);
-  console.log("PASS roster maps every app identity once");
+  assert.deepEqual(shelters.map(whoOf), ["s0", "s1", "s2", "s3", "s4"]);
+  assert.equal(whoOf(accounts[0]), "Ananya Singh");
+  const demo = seedDemo({})!;
+  assert(Object.values(demo).every((p) => p.status === "approved"));
+  assert.equal(demo[subOf("AARAV@example.com")].name, "Aarav");
+  assert.equal(seedDemo(demo), null);
+  console.log("PASS demo accounts cover every role once and seed as approved members");
 }
 
 {
@@ -456,22 +456,46 @@ function storyBoard(steps = 6) {
   assert.equal(bearer({}), undefined);
   assert.equal(bearer(undefined), undefined);
   assert.deepEqual(
-    identityFromClaims({ username: "aarav", "cognito:groups": ["Volunteer"] }),
-    { username: "aarav", who: "Aarav", role: "Volunteer", name: "Aarav" },
+    claimsOf({ sub: "u1", email: "Priya@Example.com", email_verified: "true", name: "  Priya   S " }),
+    { sub: "u1", email: "priya@example.com", verified: true, name: "Priya S" },
   );
-  assert.equal(
-    identityFromClaims({ username: "paharganj", "cognito:groups": ["Shelter"] })
-      .who,
-    "s0",
-  );
-  for (const claims of [
-    { username: "aarav", "cognito:groups": ["Coordinator"] },
-    { username: "aarav" },
-    { username: "mallory", "cognito:groups": ["Volunteer"] },
-    { "cognito:groups": ["Volunteer"] },
-  ])
-    assert.throws(() => identityFromClaims(claims), AuthError);
-  console.log("PASS bearer tokens and Cognito claims map to app identities");
+  assert.equal(claimsOf({ sub: "u1", email: "a@b.co", email_verified: false }).verified, false);
+  for (const claims of [{ email: "a@b.co" }, { sub: "u1" }, { sub: "", email: "a@b.co" }])
+    assert.throws(() => claimsOf(claims), AuthError);
+  console.log("PASS bearer tokens and ID token claims parse at the boundary");
+}
+
+{
+  const priya = { sub: "p", email: "priya@example.com", verified: true, name: "Priya" };
+  let group = enroll({}, priya, [])!;
+  assert.deepEqual(group.p, { name: "Priya", email: "priya@example.com", role: "Volunteer", status: "pending", v: 0 });
+  assert.equal(enroll(group, priya, []), null);
+  assert.throws(() => admit(group.p), { name: "Refused", message: "Waiting for a coordinator to approve you" });
+  assert.throws(() => admit({ ...group.p, status: "suspended" }), { message: "Your access is turned off. Ask your coordinator." });
+  const rahul = (sub: string, name = "Rahul") => ({ sub, email: sub + "@example.com", verified: true, name });
+  for (const sub of ["r1", "r2", "r3"]) group = enroll(group, rahul(sub, sub === "r2" ? "RAHUL" : "Rahul"), [])!;
+  assert.deepEqual(["r1", "r2", "r3"].map((s) => group[s].name), ["Rahul", "RAHUL 2", "Rahul 3"]);
+  assert.equal(enroll(group, { sub: "e", email: "kiran.d@example.com", verified: true, name: "" }, [])!.e.name, "kiran.d");
+  const lead = { sub: "l", email: "lead@example.com", verified: false, name: "Lead" };
+  const unverified = enroll(group, lead, ["lead@example.com"])!;
+  assert.deepEqual([unverified.l.role, unverified.l.status], ["Volunteer", "pending"]);
+  const verified = enroll(unverified, { ...lead, verified: true }, ["lead@example.com"])!;
+  assert.deepEqual([verified.l.role, verified.l.status, verified.l.v], ["Coordinator", "approved", 1]);
+  assert.equal(enroll({ ...verified, l: { ...verified.l, status: "suspended" } }, { ...lead, verified: true }, ["lead@example.com"]), null);
+  assert.deepEqual(identity(verified.l), { who: "Lead", role: "Coordinator" });
+  assert.deepEqual(identity({ ...group.p, role: "Shelter", site: "s2" }), { who: "s2", role: "Shelter" });
+  assert.deepEqual(crew({ ...verified, p: { ...group.p, status: "approved" } }), ["Priya"]);
+  const approved = review(verified, "l", "p", { status: "approved", role: "Volunteer", v: 0 }, ["s0"])!;
+  assert.deepEqual([approved.p.status, approved.p.v], ["approved", 1]);
+  assert.equal(review(approved, "l", "p", { status: "approved", role: "Volunteer", v: 0 }, ["s0"]), null);
+  assert.throws(() => review(approved, "l", "p", { status: "suspended", role: "Volunteer", v: 0 }, []), { message: "This changed. Refresh and try again." });
+  assert.throws(() => review(approved, "l", "l", { status: "suspended", role: "Coordinator", v: 1 }, []), { message: "You can't change your own access" });
+  assert.throws(() => review(approved, "p", "r1", { status: "approved", role: "Volunteer", v: 0 }, []), { name: "Refused" });
+  assert.throws(() => review(approved, "l", "p", { status: "toString", role: "Volunteer", v: 1 }, []));
+  const staff = review(approved, "l", "p", { status: "approved", role: "Shelter", site: "s0", v: 1 }, ["s0"])!;
+  assert.deepEqual([staff.p.role, staff.p.site], ["Shelter", "s0"]);
+  assert.equal(review(staff, "l", "p", { status: "approved", role: "Volunteer", v: 2 }, ["s0"])!.p.site, undefined);
+  console.log("PASS people join pending, get unique names, and only coordinators approve, suspend or promote others");
 }
 
 {
@@ -483,42 +507,36 @@ function storyBoard(steps = 6) {
   const keys = issuer();
   const verifier = createVerifier(cfg);
   verifier.cacheJwks(keys.jwks);
-  const claims = (over = {}, ttl = 3600) => ({
-    ...accessClaims(cfg, "aarav", ["Volunteer"], ttl),
-    ...over,
-  });
+  const aarav = { sub: subOf("aarav@example.com"), email: "aarav@example.com", name: "Aarav", verified: true };
+  const claims = (over = {}, ttl = 3600) => ({ ...idClaims(cfg, aarav, ttl), ...over });
   const good = keys.sign(claims());
-  assert.deepEqual(await verifier.verify(good), {
-    username: "aarav",
-    who: "Aarav",
-    role: "Volunteer",
-    name: "Aarav",
-  });
+  assert.deepEqual(await verifier.verify(good), aarav);
   const [head, body, sig] = good.split(".");
   const raised = Buffer.from(
     JSON.stringify({
       ...JSON.parse(Buffer.from(body, "base64url").toString()),
-      username: "ananya",
-      "cognito:groups": ["Coordinator"],
+      sub: subOf("ananya@example.com"),
+      email: "ananya@example.com",
     }),
   ).toString("base64url");
   const impostor = issuer(keys.jwks.keys[0].kid);
   const bad = {
     expired: keys.sign(claims({}, -60)),
-    "another app": keys.sign(claims({ client_id: "otherclient" })),
-    "ID token": keys.sign(claims({ token_use: "id" })),
+    "another app": keys.sign(claims({ aud: "otherclient" })),
+    "access token": keys.sign(accessClaims(cfg, aarav.sub)),
     "another pool": keys.sign(
       claims({
         iss: "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_other",
       }),
     ),
+    "no email": keys.sign(claims({ email: undefined })),
     tampered: head + "." + raised + "." + sig,
     "wrong key": impostor.sign(claims()),
     garbage: "not-a-token",
   };
   for (const [why, token] of Object.entries(bad))
     await assert.rejects(verifier.verify(token), AuthError, why);
-  console.log("PASS access tokens are verified against the pool's keys");
+  console.log("PASS ID tokens are verified against the pool's keys and app");
 }
 
 {
@@ -553,9 +571,9 @@ function storyBoard(steps = 6) {
 }
 
 {
-  const { accessToken, clearSession, loadSession, saveSession, RenewalUnavailable } =
+  const { idToken, clearSession, loadSession, saveSession, RenewalUnavailable } =
     await import("./session");
-  const expired = { username: "aarav", access: "old", refresh: "valid", expires: 0 };
+  const expired = { username: "aarav", id: "old", refresh: "valid", expires: 0 };
   const storage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   const originalFetch = globalThis.fetch;
   const values = new Map<string, string>();
@@ -575,25 +593,25 @@ function storyBoard(steps = 6) {
     ]) {
       saveSession(expired);
       globalThis.fetch = failure;
-      await assert.rejects(accessToken(), RenewalUnavailable);
+      await assert.rejects(idToken(), RenewalUnavailable);
       assert.deepEqual(loadSession(), expired);
     }
     saveSession(expired);
     globalThis.fetch = async () =>
       Response.json({ __type: "NotAuthorizedException" }, { status: 400 });
-    assert.equal(await accessToken(), null);
+    assert.equal(await idToken(), null);
     assert.equal(loadSession(), null);
 
     saveSession(expired);
     const accepted = () =>
-      Response.json({ AuthenticationResult: { AccessToken: "new", ExpiresIn: 3600 } });
+      Response.json({ AuthenticationResult: { IdToken: "new", ExpiresIn: 3600 } });
     globalThis.fetch = async () => accepted();
-    const pending = accessToken();
+    const pending = idToken();
     clearSession();
     assert.equal(await pending, null);
     assert.equal(loadSession(), null);
     saveSession(expired);
-    assert.equal(await accessToken(), "new");
+    assert.equal(await idToken(), "new");
     assert.equal(loadSession()?.refresh, "valid");
     console.log("PASS temporary renewal failures keep sessions and late replies cannot undo sign-out");
   } finally {
@@ -615,69 +633,107 @@ function storyBoard(steps = 6) {
     port: 0,
     password: "pw-for-test",
     cfg,
+    invite: ["lead@example.com", "aarav@example.com"],
   });
-  const auth = (flow: string, params: object, clientId = cfg.clientId) =>
-    fetch("http://127.0.0.1:" + local.port + "/", {
+  const base = "http://127.0.0.1:" + local.port + "/";
+  const op = async (target: string, body: object, clientId = cfg.clientId) => {
+    const r = await fetch(base, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-amz-json-1.1",
-        "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth",
+        "X-Amz-Target": "AWSCognitoIdentityProviderService." + target,
       },
-      body: JSON.stringify({
-        AuthFlow: flow,
-        ClientId: clientId,
-        AuthParameters: params,
-      }),
+      body: JSON.stringify({ ClientId: clientId, ...body }),
     });
+    return { status: r.status, body: await r.json() };
+  };
+  const signIn = (USERNAME: string, PASSWORD: string, clientId?: string) =>
+    op("InitiateAuth", { AuthFlow: "USER_PASSWORD_AUTH", AuthParameters: { USERNAME, PASSWORD } }, clientId);
+  const refresh = (REFRESH_TOKEN: string) =>
+    op("InitiateAuth", { AuthFlow: "REFRESH_TOKEN_AUTH", AuthParameters: { REFRESH_TOKEN } });
+  const fault = (r: { status: number; body: any }) => [r.status, r.body.__type];
+  const mailbox = async (): Promise<Mail[]> => (await fetch(base + "mailbox")).json();
+  const last = async (to: string, kind: Mail["kind"]) =>
+    (await mailbox()).filter((m) => m.to === to && m.kind === kind).at(-1)!.code;
   const verifier = createVerifier(cfg);
   verifier.cacheJwks(local.jwks);
-  let r = await auth("USER_PASSWORD_AUTH", {
-    USERNAME: "Aarav",
-    PASSWORD: "pw-for-test",
-  });
+  const who = async (r: { body: any }) => verifier.verify(r.body.AuthenticationResult.IdToken);
+
+  let r = await signIn("Aarav@example.com", "pw-for-test");
   assert.equal(r.status, 200);
-  const first = (await r.json()).AuthenticationResult;
-  assert.equal(first.ExpiresIn, 3600);
-  assert.equal((await verifier.verify(first.AccessToken)).who, "Aarav");
-  r = await auth("USER_PASSWORD_AUTH", { USERNAME: "aarav", PASSWORD: "nope" });
-  assert.deepEqual(
-    [r.status, (await r.json()).__type],
-    [400, "NotAuthorizedException"],
-  );
-  r = await auth("USER_PASSWORD_AUTH", {
-    USERNAME: "mallory",
-    PASSWORD: "pw-for-test",
+  const aarav = { sub: subOf("aarav@example.com"), email: "aarav@example.com", verified: true, name: "Aarav" };
+  assert.deepEqual(await who(r), aarav);
+  const renewed = await refresh(r.body.AuthenticationResult.RefreshToken);
+  assert.equal(renewed.body.AuthenticationResult.RefreshToken, undefined);
+  assert.notEqual(renewed.body.AuthenticationResult.IdToken, r.body.AuthenticationResult.IdToken);
+  assert.deepEqual(await who(renewed), aarav);
+  assert.deepEqual(await who(await signIn("aarav@example.com", "pw-for-test")), aarav);
+  assert.deepEqual(fault(await refresh("made-up")), [400, "NotAuthorizedException"]);
+  assert.deepEqual(fault(await signIn("aarav@example.com", "nope")), [400, "NotAuthorizedException"]);
+  assert.deepEqual(fault(await signIn("mallory@example.com", "pw-for-test")), [400, "NotAuthorizedException"]);
+  assert.deepEqual(fault(await signIn("aarav@example.com", "pw-for-test", "other")), [400, "ResourceNotFoundException"]);
+  console.log("PASS local Cognito stand-in signs demo accounts in, refuses wrong passwords and keeps one sub across sign-ins and refreshes");
+
+  const join = (name: string, Password: string, Username = "priya@example.com") =>
+    op("SignUp", { Username, Password, UserAttributes: [{ Name: "email", Value: Username }, { Name: "name", Value: name }] });
+  assert.deepEqual(fault(await join("Priya", "short")), [400, "InvalidPasswordException"]);
+  assert.deepEqual(fault(await join("", "long enough")), [400, "InvalidParameterException"]);
+  assert.deepEqual(fault(await join("Priya", "long enough", "not-an-email")), [400, "InvalidParameterException"]);
+  r = await join("Priya", "warm-hands", "Priya@example.com");
+  assert.deepEqual([r.status, r.body.UserConfirmed, r.body.UserSub], [200, false, subOf("priya@example.com")]);
+  assert.deepEqual(fault(await join("Priya", "warm-hands")), [400, "UsernameExistsException"]);
+  assert.deepEqual(fault(await signIn("priya@example.com", "warm-hands")), [400, "UserNotConfirmedException"]);
+  const code = await last("priya@example.com", "signup");
+  assert.match(code, /^\d{6}$/);
+  const wrong = code === "000000" ? "111111" : "000000";
+  assert.deepEqual(fault(await op("ConfirmSignUp", { Username: "priya@example.com", ConfirmationCode: wrong })), [400, "CodeMismatchException"]);
+  r = await op("ResendConfirmationCode", { Username: "priya@example.com" });
+  assert.equal(r.body.CodeDeliveryDetails.DeliveryMedium, "EMAIL");
+  const resent = await last("priya@example.com", "signup");
+  assert.equal((await op("ConfirmSignUp", { Username: "priya@example.com", ConfirmationCode: resent })).status, 200);
+  assert.deepEqual(await who(await signIn("priya@example.com", "warm-hands")), {
+    sub: subOf("priya@example.com"),
+    email: "priya@example.com",
+    verified: true,
+    name: "Priya",
   });
-  assert.deepEqual(
-    [r.status, (await r.json()).__type],
-    [400, "NotAuthorizedException"],
-  );
-  r = await auth(
-    "USER_PASSWORD_AUTH",
-    { USERNAME: "aarav", PASSWORD: "pw-for-test" },
-    "other",
-  );
-  assert.equal(r.status, 400);
-  r = await auth("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: first.RefreshToken });
-  const renewed = (await r.json()).AuthenticationResult;
-  assert.equal((await verifier.verify(renewed.AccessToken)).username, "aarav");
-  assert.equal(renewed.RefreshToken, undefined);
-  r = await auth("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: "made-up" });
-  assert.equal(r.status, 400);
-  const jwks = await (
-    await fetch(
-      "http://127.0.0.1:" +
-        local.port +
-        "/" +
-        cfg.userPoolId +
-        "/.well-known/jwks.json",
-    )
-  ).json();
+  console.log("PASS local sign-up mails a 6-digit code to /mailbox, confirms it and signs the new user in");
+
+  assert.equal((await op("ForgotPassword", { Username: "nobody@example.com" })).status, 200);
+  await op("ForgotPassword", { Username: "priya@example.com" });
+  const reset = await last("priya@example.com", "reset");
+  const confirm = (Password: string, ConfirmationCode = reset) =>
+    op("ConfirmForgotPassword", { Username: "priya@example.com", ConfirmationCode, Password });
+  assert.deepEqual(fault(await confirm("new-mittens", wrong === reset ? code : wrong)), [400, "CodeMismatchException"]);
+  assert.deepEqual(fault(await confirm("short")), [400, "InvalidPasswordException"]);
+  assert.equal((await confirm("new-mittens")).status, 200);
+  assert.deepEqual(fault(await signIn("priya@example.com", "warm-hands")), [400, "NotAuthorizedException"]);
+  assert.equal((await signIn("priya@example.com", "new-mittens")).status, 200);
+
+  const temporary = await last("lead@example.com", "invite");
+  r = await signIn("lead@example.com", temporary);
+  assert.equal(r.body.ChallengeName, "NEW_PASSWORD_REQUIRED");
+  assert.equal(JSON.parse(r.body.ChallengeParameters.userAttributes).name, "lead");
+  const respond = (Session: string, NEW_PASSWORD: string) =>
+    op("RespondToAuthChallenge", {
+      ChallengeName: "NEW_PASSWORD_REQUIRED",
+      Session,
+      ChallengeResponses: { USERNAME: "lead@example.com", NEW_PASSWORD, "userAttributes.name": "Lead Person" },
+    });
+  assert.deepEqual(fault(await respond(r.body.Session, "short")), [400, "InvalidPasswordException"]);
+  assert.deepEqual(await who(await respond(r.body.Session, "lead-the-way")), {
+    sub: subOf("lead@example.com"),
+    email: "lead@example.com",
+    verified: true,
+    name: "Lead Person",
+  });
+  assert.deepEqual(fault(await respond(r.body.Session, "lead-the-way")), [400, "NotAuthorizedException"]);
+  assert.equal((await signIn("lead@example.com", "lead-the-way")).status, 200);
+  assert(!(await mailbox()).some((m) => m.to === "aarav@example.com"));
+  const jwks = await (await fetch(base + cfg.userPoolId + "/.well-known/jwks.json")).json();
   assert.deepEqual(jwks, local.jwks);
   local.server.close();
-  console.log(
-    "PASS local Cognito stand-in signs in, renews and refuses wrong passwords",
-  );
+  console.log("PASS local password reset by code, and an invited coordinator sets a password and name at first sign-in");
 }
 
 {

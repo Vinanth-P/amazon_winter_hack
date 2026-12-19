@@ -1,13 +1,13 @@
-import { get, people, type Board, type Place, type Run } from "./model";
+import { get, type Board, type Place, type Run } from "./model";
 import type { Mode, Route } from "./location";
-import { accessToken } from "./session";
+import { idToken } from "./session";
 
-export function companions(s: Board, r: Run) {
+export function companions(s: Board, r: Run, crew: string[]) {
   const sites = (trip: Run) =>
     Object.keys(trip.alloc).map((n) => get(s.needs, n).site);
   const mine = sites(r),
     hub = get(s.bundles, r.b).point;
-  return people
+  return crew
     .filter((name) => name !== r.who)
     .map((name) => {
       const others = s.runs.filter((t) => t.left && t.who === name);
@@ -74,7 +74,7 @@ export async function roadPlan(
     mode,
   });
   if (keepOrder) query.set("keep", "1");
-  const token = await accessToken();
+  const token = await idToken();
   const res = await fetch(
     (import.meta.env?.VITE_API || "/api") + "/route?" + query,
     {

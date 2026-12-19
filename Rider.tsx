@@ -54,7 +54,7 @@ export function OfferStops({hub, drops, hi = false}: {
 }
 
 export function PickupOffer({hub, drops, onClaim, onPreview, selected, hi, urgent, quantity, icon}: {
-  hub: Place; drops: {place: Place; q: number}[]; onClaim: () => void; onPreview: () => void;
+  hub: Place; drops: {place: Place; q: number}[]; onClaim?: () => void; onPreview: () => void;
   selected: boolean; hi: boolean; urgent: boolean; quantity: string; icon: ReactNode;
 }) {
   return <section className="card rideOffer" data-selected={selected}>
@@ -71,9 +71,9 @@ export function PickupOffer({hub, drops, onClaim, onPreview, selected, hi, urgen
         <Navigation /> Google Maps <ArrowUpRight />
       </a>
     </div>
-    <button className="primary" onClick={onClaim}>
+    {onClaim && <button className="primary" onClick={onClaim}>
       <Bike />{drops.length > 1 ? (hi ? drops.length + " पड़ाव बुक करें" : "Claim " + drops.length + " stops") : (hi ? hindi("Claim pickup") : "Claim pickup")}
-    </button>
+    </button>}
   </section>;
 }
 

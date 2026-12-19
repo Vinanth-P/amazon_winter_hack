@@ -5,7 +5,7 @@ import { type Run, type Board } from "./model";
 import { companions } from "./roads";
 import { MiniMap } from "./street";
 import { seal, unseal, makeSecret, type Fix } from "./positions";
-import { accessToken } from "./session";
+import { idToken } from "./session";
 
 const api = import.meta.env.VITE_API || "/api";
 
@@ -26,7 +26,7 @@ export function Team({
     lead = r.who === who,
     invited = team?.partner === who;
   if (!lead && !team) return null;
-  const others = companions(s, r);
+  const others = companions(s, r, s.crew ?? []);
   const phone = number.replace(/[ ()-]/g, "");
   return (
     <details className="tripTools" open={!!team || undefined}>
@@ -163,7 +163,7 @@ export function Team({
 }
 
 async function upload(id: string, data: string | null) {
-  const token = await accessToken();
+  const token = await idToken();
   if (!token) throw Error("Sign in again");
   const response = await fetch(api + "/beacons/" + id, {
     method: "POST",

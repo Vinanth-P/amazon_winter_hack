@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import { useState, useEffect, useReducer, useRef, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Search,
@@ -60,17 +60,16 @@ import { DonationReceipt, Tracker } from "./track";
 import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
 import {
-  accessToken,
   clearSession,
+  idToken,
   loadSession,
   RenewalUnavailable,
   saveSession,
   type Session,
 } from "./session";
 import {
-  type Account,
-  account,
   type Board,
+  type Member,
   type Place,
   type Run,
   type Need,
@@ -87,6 +86,7 @@ import {
   matches,
   pickupPlan,
   serves,
+  whoOf,
 } from "./model";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
@@ -142,10 +142,14 @@ function SessionLinks({ href, hi = false }: { href: string; hi?: boolean }) {
 function App({
   me,
   onSignOut,
+  recheck = () => {},
 }: {
-  me: Account | null;
+  me: Member | null;
   onSignOut: (notice?: string) => void;
+  recheck?: () => void;
 }) {
+  // Until a coordinator approves them, a person browses pickups as a volunteer and can't change anything.
+  const approved = !me || me.status === "approved";
   const [startTime] = useState(() => performance.now());
   const [steps, record] = useState<Step[]>([]);
   const [night, toggle] = useState(
@@ -178,9 +182,9 @@ function App({
     [ready, readySet] = useState(practice),
     [connection, setConnection] = useState<"online" | "offline" | "throttled" | "reconnecting">("online"),
     [busy, wait] = useState(false),
-    [page, go] = useState(me?.role === "Shelter" ? 3 : 0),
-    [role, R] = useState<string>(me ? me.role : roles[1]),
-    [who, W] = useState(me ? me.who : "Aarav"),
+    [page, go] = useState(approved && me?.role === "Shelter" ? 3 : 0),
+    [role, R] = useState<string>(me && approved ? me.role : roles[1]),
+    [who, W] = useState(me ? (approved ? whoOf(me) : me.name) : "Aarav"),
     [modal, M] = useState(""),
     [selected, S] = useState(""),
     [msg, tell] = useState(""),
@@ -320,7 +324,7 @@ function App({
   }
   async function refresh() {
     try {
-      const token = await accessToken();
+      const token = await idToken();
       if (!token) return endSession();
       const q =
         lastRev.current !== undefined ? "?rev=" + lastRev.current : "";
@@ -419,7 +423,7 @@ function App({
     if (retry.current.key !== key)
       retry.current = { key, op: crypto.randomUUID() };
     try {
-      const token = await accessToken();
+      const token = await idToken();
       if (!token) return endSession();
       const res = await fetch(api + path, {
         method: /^\/(requests|points)\//.test(path) ? "PATCH" : "POST",
@@ -431,6 +435,7 @@ function App({
         signal: AbortSignal.timeout(8000),
       });
       if (res.status === 401) return endSession();
+      if (res.status === 403) recheck();
       const body = await res.json();
       if (res.status >= 500) throw Error();
       retry.current.key = "";
@@ -467,7 +472,7 @@ function App({
         {connectionNotice || "Connecting to Delhi dispatch…"}
       </div>
     );
-  const display = sh ? get(s.sites, who).name : who;
+  const display = sh ? get(s.sites, who).name : me?.name ?? who;
   const numbers = counts(s),
     mine = s.runs.filter(
       (r) => (r.who === who || r.team?.partner === who) && r.left,
@@ -1056,10 +1061,10 @@ function App({
           >
             <span className="avatar">
               {display[0]}
-              {coord ? "S" : ""}
+              {coord ? (display.split(" ")[1]?.[0] ?? "") : ""}
             </span>
             <span className="text-left">
-              <b>{coord ? "Ananya Singh" : display}</b>
+              <b>{coord && !me ? "Ananya Singh" : display}</b>
               <small>{t(role)}</small>
             </span>
             <ChevronDown />
@@ -1099,6 +1104,18 @@ function App({
         </div>}
         {connectionNotice && (
           <div className="notice" role="status">{connectionNotice}</div>
+        )}
+        {!approved && (
+          <div className="notice waiting mb-4" role="status">
+            <b>
+              {me.status === "pending"
+                ? t("Waiting for a coordinator to approve you")
+                : t("Your access is turned off. Ask your coordinator.")}
+            </b>
+            {me.status === "pending" && (
+              <p>{t("You can look around now. Claiming opens as soon as you are approved.")}</p>
+            )}
+          </div>
         )}
         {practice && !vol && <PracticeProgress board={s} steps={steps} hi={hi} />}
         {practice && sh && <button className="secondary mb-4" onClick={() => {
@@ -1315,8 +1332,8 @@ function App({
                     hi={hi} urgent={stops.some(id => get(s.needs,id).urgent)}
                     quantity={hi ? b.q + " " + t(b.item) : quantityText(b.q,b.item)}
                     icon={b.item === "Blankets" ? <Drawing i={0} /> : <Jacket />}
-                    onClaim={() => send("/bundles/" + b.id + "/claim",
-                      stops.length > 1 ? { alloc } : { need: stops[0] }, 2)} />
+                    onClaim={approved ? () => send("/bundles/" + b.id + "/claim",
+                      stops.length > 1 ? { alloc } : { need: stops[0] }, 2) : undefined} />
                 ))}
               </div>
             </>
@@ -1454,9 +1471,10 @@ function App({
                 <>
                   <p className="mb-5">
                     {hi ? `${me.name} (स्वयंसेवक) के रूप में साइन इन हैं। दूसरे टैब में किसी और खाते से साइन इन करके भी डिलीवरी देख सकते हैं।` : <>
-                      Signed in as <b>{me.name}</b> ({me.role.toLowerCase()}).
-                      This tab keeps its own sign-in, so you can open another tab
-                      as someone else to follow a handoff from both sides.
+                      Signed in as <b>{me.name}</b> ({me.role.toLowerCase()}) with{" "}
+                      {me.email}. This tab keeps its own sign-in, so you can open
+                      another tab as someone else to follow a handoff from both
+                      sides.
                     </>}
                   </p>
                   <div className="actions mb-5">
@@ -1699,6 +1717,52 @@ function Workspace() {
   const [started, begin] = useState(false);
   const [session, setSession] = useState<Session | null>(loadSession);
   const [notice, setNotice] = useState("");
+  const [me, setMe] = useState<Member | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
+  const [check, recheck] = useReducer((n: number) => n + 1, 0);
+  const params = new URLSearchParams(location.search);
+  const elsewhere =
+    comparison || practice || ["give", "follow", "track"].some((k) => params.has(k));
+  function signOut(why?: string) {
+    clearSession();
+    setNotice(why ?? "");
+    setMe(null);
+    setSession(null);
+  }
+  // Who this is, from GET /me. Someone not yet approved is asked again every 2 s.
+  useEffect(() => {
+    if (!session || elsewhere) return;
+    let live = true,
+      timer = 0;
+    async function load() {
+      try {
+        const token = await idToken();
+        if (!live) return;
+        if (!token) return signOut(sessionEnded);
+        const res = await fetch(api + "/me", {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!live) return;
+        if (res.status === 401) return signOut(sessionEnded);
+        if (!res.ok) throw Error();
+        const next: Member = await res.json();
+        if (!live) return;
+        setMe(next);
+        setUnreachable(false);
+        if (next.status !== "approved") timer = window.setTimeout(load, 2000);
+      } catch {
+        if (!live) return;
+        setUnreachable(true);
+        timer = window.setTimeout(load, 2000);
+      }
+    }
+    load();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [session, check]);
   if (comparison) return <Compare />;
   if (practice)
     return started ? (
@@ -1706,13 +1770,11 @@ function Workspace() {
     ) : (
       <PracticeStart start={() => begin(true)} />
     );
-  const params = new URLSearchParams(location.search);
   if (params.has("give")) return <Give id={params.get("give")!} />;
   if (params.has("follow")) return <Follow id={params.get("follow")!} />;
   const tracking = params.get("track");
   if (tracking !== null) return <Tracker code={tracking} />;
-  const me = session ? account(session.username) : undefined;
-  if (!me)
+  if (!session)
     return (
       <Landing
         notice={notice}
@@ -1723,15 +1785,18 @@ function Workspace() {
         }}
       />
     );
+  if (!me)
+    return (
+      <div className="p-12" role="status">
+        {unreachable ? "Reconnecting" : "Connecting to Delhi dispatch…"}
+      </div>
+    );
   return (
     <App
-      key={me.username}
+      key={[me.sub, me.status, me.role, me.site].join()}
       me={me}
-      onSignOut={(why) => {
-        clearSession();
-        setNotice(why ?? "");
-        setSession(null);
-      }}
+      recheck={recheck}
+      onSignOut={signOut}
     />
   );
 }

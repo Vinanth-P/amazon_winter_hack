@@ -1,13 +1,17 @@
 // Browser sign-in with Amazon Cognito. One session per tab (sessionStorage),
-// so two tabs can be two different people during a handoff.
+// so two tabs can be two different people during a handoff. The API reads
+// the ID token, which carries the email and the name.
 import config from "./cognito.json";
 
 export type Session = {
   username: string;
-  access: string;
+  id: string;
   refresh: string;
   expires: number;
 };
+/** A first sign-in with a temporary password, waiting for a new one. */
+export type NewPassword = { email: string; name: string; session: string };
+export type Field = "name" | "email" | "password" | "code";
 
 const key = "blanket-session";
 
@@ -16,76 +20,125 @@ const endpoint = () =>
   import.meta.env?.VITE_COGNITO_ENDPOINT ||
   "https://cognito-idp." + config.region + ".amazonaws.com/";
 
-/** True when less than a minute of the access token is left. */
+/** True when less than a minute of the ID token is left. */
 export const needsRenewal = (expires: number, now: number) =>
   expires - now < 60_000;
 
-type Tokens = { AccessToken: string; RefreshToken?: string; ExpiresIn: number };
-class NotAuthorized extends Error {}
 export class RenewalUnavailable extends Error {}
+/** Cognito said no. `field` is the input the message belongs next to. */
+export class SignInError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public field?: Field,
+  ) {
+    super(message);
+  }
+}
+const busy = "Too many tries. Wait a few minutes and try again.";
+const refusals: Record<string, [string, Field?]> = {
+  NotAuthorizedException: ["Wrong email or password", "password"],
+  UserNotFoundException: ["Wrong email or password", "password"],
+  UserNotConfirmedException: ["Confirm your email first. Enter the 6-digit code we emailed.", "code"],
+  UsernameExistsException: ["An account with this email already exists. Sign in instead.", "email"],
+  InvalidPasswordException: ["Use at least 8 characters.", "password"],
+  CodeMismatchException: ["That code doesn't match. Check the email and try again.", "code"],
+  ExpiredCodeException: ["That code has expired. Tap Resend code for a new one.", "code"],
+  InvalidParameterException: ["Check the email address.", "email"],
+  CodeDeliveryFailureException: ["We couldn't send the email. Check the address.", "email"],
+  LimitExceededException: [busy],
+  TooManyRequestsException: [busy],
+  TooManyFailedAttemptsException: [busy],
+};
 
-async function initiate(
-  flow: "USER_PASSWORD_AUTH" | "REFRESH_TOKEN_AUTH",
-  params: Record<string, string>,
-): Promise<Tokens> {
+async function call(op: string, body: object): Promise<any> {
   let res: Response;
   try {
     res = await fetch(endpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/x-amz-json-1.1",
-        "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth",
+        "X-Amz-Target": "AWSCognitoIdentityProviderService." + op,
       },
-      body: JSON.stringify({
-        AuthFlow: flow,
-        ClientId: config.clientId,
-        AuthParameters: params,
-      }),
+      body: JSON.stringify({ ClientId: config.clientId, ...body }),
       signal: AbortSignal.timeout(10000),
     });
   } catch {
     throw new Error("Can't reach sign-in. Check your connection and try again.");
   }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const code = String(body?.__type).split("#").at(-1);
-    if (code === "NotAuthorizedException")
-      throw new NotAuthorized("Wrong account or password");
-    throw new Error(
-      code === "UserNotFoundException"
-        ? "Wrong account or password"
-        : "Sign-in isn't available right now. Try again.",
-    );
-  }
-  const tokens = body?.AuthenticationResult;
-  if (body?.ChallengeName || !tokens)
-    throw new Error("This account needs setup. Run npm run auth:setup.");
-  if (!tokens.AccessToken || typeof tokens.AccessToken !== "string" ||
-      !Number.isFinite(tokens.ExpiresIn) || tokens.ExpiresIn <= 0)
+  const out = await res.json().catch(() => ({}));
+  if (res.ok) return out;
+  const code = String(out?.__type).split("#").at(-1)!;
+  if (!refusals[code]) throw new Error("Sign-in isn't available right now. Try again.");
+  throw new SignInError(code, ...refusals[code]);
+}
+
+const email = (text: string) => text.trim().toLowerCase();
+function session(username: string, t: any, refresh = ""): Session {
+  if (typeof t?.IdToken !== "string" || !Number.isFinite(t.ExpiresIn) || t.ExpiresIn <= 0)
     throw new Error("Sign-in isn't available right now. Try again.");
-  return tokens;
+  return {
+    username,
+    id: t.IdToken,
+    refresh: t.RefreshToken ?? refresh,
+    expires: Date.now() + t.ExpiresIn * 1000,
+  };
 }
 
 /** Signs in with Cognito. The caller saves the session. */
-export async function signIn(username: string, password: string) {
-  const name = username.trim().toLowerCase();
-  const t = await initiate("USER_PASSWORD_AUTH", {
-    USERNAME: name,
-    PASSWORD: password,
+export async function signIn(user: string, password: string): Promise<Session | NewPassword> {
+  const username = email(user);
+  const out = await call("InitiateAuth", {
+    AuthFlow: "USER_PASSWORD_AUTH",
+    AuthParameters: { USERNAME: username, PASSWORD: password },
   });
-  const session: Session = {
-    username: name,
-    access: t.AccessToken,
-    refresh: t.RefreshToken ?? "",
-    expires: Date.now() + t.ExpiresIn * 1000,
-  };
-  return session;
+  if (out.ChallengeName === "NEW_PASSWORD_REQUIRED") {
+    let name = "";
+    try {
+      name = JSON.parse(out.ChallengeParameters.userAttributes).name ?? "";
+    } catch {}
+    return { email: username, name, session: out.Session };
+  }
+  return session(username, out.AuthenticationResult);
 }
+export async function newPassword(c: NewPassword, password: string, name: string) {
+  const out = await call("RespondToAuthChallenge", {
+    ChallengeName: "NEW_PASSWORD_REQUIRED",
+    Session: c.session,
+    ChallengeResponses: {
+      USERNAME: c.email,
+      NEW_PASSWORD: password,
+      "userAttributes.name": name.trim(),
+    },
+  });
+  return session(c.email, out.AuthenticationResult);
+}
+export const signUp = (name: string, user: string, password: string) =>
+  call("SignUp", {
+    Username: email(user),
+    Password: password,
+    UserAttributes: [
+      { Name: "email", Value: email(user) },
+      { Name: "name", Value: name.trim() },
+    ],
+  });
+export const confirmSignUp = (user: string, code: string) =>
+  call("ConfirmSignUp", { Username: email(user), ConfirmationCode: code.trim() });
+export const resendCode = (user: string) =>
+  call("ResendConfirmationCode", { Username: email(user) });
+export const forgotPassword = (user: string) =>
+  call("ForgotPassword", { Username: email(user) });
+export const resetPassword = (user: string, code: string, password: string) =>
+  call("ConfirmForgotPassword", {
+    Username: email(user),
+    ConfirmationCode: code.trim(),
+    Password: password,
+  });
 
 export function loadSession(): Session | null {
   try {
     const s = JSON.parse(sessionStorage.getItem(key) || "null");
-    return s && typeof s.username === "string" && typeof s.access === "string"
+    return s && typeof s.username === "string" && typeof s.id === "string"
       ? s
       : null;
   } catch {
@@ -108,28 +161,27 @@ export function clearSession() {
   renewal = undefined;
 }
 
-/** A current access token, renewed quietly when it is about to expire. */
-export async function accessToken(): Promise<string | null> {
+/** A current ID token, renewed quietly when it is about to expire. */
+export async function idToken(): Promise<string | null> {
   const s = loadSession();
   if (!s) return null;
-  if (!needsRenewal(s.expires, Date.now())) return s.access;
+  if (!needsRenewal(s.expires, Date.now())) return s.id;
   if (!s.refresh) return null;
   const current: Renewal = renewal ??= { retryAt: 0, delay: 1000 };
   if (Date.now() < current.retryAt) throw new RenewalUnavailable();
-  current.pending ??= initiate("REFRESH_TOKEN_AUTH", { REFRESH_TOKEN: s.refresh })
-    .then((t) => {
+  current.pending ??= call("InitiateAuth", {
+    AuthFlow: "REFRESH_TOKEN_AUTH",
+    AuthParameters: { REFRESH_TOKEN: s.refresh },
+  })
+    .then((out) => {
       if (current !== renewal) return null;
-      saveSession({
-        ...s,
-        access: t.AccessToken,
-        refresh: t.RefreshToken ?? s.refresh,
-        expires: Date.now() + t.ExpiresIn * 1000,
-      });
-      return t.AccessToken;
+      const next = session(s.username, out.AuthenticationResult, s.refresh);
+      saveSession(next);
+      return next.id;
     })
     .catch((cause) => {
       if (current !== renewal) return null;
-      if (cause instanceof NotAuthorized) {
+      if (cause instanceof SignInError && cause.code === "NotAuthorizedException") {
         clearSession();
         return null;
       }

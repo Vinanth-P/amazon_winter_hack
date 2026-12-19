@@ -12,10 +12,21 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { get, people, seed, sum, type Board, type Bundle, type Account } from "./model";
+import { get, seed, sum, type Board, type Bundle, type People } from "./model";
 import { apply, expire, check } from "./engine";
 import { family, findByCode, normalizeCode, trackingCode } from "./journey";
-import { authenticate, bearer } from "./auth";
+import {
+  admit,
+  authenticate,
+  bearer,
+  crew,
+  emails,
+  enroll,
+  identity,
+  lead,
+  review,
+  type Identity,
+} from "./auth";
 import { point, reverse, route, suggest } from "./location";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
@@ -245,13 +256,70 @@ export async function dispatch(
   }
   throw Error("Busy. Retry shortly.");
 }
+let cache: { data: People; v: number; at: number } | undefined;
+/**
+ * Applies `change` to the one `people` item, conditional on its version and
+ * retried on a concurrent write. `change` returns null when nothing changes.
+ */
+export async function updatePeople(change: (p: People) => People | null) {
+  for (let i = 0; i < 30; i++) {
+    const row = await read("people"),
+      v: number = row?.v ?? 0,
+      data: People = row?.data ?? {},
+      next = change(data);
+    if (!next) return (cache = { data, v, at: Date.now() });
+    try {
+      await db.send(
+        new PutCommand({
+          TableName,
+          Item: { pk: "people", v: v + 1, data: next },
+          ...(v
+            ? {
+                ConditionExpression: "#v = :v",
+                ExpressionAttributeNames: { "#v": "v" },
+                ExpressionAttributeValues: { ":v": v },
+              }
+            : { ConditionExpression: "attribute_not_exists(pk)" }),
+        }),
+      );
+      return (cache = { data: next, v: v + 1, at: Date.now() });
+    } catch (e: any) {
+      if (e.name !== "ConditionalCheckFailedException") throw e;
+      await new Promise((r) => setTimeout(r, 10 + Math.random() * 60));
+    }
+  }
+  throw Error("Busy. Retry shortly.");
+}
+/**
+ * The signed-in person, created on their first visit. An approved person may
+ * come from a list up to 30 s old. Anyone else is read fresh, so an approval
+ * counts on their next request.
+ */
+async function signedIn(headers?: Record<string, string | undefined>) {
+  const c = await authenticate(headers);
+  const known = cache && Date.now() - cache.at < 30000 ? cache : undefined;
+  const people =
+    known?.data[c.sub]?.status === "approved"
+      ? known
+      : await updatePeople((p) =>
+          enroll(p, c, emails(process.env.COORDINATORS ?? "")),
+        );
+  return { sub: c.sub, me: people.data[c.sub], people };
+}
+/** An approved person's engine identity, with the names the engine accepts as volunteers. */
+async function member(headers?: Record<string, string | undefined>) {
+  const { me, people } = await signedIn(headers);
+  admit(me);
+  return { ...identity(me), crew: crew(people.data) };
+}
 const named = ["Pickup claimed", "Claim released", "Claim expired", "On the way", "Volunteer arrived", "Arrival cancelled", "Route updated", "Return confirmed"];
-function boardFor(s: Board, me?: Account) {
-  if (me?.role === "Coordinator") return s;
+function boardFor(s: Board, me?: Identity, names: string[] = []) {
+  if (me?.role === "Coordinator") return { ...s, crew: names };
   const { offers, ...board } = s;
   const anonymous = "A volunteer";
   return {
     ...board,
+    ...(me && { crew: names }),
     events: me ? s.events : s.events.map((e) =>
       named.includes(e.title) ? { ...e, detail: e.detail.replace(/^.*?(?= · |$)/, anonymous) } : e,
     ),
@@ -267,7 +335,7 @@ function boardFor(s: Board, me?: Account) {
     }),
   };
 }
-async function beacon(id: string, x?: any, me?: Account) {
+async function beacon(id: string, x?: any, me?: Identity) {
   const s: Board = await dispatch("/board");
   const r = get(s.runs, id);
   const live = r.left > 0 && get(s.bundles, r.b).state === "In transit";
@@ -349,6 +417,8 @@ export async function handler(event: any) {
     check(
       method === "GET"
         ? path === "/board" ||
+          path === "/me" ||
+          path === "/people" ||
           path === "/route" ||
           /^\/places\/(suggest|reverse)$/.test(path) ||
           /^\/(offers|beacons)\/[\w-]+$/.test(path) ||
@@ -356,7 +426,7 @@ export async function handler(event: any) {
         : method === "PATCH"
           ? /^\/(points|requests)\/[\w-]+$/.test(path)
           : method === "POST" &&
-            /^\/(reset|points|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|team))$/.test(
+            /^\/(reset|people\/[\w-]+|points|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|team))$/.test(
               path,
             ),
       "Invalid route",
@@ -370,8 +440,34 @@ export async function handler(event: any) {
     }
     check(x && typeof x === "object" && !Array.isArray(x), "Invalid request");
     const ok = (value: unknown) => respond(200, value);
+    if (path === "/me") {
+      const { sub, me } = await signedIn(event.headers);
+      return ok({ sub, ...me });
+    }
+    if (path.startsWith("/people")) {
+      const { sub, me } = await signedIn(event.headers);
+      lead(me);
+      const sites =
+        method === "POST"
+          ? ((await dispatch("/board")) as Board).sites.map((p) => p.id)
+          : [];
+      const { data, v } = await updatePeople((p) =>
+        method === "POST" ? review(p, sub, path.slice(8), x, sites) : null,
+      );
+      return ok(
+        method === "GET" && query.v === String(v)
+          ? { v, same: true }
+          : {
+              v,
+              people: Object.entries(data)
+                .map(([sub, p]) => ({ sub, ...p }))
+                .sort((a, b) => a.name.localeCompare(b.name)),
+            },
+      );
+    }
     if (path === "/route") {
-      await authenticate(event.headers);
+      // Each route is a paid Amazon request, so only approved people get one.
+      await member(event.headers);
       const start = point(query.start),
         stops = String(query.stops).split("|").map(point),
         mode = query.mode || "car";
@@ -404,7 +500,7 @@ export async function handler(event: any) {
       return ok(
         method === "GET"
           ? await beacon(id)
-          : await beacon(id, x, await authenticate(event.headers)),
+          : await beacon(id, x, await member(event.headers)),
       );
     }
     if (method === "GET" && path.startsWith("/track/")) {
@@ -435,15 +531,17 @@ export async function handler(event: any) {
       );
     }
     if (method === "GET") {
-      const me = bearer(event.headers)
-        ? await authenticate(event.headers)
+      const reader = bearer(event.headers)
+        ? await signedIn(event.headers)
         : undefined;
       const s: Board = await dispatch("/board");
       if (path === "/board")
         return ok(
           query.rev !== undefined && String(query.rev) === String(s.rev)
             ? { rev: s.rev, same: true }
-            : boardFor(s, me),
+            : reader?.me.status === "approved"
+              ? boardFor(s, identity(reader.me), crew(reader.people.data))
+              : boardFor(s),
         );
       return ok(get(s.offers ?? [], path.split("/")[2]));
     }
@@ -459,14 +557,16 @@ export async function handler(event: any) {
       x.role = "Donor";
     } else {
       // Identity comes from the verified Cognito token, never the body.
-      const me = await authenticate(event.headers);
-      x.who = me.who;
-      x.role = me.role;
+      const { who, role, crew: names } = await member(event.headers);
+      x.who = who;
+      x.role = role;
+      return ok(await dispatch(path, x, names));
     }
-    return ok(await dispatch(path, x, people));
+    return ok(await dispatch(path, x));
   } catch (e: any) {
     if (e.name === "AuthError")
       return respond(401, { error: e.message });
+    if (e.name === "Refused") return respond(403, { error: e.message });
     if (e.name !== "Error") console.error(e);
     return respond(e.name === "Error" ? 409 : 503, {
       error: e.name === "Error" ? e.message : "Dispatch unavailable",

@@ -7,7 +7,6 @@ import {
   demoPassword,
   incoming,
   items,
-  type Account,
   type Board,
 } from "../model";
 import { trackingCode } from "../journey";
@@ -43,9 +42,9 @@ async function token(username: string) {
     }),
   });
   if (!r.ok) throw new Error("Auth failed for " + username + ": " + (await r.text()));
-  const access = (await r.json()).AuthenticationResult.AccessToken as string;
-  tokens.set(username, access);
-  return access;
+  const id = (await r.json()).AuthenticationResult.IdToken as string;
+  tokens.set(username, id);
+  return id;
 }
 
 type Resp = {
@@ -121,38 +120,38 @@ const coordinator = accounts.find((a) => a.role === "Coordinator")!;
 const volunteers = accounts.filter((a) => a.role === "Volunteer");
 const shelters = accounts.filter((a) => a.role === "Shelter");
 
-await Promise.all(accounts.map((a) => token(a.username)));
+await Promise.all(accounts.map((a) => token(a.email)));
 
 const resetRes = await request("POST", "/api/reset", {
-  token: await token(coordinator.username),
+  token: await token(coordinator.email),
   body: { op: randomUUID() },
 });
 if (resetRes.status !== 200)
   throw new Error("Reset failed: " + JSON.stringify(resetRes.data));
 
 const initial = await request("GET", "/api/board", {
-  token: await token(coordinator.username),
+  token: await token(coordinator.email),
 });
 if (initial.status !== 200) throw new Error("Night setup could not read the board");
 const seed = initial.data as Board;
 for (const run of seed.runs) {
   if (!run.left || !seed.bundles.some(b=>b.id===run.b && b.state==="Reserved")) continue;
-  const owner = volunteers.find(v=>v.who===run.who);
+  const owner = volunteers.find(v=>v.name===run.who);
   if (!owner) throw new Error("Demo claim has no matching owner");
   const released=await request("POST","/api/runs/"+run.id+"/release",{
-    token: await token(owner.username),
+    token: await token(owner.email),
     body: {op:randomUUID(), v:run.v},
   });
   if(released.status!==200)throw new Error("Could not release the demo reservation");
 }
 
 const probe = await request("GET", "/api/board?rev=0", {
-  token: await token(coordinator.username),
+  token: await token(coordinator.email),
 });
 const revSupported = probe.status === 200;
 
 const screens: {
-  account: Account;
+  account: (typeof accounts)[number];
   lastRev?: number;
   busy: boolean;
   stopped: boolean;
@@ -197,7 +196,7 @@ async function call(
 }
 
 async function routeView(
-  who: Account,
+  who: (typeof accounts)[number],
   start: { lat: number; lng: number },
   stop: { lat: number; lng: number },
   mode: string,
@@ -208,7 +207,7 @@ async function routeView(
     mode,
     keep: "1",
   });
-  const r = await call("GET", "/api/route?" + q, { token: await token(who.username) });
+  const r = await call("GET", "/api/route?" + q, { token: await token(who.email) });
   routeRequests++;
   if (r.cache === "miss") routeMisses++;
 }
@@ -222,7 +221,7 @@ async function pollScreen(s: (typeof screens)[number]) {
     totalRequests++;
     try {
       const r = await request("GET", "/api/board" + q, {
-        token: await token(s.account.username),
+        token: await token(s.account.email),
         gzip: true,
       });
       if (r.status < 200 || r.status >= 300) {
@@ -291,18 +290,18 @@ for (let idx = 0; idx < targetRuns; idx++) {
       if (waitMs > 0) await sleep(waitMs);
       await withLocks(sIdx, vIdx, async () => {
         const snap = await call("GET", "/api/board", {
-          token: await token(coordinator.username),
+          token: await token(coordinator.email),
         });
         if (snap.status !== 200) return;
         const board = snap.data as Board;
         const existing = board.needs.find(
-          (n) => n.site === shelter.who && n.item === item,
+          (n) => n.site === shelter.site && n.item === item,
         );
         let needId: string;
         if (!existing) {
           const op = randomUUID();
           const created = await call("POST", "/api/requests", {
-            token: await token(shelter.username),
+            token: await token(shelter.email),
             body: { op, item, q: 900, urgent: idx % 20 === 0 },
           });
           if (created.status !== 200) return;
@@ -312,7 +311,7 @@ for (let idx = 0; idx < targetRuns; idx++) {
           idx % 25 === 0
         ) {
           const updated = await call("PATCH", "/api/requests/" + existing.id, {
-            token: await token(shelter.username),
+            token: await token(shelter.email),
             body: {
               op: randomUUID(),
               item,
@@ -328,11 +327,11 @@ for (let idx = 0; idx < targetRuns; idx++) {
         }
 
         const hub = board.points.find((p) => p.id === point)!;
-        const site = board.sites.find((p) => p.id === shelter.who)!;
+        const site = board.sites.find((p) => p.id === shelter.site)!;
         const mode = vIdx % 2 ? "scooter" : "car";
         const bundleId = randomUUID();
         const don = await call("POST", "/api/donations", {
-          token: await token(coordinator.username),
+          token: await token(coordinator.email),
           body: { op: bundleId, point, item, q },
         });
         if (don.status !== 200) return;
@@ -341,7 +340,7 @@ for (let idx = 0; idx < targetRuns; idx++) {
         await routeView(volunteer, hub, site, mode);
         const runId = randomUUID();
         const claimed = await call("POST", "/api/bundles/" + bundleId + "/claim", {
-          token: await token(volunteer.username),
+          token: await token(volunteer.email),
           body: { op: runId, need: needId },
         });
         if (claimed.status !== 200) return;
@@ -350,7 +349,7 @@ for (let idx = 0; idx < targetRuns; idx++) {
         await sleep(stepPauseMs);
 
         const picked = await call("POST", "/api/runs/" + runId + "/pickup", {
-          token: await token(volunteer.username),
+          token: await token(volunteer.email),
           body: { op: randomUUID(), v: 1 },
         });
         if (picked.status !== 200) return;
@@ -358,7 +357,7 @@ for (let idx = 0; idx < targetRuns; idx++) {
         await sleep(stepPauseMs);
 
         const delivered = await call("POST", "/api/runs/" + runId + "/deliver", {
-          token: await token(shelter.username),
+          token: await token(shelter.email),
           body: { op: randomUUID(), need: needId, v: 2 },
         });
         if (delivered.status !== 200) return;
@@ -397,14 +396,14 @@ await Promise.all([...inFlightPolls]);
 
 for (let i = 0; i < 3; i++) {
   const snap = await call("GET", "/api/board", {
-    token: await token(coordinator.username),
+    token: await token(coordinator.email),
   });
   if (snap.status !== 200) break;
   const board = snap.data as Board;
-  const need = board.needs.find((n) => n.site === shelters[i % shelters.length].who);
+  const need = board.needs.find((n) => n.site === shelters[i % shelters.length].site);
   if (!need) break;
   await call("PATCH", "/api/requests/" + need.id, {
-    token: await token(shelters[i % shelters.length].username),
+    token: await token(shelters[i % shelters.length].email),
     body: {
       op: randomUUID(),
       item: need.item,
@@ -417,7 +416,7 @@ for (let i = 0; i < 3; i++) {
 
 const totalSec = (performance.now() - simStart) / 1000;
 const finalBoard = await request("GET", "/api/board", {
-  token: await token(coordinator.username),
+  token: await token(coordinator.email),
   gzip: false,
 });
 

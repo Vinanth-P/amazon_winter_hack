@@ -18,11 +18,11 @@ const { chromium } = require("playwright-core"),
       body: JSON.stringify({
         AuthFlow: "USER_PASSWORD_AUTH",
         ClientId: clientId,
-        AuthParameters: { USERNAME: username, PASSWORD: password },
+        AuthParameters: { USERNAME: username + "@example.com", PASSWORD: password },
       }),
     });
     if (!r.ok) throw new Error(await r.text());
-    return (tokens[username] = (await r.json()).AuthenticationResult.AccessToken);
+    return (tokens[username] = (await r.json()).AuthenticationResult.IdToken);
   }
   const post = async (path, data, username = "ananya") => {
     const response = await fetch(base + "/api" + path, {
@@ -89,7 +89,7 @@ const { chromium } = require("playwright-core"),
     const { dialog, label } = await openSignIn(c, "ananya");
     await dialog.getByLabel("Password", { exact: true }).fill("not-the-password");
     await btn(dialog, "Sign in as " + label).click();
-    await dialog.getByText("Wrong account or password").waitFor();
+    await dialog.getByText("Wrong email or password").waitFor();
     await dialog.getByLabel("Password", { exact: true }).fill(password);
     await btn(dialog, "Sign in as " + label).click();
     await c.locator(".profile").waitFor();
@@ -271,7 +271,7 @@ const { chromium } = require("playwright-core"),
   await reconnecting.waitFor({ state: "hidden" });
   const renewed = await session();
   assert.equal(renewed.username, before.username);
-  assert.notEqual(renewed.access, before.access);
+  assert.notEqual(renewed.id, before.id);
   assert(renewed.expires > Date.now());
   console.log("PASS expired session renewed after 20 seconds offline");
   // The carrier is looking at another page when the shelter's need drops.
@@ -380,10 +380,10 @@ const { chromium } = require("playwright-core"),
   // A session the API no longer accepts sends the person back to sign in.
   await w.evaluate(() => {
     const s = JSON.parse(sessionStorage.getItem("blanket-session"));
-    const [head, body] = s.access.split(".");
+    const [head, body] = s.id.split(".");
     sessionStorage.setItem(
       "blanket-session",
-      JSON.stringify({ ...s, access: head + "." + body + ".forged" }),
+      JSON.stringify({ ...s, id: head + "." + body + ".forged" }),
     );
   });
   await w.getByText("Claim pickup").first().click();

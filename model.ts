@@ -14,12 +14,22 @@ const siteList: [string, number, number][] = [
   ["Nizamuddin Shelter", 28.593, 77.251],
   ["Gole Market Home", 28.633, 77.205],
 ];
-export type Account = {
-  username: string;
-  who: string;
-  role: "Coordinator" | "Volunteer" | "Shelter";
+export type Role = "Coordinator" | "Volunteer" | "Shelter";
+/** One member of the group, kept in the `people` item under their Cognito sub. */
+export type Person = {
   name: string;
+  email: string;
+  role: Role;
+  status: "pending" | "approved" | "suspended";
+  site?: string;
+  v: number;
 };
+export type People = Record<string, Person>;
+export type Member = Person & { sub: string };
+type Profile = Pick<Person, "name" | "email" | "role" | "site">;
+/** The name the engine checks: a shelter's site id, anyone else's display name. */
+export const whoOf = (p: Omit<Profile, "email">) =>
+  p.role === "Shelter" ? p.site! : p.name;
 const shelterUsers = [
   "paharganj",
   "yamuna",
@@ -27,31 +37,23 @@ const shelterUsers = [
   "nizamuddin",
   "gole-market",
 ];
-/** Sign-in accounts. Cognito usernames map to the identities the engine checks. */
-export const accounts: Account[] = [
-  {
-    username: "ananya",
-    who: "Ananya",
-    role: "Coordinator",
-    name: "Ananya Singh",
-  },
-  ...people.map((p) => ({
-    username: p.toLowerCase(),
-    who: p,
+/** Local demo accounts. The Cognito stand-in knows them and dev:local approves them. */
+export const accounts: Profile[] = [
+  { email: "ananya@example.com", name: "Ananya Singh", role: "Coordinator" },
+  ...people.map((name) => ({
+    email: name.toLowerCase() + "@example.com",
+    name,
     role: "Volunteer" as const,
-    name: p,
   })),
   ...siteList.map(([name], i) => ({
-    username: shelterUsers[i],
-    who: "s" + i,
-    role: "Shelter" as const,
+    email: shelterUsers[i] + "@example.com",
     name,
+    role: "Shelter" as const,
+    site: "s" + i,
   })),
 ];
-/** Published on the sign-in page so judges can try every role. Not a secret. */
+/** Works only with the local stand-in, which is the only place it is shown. */
 export const demoPassword = "blanket2026";
-export const account = (username: string) =>
-  accounts.find((a) => a.username === username.toLowerCase());
 export type Place = { id: string; name: string; lat: number; lng: number };
 export type Bundle = {
   id: string;
@@ -116,6 +118,8 @@ export type Offer = {
 };
 export type Board = {
   offers?: Offer[];
+  // Approved volunteers' names, sent only to approved members.
+  crew?: string[];
   archived?: Record<string, number>;
   points: Place[];
   sites: Place[];

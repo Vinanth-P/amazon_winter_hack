@@ -12,14 +12,26 @@ import {
   demoPassword,
   people,
   seed,
-  type Account,
   type Board,
+  type Role,
 } from "./model";
-import { signIn, type Session } from "./session";
+import {
+  confirmSignUp,
+  forgotPassword,
+  newPassword,
+  resendCode,
+  resetPassword,
+  signIn,
+  signUp,
+  SignInError,
+  type Field,
+  type NewPassword,
+  type Session,
+} from "./session";
 
 const api = import.meta.env.VITE_API || "/api";
 const localSignIn = Boolean(import.meta.env.VITE_COGNITO_ENDPOINT);
-const roles: Account["role"][] = ["Coordinator", "Volunteer", "Shelter"];
+const roles: Role[] = ["Coordinator", "Volunteer", "Shelter"];
 
 // The 10 → 4 + 6 story, worked out by the same engine the server runs.
 function exampleReceipt() {
@@ -335,6 +347,22 @@ export function Landing({
   );
 }
 
+type Step =
+  | { kind: "signIn" }
+  | { kind: "create" }
+  | { kind: "code"; email: string; password: string }
+  | { kind: "forgot" }
+  | { kind: "reset"; email: string }
+  | { kind: "newPassword"; challenge: NewPassword };
+const titles: Record<Step["kind"], [string, string]> = {
+  signIn: ["Sign in", "Sign in to Blanket Run"],
+  create: ["Create account", "Create your account"],
+  code: ["Confirm email", "Check your email"],
+  forgot: ["Reset password", "Reset your password"],
+  reset: ["Reset password", "Choose a new password"],
+  newPassword: ["Choose password", "Choose your password"],
+};
+
 function SignIn({
   notice,
   onClose,
@@ -344,41 +372,172 @@ function SignIn({
   onClose: () => void;
   onSignedIn: (s: Session) => void;
 }) {
-  const [group, setGroup] = useState<Account["role"]>("Coordinator");
-  const [pick, setPick] = useState<Account>(accounts[0]);
+  const [step, setStep] = useState<Step>({ kind: "signIn" });
+  const [group, setGroup] = useState<Role>("Coordinator");
+  const [pick, setPick] = useState(accounts[0]);
+  const [email, setEmail] = useState(localSignIn ? accounts[0].email : "");
   const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ text: string; field?: Field } | null>(null);
+  const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", esc);
     document.body.style.overflow = "hidden";
-    document.querySelector<HTMLElement>(".signIn [aria-pressed=true]")?.focus();
     return () => {
       document.removeEventListener("keydown", esc);
       document.body.style.overflow = "";
       before?.focus({ preventScroll: true });
     };
   }, []);
-  function choose(role: Account["role"]) {
-    setGroup(role);
-    setPick(accounts.find((a) => a.role === role)!);
-    setError("");
+  useEffect(() => {
+    document
+      .querySelector<HTMLElement>(".signIn [aria-pressed=true], .signIn form input")
+      ?.focus();
+  }, [step.kind]);
+  function go(next: Step, message = "") {
+    setStep(next);
+    setInfo(message);
+    setError(null);
+    setPassword("");
+    setVisible(false);
   }
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  function choose(role: Role) {
+    setGroup(role);
+    const a = accounts.find((a) => a.role === role)!;
+    setPick(a);
+    setEmail(a.email);
+    setError(null);
+  }
+  async function run(task: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
-    setError("");
+    setError(null);
     try {
-      onSignedIn(await signIn(pick.username, password));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed. Try again.");
-      setBusy(false);
+      await task();
+    } catch (e) {
+      if (e instanceof SignInError) setError({ text: e.message, field: e.field });
+      else setError({ text: e instanceof Error ? e.message : "Something went wrong. Try again." });
     }
+    setBusy(false);
   }
+  async function finish(user: string, secret: string) {
+    const r = await signIn(user, secret);
+    if ("session" in r) go({ kind: "newPassword", challenge: r });
+    else onSignedIn(r);
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget),
+      text = (key: string) => String(form.get(key) ?? "");
+    run(async () => {
+      if (step.kind === "signIn")
+        try {
+          await finish(email, password);
+        } catch (err) {
+          if (!(err instanceof SignInError && err.code === "UserNotConfirmedException"))
+            throw err;
+          go({ kind: "code", email, password }, err.message);
+        }
+      else if (step.kind === "create") {
+        await signUp(text("name"), email, password);
+        go({ kind: "code", email, password });
+      } else if (step.kind === "code") {
+        await confirmSignUp(step.email, text("code"));
+        await finish(step.email, step.password);
+      } else if (step.kind === "forgot") {
+        await forgotPassword(email);
+        go({ kind: "reset", email });
+      } else if (step.kind === "reset") {
+        await resetPassword(step.email, text("code"), password);
+        await finish(step.email, password);
+      } else onSignedIn(await newPassword(step.challenge, password, text("name")));
+    });
+  }
+  const invalid = (field: Field) =>
+    error?.field === field
+      ? { "aria-invalid": true, "aria-describedby": "problem-" + field }
+      : {};
+  const problem = (field?: Field) =>
+    error && error.field === field && (
+      <p className="error fieldError" id={"problem-" + field} role="alert">
+        {error.text}
+      </p>
+    );
+  const emailField = (
+    <>
+      <label>
+        Email
+        <input
+          type="email"
+          name="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          {...invalid("email")}
+        />
+      </label>
+      {problem("email")}
+    </>
+  );
+  const secret = (label: string, autoComplete: string) => (
+    <>
+      <label htmlFor="accessPassword">{label}</label>
+      <div className="secretField">
+        <input
+          id="accessPassword"
+          type={visible ? "text" : "password"}
+          name="password"
+          autoComplete={autoComplete}
+          minLength={step.kind === "signIn" ? undefined : 8}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          {...invalid("password")}
+        />
+        <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>
+          {visible ? <EyeOff /> : <Eye />}
+        </button>
+      </div>
+      {problem("password")}
+      {step.kind !== "signIn" && <p className="hint fieldHint">At least 8 characters.</p>}
+    </>
+  );
+  const codeField = (
+    <>
+      <label>
+        6-digit code
+        <input
+          name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          required
+          {...invalid("code")}
+        />
+      </label>
+      {problem("code")}
+    </>
+  );
+  const nameField = (value = "") => (
+    <>
+      <label>
+        Name
+        <input name="name" autoComplete="name" maxLength={40} required defaultValue={value} {...invalid("name")} />
+      </label>
+      {problem("name")}
+    </>
+  );
+  const back = (
+    <button type="button" className="link" onClick={() => go({ kind: "signIn" })}>
+      Back to sign in
+    </button>
+  );
+  const [label, heading] = titles[step.kind];
   return (
     <div
       className="shade"
@@ -388,90 +547,168 @@ function SignIn({
         className="panel dialog signIn"
         role="dialog"
         aria-modal="true"
-        aria-label="Sign in"
+        aria-label={label}
       >
         <div className="heading">
-          <h2>Sign in to Blanket Run</h2>
+          <h2>{heading}</h2>
           <button type="button" aria-label="Close" onClick={onClose}>
             <X />
           </button>
         </div>
         <form className="content" onSubmit={submit}>
-          {notice && (
+          {notice && step.kind === "signIn" && (
             <p className="notice mb-5" role="alert">
               {notice}
             </p>
           )}
-          <p className="roleIntro">Choose a demo role. You can use a different account in each tab.</p>
-          <div className="segmented mb-4" role="group" aria-label="Role">
-            {roles.map((r) => (
-              <button
-                type="button"
-                key={r}
-                aria-pressed={group === r}
-                onClick={() => choose(r)}
-              >
-                {r === "Coordinator" ? <Warehouse /> : r === "Volunteer" ? <HandHeart /> : <House />}
-                {r}
-              </button>
-            ))}
-          </div>
-          <strong className="accountLabel">Account</strong>
-          <div className="accounts mb-5" role="group" aria-label="Account">
-            {accounts
-              .filter((a) => a.role === group)
-              .map((a) => (
+          {info && (
+            <p className="notice mb-5" role="status">
+              {info}
+            </p>
+          )}
+          {step.kind === "signIn" && (
+            <>
+              {localSignIn && (
+                <>
+                  <p className="roleIntro">Choose a demo account, or sign in with your own email.</p>
+                  <div className="segmented mb-4" role="group" aria-label="Role">
+                    {roles.map((r) => (
+                      <button
+                        type="button"
+                        key={r}
+                        aria-pressed={group === r}
+                        onClick={() => choose(r)}
+                      >
+                        {r === "Coordinator" ? <Warehouse /> : r === "Volunteer" ? <HandHeart /> : <House />}
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <strong className="accountLabel">Demo account</strong>
+                  <div className="accounts mb-5" role="group" aria-label="Demo account">
+                    {accounts
+                      .filter((a) => a.role === group)
+                      .map((a) => (
+                        <button
+                          type="button"
+                          key={a.email}
+                          aria-pressed={pick.email === a.email && email === a.email}
+                          onClick={() => {
+                            setPick(a);
+                            setEmail(a.email);
+                            setError(null);
+                          }}
+                        >
+                          {a.name}{pick.email === a.email && email === a.email && <Check />}
+                        </button>
+                      ))}
+                  </div>
+                </>
+              )}
+              {emailField}
+              {secret("Password", "current-password")}
+              {localSignIn && (
+                <p className="hint demoHint">
+                  Demo password <code>{demoPassword}</code>{" "}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => setPassword(demoPassword)}
+                  >
+                    Use demo password
+                  </button>
+                </p>
+              )}
+              {localSignIn && (
+                <p className="hint">
+                  This server uses a local stand-in for Amazon Cognito.
+                </p>
+              )}
+            </>
+          )}
+          {step.kind === "create" && (
+            <>
+              <p className="roleIntro">
+                Anyone can join. A coordinator approves you before you claim pickups.
+              </p>
+              {nameField()}
+              {emailField}
+              {secret("Password", "new-password")}
+            </>
+          )}
+          {step.kind === "code" && (
+            <>
+              <p className="roleIntro">Enter the 6-digit code we emailed to {step.email}.</p>
+              {codeField}
+            </>
+          )}
+          {step.kind === "forgot" && (
+            <>
+              <p className="roleIntro">We'll email you a code to reset your password.</p>
+              {emailField}
+            </>
+          )}
+          {step.kind === "reset" && (
+            <>
+              <p className="roleIntro">Enter the 6-digit code we emailed to {step.email}, then choose a new password.</p>
+              {codeField}
+              {secret("New password", "new-password")}
+            </>
+          )}
+          {step.kind === "newPassword" && (
+            <>
+              <p className="roleIntro">Welcome. Check your name and replace the temporary password with your own.</p>
+              {nameField(step.challenge.name)}
+              {secret("New password", "new-password")}
+            </>
+          )}
+          {problem()}
+          <button className="primary wide" type="submit" disabled={busy}>
+            {busy
+              ? "Please wait…"
+              : {
+                  signIn: localSignIn && email === pick.email ? "Sign in as " + pick.name : "Sign in",
+                  create: "Create account",
+                  code: "Confirm email",
+                  forgot: "Email me a code",
+                  reset: "Save password and sign in",
+                  newPassword: "Save and sign in",
+                }[step.kind]}
+          </button>
+          <div className="signLinks">
+            {step.kind === "signIn" && (
+              <>
+                <button type="button" className="link" onClick={() => go({ kind: "forgot" })}>
+                  Forgot password?
+                </button>
+                <button type="button" className="link" onClick={() => go({ kind: "create" })}>
+                  New here? Create account
+                </button>
+              </>
+            )}
+            {step.kind === "create" && back}
+            {step.kind === "forgot" && back}
+            {(step.kind === "code" || step.kind === "reset") && (
+              <>
                 <button
                   type="button"
-                  key={a.username}
-                  aria-pressed={pick.username === a.username}
+                  className="link"
+                  disabled={busy}
                   onClick={() => {
-                    setPick(a);
-                    setError("");
+                    const to = step.email;
+                    run(async () => {
+                      await (step.kind === "code" ? resendCode(to) : forgotPassword(to));
+                      setInfo("We sent a new code to " + to + ".");
+                    });
                   }}
                 >
-                  {a.name}{pick.username === a.username && <Check />}
+                  Resend code
                 </button>
-              ))}
+                {back}
+              </>
+            )}
+            {step.kind === "newPassword" && back}
           </div>
-          <label htmlFor="accessPassword">Password</label>
-          <div className="secretField">
-            <input
-              id="accessPassword"
-              type={visible ? "text" : "password"}
-              name="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>
-              {visible ? <EyeOff /> : <Eye />}
-            </button>
-          </div>
-          <p className="hint demoHint">
-            Demo password <code>{demoPassword}</code>{" "}
-            <button
-              type="button"
-              className="link"
-              onClick={() => setPassword(demoPassword)}
-            >
-              Use demo password
-            </button>
-          </p>
-          {localSignIn && (
-            <p className="hint">
-              This server uses a local stand-in for Amazon Cognito.
-            </p>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="primary wide" type="submit" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in as " + pick.name}
-          </button>
         </form>
       </section>
     </div>

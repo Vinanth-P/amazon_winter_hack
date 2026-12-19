@@ -20,6 +20,7 @@ import {
 import { apply as engine, expire } from "./engine";
 import { findByCode, status, trackingCode } from "./journey";
 import { comparePickups } from "./comparison";
+import type { Claims } from "./auth";
 
 for (const delay of [0, 1, 3, 5, 10]) {
   const rows = comparePickups(delay);
@@ -186,19 +187,25 @@ console.log("PASS final 6 spaces | assigned once | 6 still in custody");
 await post("/runs/" + waiting.id + "/return", { v: waiting.v }, waiting.who);
 assert.deepEqual(counts(await read()), [124, 26, 46, 40, 236]);
 console.log("PASS physical return | 6 restored | 236 items accounted for");
-const { handler } = await import("./api");
+const { handler, updatePeople } = await import("./api");
 const { AuthError, useVerifier } = await import("./auth");
-const { account } = await import("./model");
-// Stand-in verifier: the bearer token is the username. Real tokens are
-// covered in unit-test.ts; here we check what the handler does with identity.
+const { accounts } = await import("./model");
+const { seedDemo, subOf } = await import("./scripts/cognito-local");
+// Stand-in verifier: the bearer token names a demo account ("aarav") or a
+// test identity in `strangers`. Real tokens are covered in unit-test.ts;
+// here we check what the handler does with identity.
+const strangers = new Map<string, Claims>();
 useVerifier({
   async verify(token) {
-    const a = account(token);
+    const a = accounts.find((a) => a.email === token + "@example.com");
+    const known = strangers.get(token);
+    if (known) return known;
     if (!a) throw new AuthError();
-    return { ...a };
+    return { sub: subOf(a.email), email: a.email, verified: true, name: a.name };
   },
   cacheJwks() {},
 });
+await updatePeople(seedDemo);
 const http = async (path: string, x: object, user?: string) => {
   const r = await handler({
     path,
@@ -583,6 +590,121 @@ console.log(
   const address = await load("/places/reverse", { at: "28.644,77.216" });
   assert.match(JSON.parse(address.body).address, /Delhi/);
   console.log("PASS signed-in routes, shared 5-minute cache, bad input, route failure and anonymous address search");
+}
+
+{
+  const as = async (token: string | undefined, method: string, path: string, x?: object, query = {}) => {
+    const r = await handler({
+      path,
+      httpMethod: method,
+      queryStringParameters: query,
+      headers: token ? { authorization: "Bearer " + token } : {},
+      body: x && JSON.stringify({ op: randomUUID(), ...x }),
+    });
+    return { status: r.statusCode as number, body: JSON.parse(r.body), raw: r.body as string };
+  };
+  const join = (token: string, email: string, name: string, verified = true) =>
+    strangers.set(token, { sub: "sub-" + token, email, name, verified });
+  const set = async (sub: string, change: object, by = "ananya") => {
+    const p = (await as(by, "GET", "/people")).body.people.find((p: any) => p.sub === sub);
+    return as(by, "POST", "/people/" + sub, { v: p.v, status: p.status, role: p.role, site: p.site, ...change });
+  };
+  const trip = { start: "28.651,77.19", stops: "28.644,77.216", mode: "car" };
+  const waiting = "Waiting for a coordinator to approve you",
+    off = "Your access is turned off. Ask your coordinator.";
+  await post("/reset", {}, "admin");
+
+  join("priya", "priya@example.com", "Priya");
+  assert.deepEqual((await as("priya", "GET", "/me")).body, {
+    sub: "sub-priya",
+    name: "Priya",
+    email: "priya@example.com",
+    role: "Volunteer",
+    status: "pending",
+    v: 0,
+  });
+  const claim = () => as("priya", "POST", "/bundles/b0/claim", { need: "n0" });
+  let res = await claim();
+  assert.deepEqual([res.status, res.body.error], [403, waiting]);
+  res = await as("priya", "GET", "/route", undefined, trip);
+  assert.deepEqual([res.status, res.body.error], [403, waiting]);
+  const pendingView = (await as("priya", "GET", "/board")).body;
+  assert(pendingView.runs.every((r: any) => r.who === "A volunteer"));
+  assert.equal(pendingView.crew, undefined);
+  console.log("PASS a new sub becomes a pending volunteer who reads like a visitor and can't claim or route");
+
+  assert.equal((await as("aarav", "GET", "/people")).status, 403);
+  res = await set("sub-priya", { status: "approved" });
+  assert.equal(res.status, 200, res.raw);
+  assert.equal(res.body.people.find((p: any) => p.sub === "sub-priya").status, "approved");
+  res = await claim();
+  assert.equal(res.status, 200, res.raw);
+  const run = res.body.op;
+  assert.equal(get((await read()).runs, run).who, "Priya");
+  assert((await as("aarav", "GET", "/board")).body.crew.includes("Priya"));
+  assert.equal((await as("priya", "GET", "/route", undefined, trip)).status, 200);
+  console.log("PASS after approval the same token claims and routes, and Priya joins the crew");
+
+  res = await set("sub-priya", { status: "suspended" });
+  assert.equal(res.status, 200, res.raw);
+  res = await as("priya", "POST", "/runs/" + run + "/release", { v: 1 });
+  assert.deepEqual([res.status, res.body.error], [403, off]);
+  res = await as("priya", "GET", "/route", undefined, trip);
+  assert.deepEqual([res.status, res.body.error], [403, off]);
+  assert.equal((await as("priya", "GET", "/board")).body.runs[0].who, "A volunteer");
+  console.log("PASS a suspended person is refused writes and routes");
+
+  const self = subOf("ananya@example.com");
+  res = await set(self, { status: "suspended" });
+  assert.deepEqual([res.status, res.body.error], [409, "You can't change your own access"]);
+  res = await as("ananya", "POST", "/people/sub-priya", { status: "approved", role: "Volunteer", v: 0 });
+  assert.deepEqual([res.status, res.body.error], [409, "This changed. Refresh and try again."]);
+  res = await set("sub-priya", { status: "approved", role: "Shelter", site: "nowhere" });
+  assert.deepEqual([res.status, res.body.error], [409, "Choose a shelter"]);
+  res = await set("sub-priya", { status: "approved", role: "Shelter", site: "s1" });
+  assert.equal(res.status, 200, res.raw);
+  assert.equal((await as("priya", "POST", "/requests", { item: "Jackets · S", q: 3 })).status, 200);
+  assert.equal((await read()).needs.at(-1)!.site, "s1");
+  const { v } = (await as("ananya", "GET", "/people")).body;
+  assert.deepEqual((await as("ananya", "GET", "/people", undefined, { v: String(v) })).body, { v, same: true });
+  console.log("PASS coordinators approve shelter staff, can't change themselves and lose to a newer version");
+
+  join("rahul2", "rahul.k@example.com", "Rahul");
+  assert.equal((await as("rahul2", "GET", "/me")).body.name, "Rahul 2");
+  await set("sub-rahul2", { status: "approved" });
+  const first = (await as("rahul", "POST", "/bundles/b1/claim", { need: "n3" })).body.op;
+  const second = (await as("rahul2", "POST", "/bundles/b3/claim", { need: "n4" })).body.op;
+  const board = await read();
+  assert.deepEqual([get(board.runs, first).who, get(board.runs, second).who], ["Rahul", "Rahul 2"]);
+  res = await as("rahul2", "POST", "/runs/" + first + "/pickup", { v: 1 });
+  assert.deepEqual([res.status, res.body.error], [409, "Only the assigned volunteer can do this"]);
+  assert.equal((await as("rahul", "POST", "/runs/" + first + "/pickup", { v: 1 })).status, 200);
+  console.log("PASS two people named Rahul become Rahul and Rahul 2 with separate runs");
+
+  for (const token of [undefined, "aarav", "ananya", "priya", "paharganj"]) {
+    const read = await as(token, "GET", "/board");
+    assert(!read.raw.includes("@"), "A board read showed an email");
+  }
+  const anon = (await as(undefined, "GET", "/board")).raw;
+  for (const name of ["Priya", "Rahul", "Aarav"]) assert(!anon.includes(name), name);
+  console.log("PASS board reads carry no emails, and anonymous ones no names");
+
+  process.env.COORDINATORS = "lead@example.com, other@example.com";
+  join("lead", "lead@example.com", "Lead", false);
+  assert.deepEqual(
+    [(await as("lead", "GET", "/me")).body.status, (await as("lead", "GET", "/me")).body.role],
+    ["pending", "Volunteer"],
+  );
+  join("lead", "lead@example.com", "Lead");
+  const lead = (await as("lead", "GET", "/me")).body;
+  assert.deepEqual([lead.status, lead.role], ["approved", "Coordinator"]);
+  join("other", "other@example.com", "Other");
+  assert.equal((await as("other", "GET", "/me")).body.role, "Coordinator");
+  res = await set("sub-rahul2", { role: "Coordinator" }, "other");
+  assert.equal(res.status, 200, res.raw);
+  assert.equal((await as("rahul2", "GET", "/people")).status, 200);
+  delete process.env.COORDINATORS;
+  console.log("PASS a listed email counts only once verified, and a coordinator can make another");
 }
 
 useVerifier(null);
