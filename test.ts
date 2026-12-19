@@ -640,7 +640,7 @@ console.log(
       assert.equal(input.IntendedUse, "Storage");
       lookups.push(input.PlaceId);
       if (input.PlaceId === "fixture-sarai")
-        return { PlaceId: input.PlaceId, Position: [77.257, 28.588] };
+        return { PlaceId: input.PlaceId, Position: [77.257, 28.588], Address: { Country: { Code3: "IND" }, Locality: "Delhi" } };
     }
     return recorded(op, input);
   });

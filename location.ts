@@ -15,9 +15,12 @@ import {
   type GetPlaceRequest,
   type GetPlaceResponse,
   type SuggestResponse,
+  type ReverseGeocodeRequest,
+  type Address,
   type ReverseGeocodeResponse,
 } from "@aws-sdk/client-geo-places";
 import { check } from "./engine";
+import { inIndia } from "./geography";
 import recordings from "./fixtures/location.json";
 
 export type Mode = "car" | "scooter";
@@ -45,7 +48,6 @@ export type Op = "routes" | "optimize" | "suggest" | "reverse" | "getPlace";
 type Ask = (op: Op, input: any) => Promise<any>;
 
 const region = process.env.LOCATION_REGION || "ap-south-1";
-const delhi = [77.209, 28.6139];
 const travel = { car: "Car", scooter: "Scooter" } as const;
 let routes: GeoRoutesClient, places: GeoPlacesClient;
 
@@ -72,7 +74,13 @@ const fixturePlaces = [
   { PlaceId: "fixture-karol", Title: "Karol Bagh", Position: [77.19, 28.651] },
   { PlaceId: "fixture-paharganj", Title: "Paharganj", Position: [77.216, 28.644] },
   { PlaceId: "fixture-sarai", Title: "Sarai Kale Khan", Position: [77.258, 28.589] },
-];
+  { PlaceId: "fixture-ahmedabad", Title: "Ahmedabad", Position: [72.5714, 23.0225], city: "Ahmedabad" },
+  { PlaceId: "fixture-navrangpura", Title: "Navrangpura", Position: [72.561, 23.036], city: "Ahmedabad" },
+  { PlaceId: "fixture-paldi", Title: "Paldi", Position: [72.563, 23.012], city: "Ahmedabad" },
+].map(({ city = "Delhi", ...p }) => ({
+  ...p,
+  Address: { Locality: city, Country: { Code3: "IND" }, Label: p.Title + ", " + city + ", India (fixture)" },
+}));
 export const recorded: Ask = async (op, input) => {
   const calls = recordings.calls as { op: Op; input: any; output: any }[];
   if (op === "suggest") {
@@ -84,10 +92,7 @@ export const recorded: Ask = async (op, input) => {
     return {
       ResultItems: fixturePlaces
         .filter((p) => matches(p.Title))
-        .map((p) => ({
-          Title: p.Title,
-          Place: { ...p, Address: { Label: p.Title + ", Delhi, India (fixture)" } },
-        })),
+        .map((p) => ({ Title: p.Title, Place: p })),
     };
   }
   if (op === "getPlace") {
@@ -96,9 +101,14 @@ export const recorded: Ask = async (op, input) => {
     const sample: SuggestResponse = calls.find((c) => c.op === "suggest")!.output;
     return sample.ResultItems?.find((i) => i.Place?.PlaceId === input.PlaceId)?.Place ?? {};
   }
-  const hit =
-    calls.find((c) => c.op === op && plain(c.input) === plain(input)) ??
-    (op === "reverse" ? calls.find((c) => c.op === op) : undefined);
+  if (op === "reverse") {
+    const [lng, lat] = input.QueryPosition;
+    if (Math.hypot(77.21 - lng, 28.62 - lat) < 0.5)
+      return calls.find((c) => c.op === op)!.output;
+    const result = fixturePlaces.find(p => Math.hypot(p.Position[0] - lng, p.Position[1] - lat) < 0.3);
+    return { ResultItems: result ? [result] : [] };
+  }
+  const hit = calls.find((c) => c.op === op && plain(c.input) === plain(input));
   if (hit) return hit.output;
   if (op === "optimize")
     return { OptimizedWaypoints: input.Waypoints, ImpedingWaypoints: [] };
@@ -152,10 +162,16 @@ export function point(raw: unknown): Point {
   );
   check(m, "Invalid location");
   const [lat, lng] = [m![1], m![2]].map((x) => Math.round(+x * 1e4) / 1e4);
-  check(lat > 6 && lat < 38 && lng > 68 && lng < 98, "Location outside India");
+  check(inIndia(lat, lng), "Location outside India");
   return { lat, lng };
 }
 const at = (p: Point) => [p.lng, p.lat];
+const reverseRequest = (p: Point): ReverseGeocodeRequest => ({
+  QueryPosition: at(p),
+  MaxResults: 1,
+  Filter: { IncludePlaceTypes: ["PointAddress", "InterpolatedAddress", "Street", "Locality"] },
+  Language: "en",
+});
 const word = (names: LocalizedString[] | undefined, lang: string) =>
   names?.find((n) => n.Language === lang)?.Value;
 function step(s: RouteVehicleTravelStep): Step {
@@ -249,12 +265,13 @@ export function route(start: Point, stops: Point[], mode: Mode, keep = false) {
 
 const spot = (title = "", address = "", pos?: number[]): Spot | undefined =>
   pos && { title, address, lat: pos[1], lng: pos[0] };
-export function suggest(text: string) {
-  return cached<Suggestion[]>("suggest|" + text.toLowerCase(), async () => {
+export function suggest(text: string, bias?: Point) {
+  const key = "suggest|" + (bias ? at(bias) : "") + "|" + text.toLowerCase();
+  return cached<Suggestion[]>(key, async () => {
     const raw: SuggestResponse = await ask("suggest", {
       QueryText: text,
       MaxResults: 5,
-      BiasPosition: delhi,
+      ...(bias && { BiasPosition: at(bias) }),
       Filter: { IncludeCountries: ["IND"] },
       AdditionalFeatures: ["Core"],
       Language: "en",
@@ -266,13 +283,13 @@ export function suggest(text: string) {
     });
   });
 }
-export async function storedPosition(placeId: string): Promise<Point> {
+async function storedPlace(placeId: unknown) {
   check(
     typeof placeId === "string" && /^[\w-]{1,1024}$/.test(placeId),
     "Choose an address from the suggestions.",
   );
   const raw: GetPlaceResponse = await ask("getPlace", {
-    PlaceId: placeId,
+    PlaceId: String(placeId),
     IntendedUse: "Storage",
     Language: "en",
   } satisfies GetPlaceRequest);
@@ -281,17 +298,46 @@ export async function storedPosition(placeId: string): Promise<Point> {
     raw.PlaceId === placeId && Number.isFinite(lat) && Number.isFinite(lng),
     "Address unavailable. Choose another suggestion.",
   );
+  check(inIndia(lat, lng) && indianAddress(raw.Address), "Choose an address in India.");
+  return { lat, lng, address: raw.Address };
+}
+function indianAddress(address?: Address) {
+  const country = address?.Country;
+  return country?.Code3 ? country.Code3 === "IND" : country?.Code2 === "IN";
+}
+export async function storedPosition(placeId: string): Promise<Point> {
+  const { lat, lng } = await storedPlace(placeId);
   return { lat, lng };
+}
+
+export async function resolveArea(input: unknown): Promise<Point & { name: string }> {
+  if (!input || typeof input !== "object") throw Error("Choose an address or use GPS.");
+  let position: Point, address: Address | undefined;
+  if ("placeId" in input) {
+    const place = await storedPlace(input.placeId);
+    position = { lat: place.lat, lng: place.lng };
+    address = place.address;
+  } else {
+    if (!("lat" in input && "lng" in input &&
+      typeof input.lat === "number" && typeof input.lng === "number" && inIndia(input.lat, input.lng)))
+      throw Error("Choose a location in India.");
+    position = { lat: input.lat, lng: input.lng };
+    const raw: ReverseGeocodeResponse = await ask("reverse", {
+      ...reverseRequest(position),
+      IntendedUse: "Storage",
+    } satisfies ReverseGeocodeRequest);
+    address = raw.ResultItems?.[0]?.Address;
+    check(indianAddress(address), "Could not verify an Indian location. Search for a nearby town.");
+  }
+  const name = address?.Locality || address?.District || address?.SubRegion?.Name || address?.Region?.Name;
+  if (!name) throw Error("Could not identify the area. Search for a nearby town.");
+  return { ...position, name };
 }
 export function reverse(p: Point) {
   return cached<Spot | null>("reverse|" + at(p), async () => {
-    const raw: ReverseGeocodeResponse = await ask("reverse", {
-      QueryPosition: at(p),
-      MaxResults: 1,
-      Filter: { IncludePlaceTypes: ["PointAddress", "InterpolatedAddress", "Street"] },
-      Language: "en",
-    });
+    const raw: ReverseGeocodeResponse = await ask("reverse", reverseRequest(p));
     const r = raw.ResultItems?.[0];
+    if (!indianAddress(r?.Address)) return null;
     return spot(r?.Title, r?.Address?.Label, r?.Position) ?? null;
   });
 }

@@ -1,3 +1,5 @@
+import { meters } from "./gps";
+
 export const items = [
   "Blankets",
   "Jackets · S",
@@ -27,7 +29,8 @@ export type Person = {
   v: number;
 };
 export type People = Record<string, Person>;
-export type Member = Person & { sub: string; groupName?: string };
+export type ServiceArea = { name: string; lat: number; lng: number; radiusKm: number };
+export type Member = Person & { sub: string; groupName?: string; area?: ServiceArea };
 type Profile = Pick<Person, "name" | "email" | "role" | "site">;
 /** The name the engine checks: a shelter's site id, anyone else's display name. */
 export const whoOf = (p: Omit<Profile, "email">) =>
@@ -150,6 +153,7 @@ export type Offer = {
 export const droppedAt = (drop: Run["drops"][number], site: Place) =>
   drop.site ? drop.site === site.id : drop.name === site.name;
 export type Board = {
+  area?: Pick<ServiceArea, "name" | "radiusKm">;
   offers?: Offer[];
   // Approved volunteers' names, sent only to approved members.
   crew?: string[];
@@ -173,8 +177,7 @@ export const incoming = (s: Board, n: string) =>
   sum(s.runs.map((r) => r.alloc[n] || 0));
 export const free = (r: Run) => r.left - sum(Object.values(r.alloc)) - (r.streetQty ?? 0);
 type Spot = Pick<Place, "lat" | "lng">;
-export const dist = (a: Spot, b: Spot) =>
-  Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 97.6);
+export const dist = (a: Spot, b: Spot) => meters(a, b) / 1000;
 export function matches(s: Board, b: Bundle) {
   const point = get(s.points, b.point);
   if (point.retired) return [];

@@ -159,7 +159,7 @@ async function run() {
   ]);
   await d.getByText("No collection points yet").waitFor();
   await d.goto(base + "/");
-  await d.getByText("Delhi inventory").waitFor();
+  await d.getByText("Group inventory").waitFor();
   await checkScreen(d, "landing-empty");
   await d.goto(base + "/?track=BR-0000");
   await d.locator("[name=code]").waitFor();

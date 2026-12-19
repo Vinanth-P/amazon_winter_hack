@@ -16,6 +16,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import {
   droppedAt,
+  dist,
   get,
   seed,
   sum,
@@ -24,6 +25,7 @@ import {
   type People,
   type Report,
   type Run,
+  type ServiceArea,
 } from "./model";
 import { isFresh, progressAlong, type DonorTracking, type Position } from "./positions";
 import { apply, expire, check, newReport } from "./engine";
@@ -42,7 +44,7 @@ import {
   Refused,
   type Identity,
 } from "./auth";
-import { point, reverse, route, storedPosition, suggest, type Point } from "./location";
+import { point, resolveArea, reverse, route, storedPosition, suggest, type Point } from "./location";
 import { scope, key as dbKey, groupStore } from "./group-store";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
@@ -57,6 +59,19 @@ const client = new DynamoDBClient(
 );
 const db = DynamoDBDocumentClient.from(client);
 const groups = groupStore(db, TableName);
+async function serviceArea(input: any, previous?: ServiceArea): Promise<ServiceArea> {
+  const radiusKm = input?.radiusKm;
+  check(Number.isInteger(radiusKm) && radiusKm >= 1 && radiusKm <= 500, "Choose a radius from 1 to 500 km.");
+  if (previous && Object.keys(input).every(k => k === "radiusKm")) return { ...previous, radiusKm };
+  const { name, lat, lng } = await resolveArea(input);
+  // A group center is shared with members. Only actual pickup and delivery
+  // addresses need full precision, not the organizer's phone location.
+  return { name, lat: +lat.toFixed(2), lng: +lng.toFixed(2), radiusKm };
+}
+function checkArea(p: Point, area = scope.getStore()?.area) {
+  if (area) check(dist(p, area) <= area.radiusKm,
+    "Outside this group’s " + area.radiusKm + " km area around " + area.name + ". Choose a closer location or ask the coordinator to expand the area.");
+}
 export async function init() {
   try {
     await client.send(
@@ -250,8 +265,11 @@ export async function dispatch(
         apply(s, path, { ...x, report: pending!.data }, time, crew);
       } else if (path === "/places") {
         check(x.role === "Coordinator", "Switch to Coordinator");
-        position ??= await storedPosition(x.placeId);
-        apply(s, path, { ...x, ...position }, time, crew);
+        check(!x.gps || !x.placeId, "Choose either GPS or a search result.");
+        position ??= x.gps ? await resolveArea({ lat: x.gps.lat, lng: x.gps.lng }) : await storedPosition(x.placeId);
+        checkArea(position);
+        const { lat, lng } = position;
+        apply(s, path, { ...x, lat, lng }, time, crew);
       } else apply(s, path, x, time, crew);
     }
     s.events = s.events.slice(0, 60);
@@ -309,6 +327,7 @@ export async function dispatch(
                 ? [{ Put: { TableName, Item: { ...dbKey("reports"), v: time, open: {} } } }]
                 : reportId ? close(reportId, time) : []),
             ...archived.map((Item) => ({ Put: { TableName, Item } })),
+            ...(!cleanup && path === "/places" ? groups.areaCheck() : []),
             ...groups.membershipCheck(),
           ],
         }),
@@ -325,6 +344,8 @@ export async function dispatch(
       if (e.name !== "TransactionCanceledException") throw e;
       if (scope.getStore()?.peopleVersion !== undefined && e.CancellationReasons?.at(-1)?.Code === "ConditionalCheckFailed")
         throw Error("Membership changed. Refresh and try again.");
+      if (path === "/places" && scope.getStore() && e.CancellationReasons?.at(-2)?.Code === "ConditionalCheckFailed")
+        throw Error("Operating area changed. Reload and try again.");
       if (!cleanup && reportId && e.CancellationReasons?.[2]?.Code === "ConditionalCheckFailed"
           && e.CancellationReasons?.[1]?.Code !== "ConditionalCheckFailed")
         throw Error(gone);
@@ -352,6 +373,7 @@ async function report(x: any, ip: string) {
       return { id: r.id, until: old.expiresAt * 1000 };
     }
     check(r.until > time, gone);
+    checkArea(r);
     const v: number = row?.v ?? 0,
       open = Object.fromEntries(
         Object.entries<number>(row?.open ?? {}).filter(([, until]) => until > time),
@@ -394,12 +416,15 @@ async function report(x: any, ip: string) {
                   : { ConditionExpression: "attribute_not_exists(pk)" }),
               },
             },
+            ...groups.areaCheck(),
           ],
         }),
       );
       return { id: r.id, until: r.until };
     } catch (e: any) {
       if (e.name !== "TransactionCanceledException") throw e;
+      if (e.CancellationReasons?.[3]?.Code === "ConditionalCheckFailed")
+        throw Error("Operating area changed. Reload and try again.");
       if (e.CancellationReasons?.[1]?.Code === "ConditionalCheckFailed" &&
           e.CancellationReasons?.[0]?.Code !== "ConditionalCheckFailed") {
         const next = new Date((hour + 1) * 3600000).toLocaleTimeString("en-IN", {
@@ -878,7 +903,7 @@ async function request(event: any, path: string) {
       (path === "/groups" && ["GET", "POST"].includes(method)) ||
       (path === "/groups/join" && method === "POST")
     );
-    const manage = group && method === "POST" && ["/invites", "/invites/revoke", "/transfer"].includes(path);
+    const manage = group && method === "POST" && ["/area", "/invites", "/invites/revoke", "/transfer"].includes(path);
     check(
       directory || manage || (method === "GET"
         ? path === "/board" ||
@@ -911,14 +936,29 @@ async function request(event: any, path: string) {
       const c = await authenticate(event.headers);
       if (!c.verified) throw new Refused("Verify your email first");
       if (method === "GET") return ok(await groups.list(c.sub));
-      return ok(await (path === "/groups" ? groups.create(c, x) : groups.join(c, x)));
+      return ok(await (path === "/groups"
+        ? groups.create(c, x, x.area == null ? undefined : await serviceArea(x.area))
+        : groups.join(c, x)));
     }
     const meta = group ? await read("meta") : undefined;
     if (group && !meta) return respond(404, { error: "Group not found" });
+    if (group && meta) {
+      group.area = meta.area;
+      group.areaVersion = meta.areaVersion;
+    }
     if (group && path === "/reset") throw new Refused("Reset is only available in the demo");
     if (manage) {
       const { sub, me } = await signedIn(event.headers);
       lead(me);
+      if (path === "/area") {
+        const area = await serviceArea(x.area, group.area);
+        const board: Board = await dispatch("/board");
+        for (const place of [...board.points, ...board.sites]) {
+          if (!place.retired && place.kind !== "street")
+            check(dist(place, area) <= area.radiusKm, place.name + " would be outside the new area. Choose a larger radius or retire it first.");
+        }
+        return ok(await groups.setArea(area, board.rev));
+      }
       if (path === "/transfer") {
         await updatePeople(p => transfer(p, sub, x.sub));
         return ok({ ok: true });
@@ -927,7 +967,7 @@ async function request(event: any, path: string) {
     }
     if (path === "/me") {
       const { sub, me } = await signedIn(event.headers);
-      return ok({ sub, ...me, ...(meta && { groupName: meta.name }) });
+      return ok({ sub, ...me, ...(meta && { groupName: meta.name, area: meta.area }) });
     }
     if (path.startsWith("/people")) {
       const { sub, me } = await signedIn(event.headers);
@@ -984,7 +1024,7 @@ async function request(event: any, path: string) {
       if (path.endsWith("/suggest"))
         check(text.length >= 3 && text.length <= 80, "Type at least 3 letters");
       const [answer, hit] = path.endsWith("/suggest")
-        ? suggest(text)
+        ? suggest(text, group?.area)
         : reverse(point(query.at));
       try {
         return respond(200, await answer, { "X-Cache": hit ? "hit" : "miss" });
@@ -1111,7 +1151,8 @@ async function request(event: any, path: string) {
             throw e;
           })
         : undefined;
-      if (path === "/board")
+      if (path === "/board") {
+        if (group?.area) s.area = { name: group.area.name, radiusKm: group.area.radiusKm };
         return ok(
           query.rev !== undefined && String(query.rev) === String(s.rev) &&
             ((!reader && !(group && bearer(event.headers))) || reader?.me.status === "approved")
@@ -1120,6 +1161,7 @@ async function request(event: any, path: string) {
               ? boardFor(s, identity(reader.me), crew(reader.people.data))
               : boardFor(s),
         );
+      }
       return ok(get(s.offers ?? [], path.split("/")[2]));
     }
     if (path === "/offers" || path.endsWith("/cancel")) {

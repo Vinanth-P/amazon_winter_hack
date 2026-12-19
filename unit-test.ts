@@ -43,7 +43,7 @@ import {
   review,
 } from "./auth";
 import { accessClaims, idClaims, issuer, seedDemo, subOf, type Mail } from "./scripts/cognito-local";
-import { point, recorded, reverse, route, suggest, useAsk, type Op } from "./location";
+import { point, recorded, resolveArea, reverse, route, storedPosition, suggest, useAsk, type Op } from "./location";
 import recordings from "./fixtures/location.json";
 import mapLabels from "./fixtures/map-labels.json";
 
@@ -126,10 +126,14 @@ const t0 = Date.now();
     [{ items: ["Blankets", "Blankets"] }, "Choose what they need."],
     [{ items: ["Food"] }, "Choose what they need."],
     [{ note: "x".repeat(141) }, "Keep the landmark under 140 characters."],
-    [{ lat: 19.076, lng: 72.877 }, "Choose a spot in Delhi."],
-    [{ lat: "28.6" }, "Choose a spot in Delhi."],
+    [{ lat: 51.5, lng: -0.12 }, "Choose a spot in India."],
+    [{ lat: "28.6" }, "Choose a spot in India."],
   ] as const)
     assert.throws(() => newReport({ ...form, ...bad }, "r1", t), { message: why });
+  for (const fix of ["19.076,72.877", "6.75,93.82", "10.57,72.64", "27.48,95.36"]) {
+    const pos = point(fix);
+    assert.equal(newReport({ ...form, ...pos }, "r1", t).lat, pos.lat);
+  }
 
   const coord = { role: "Coordinator", who: "Ananya" };
   const verify = (s: Board, report: object, x: object = coord, op = "check-street", time = t) =>
@@ -1278,13 +1282,39 @@ function storyBoard(steps = 6) {
   const spots = await suggest("Lajpat Nagar")[0];
   assert(spots.length > 0 && spots.every((x) => x.title && x.lat > 28.4 && x.lat < 28.9 && x.lng > 76.8 && x.lng < 77.4));
   assert.deepEqual(sent[0].input.Filter.IncludeCountries, ["IND"]);
-  assert(near([sent[0].input.BiasPosition[1], sent[0].input.BiasPosition[0]], { lat: 28.614, lng: 77.209 }));
+  assert.equal(sent[0].input.BiasPosition, undefined);
+  assert.equal(suggest("Lajpat Nagar", hub)[1], false);
+  assert.deepEqual(sent[1].input.BiasPosition, [hub.lng, hub.lat]);
+  assert.equal(suggest("Lajpat Nagar", hub)[1], true);
   const where = await reverse(paharganj)[0];
   assert.match(where!.address, /Delhi/);
   assert.deepEqual(point("28.651049,77.190049"), { lat: 28.651, lng: 77.19 });
   assert.throws(() => point("51.5,-0.12"), /outside India/);
   assert.throws(() => point("28.6"), /Invalid location/);
   console.log("PASS recorded Amazon routes, optimized stops, Hindi steps, 5-minute cache, failures and places");
+
+  const [ahmedabad] = await suggest("Ahmedabad")[0];
+  const manual = await resolveArea({ placeId: ahmedabad.placeId, lat: 0, lng: 0 });
+  assert.deepEqual(manual, { lat: 23.0225, lng: 72.5714, name: "Ahmedabad" });
+  assert.equal(sent.at(-1)!.input.IntendedUse, "Storage");
+  const fix = { lat: 23.031234, lng: 72.566543 };
+  assert.deepEqual(await resolveArea(fix), { ...fix, name: "Ahmedabad" });
+  assert.equal(sent.at(-1)!.input.IntendedUse, "Storage");
+  assert.deepEqual(sent.at(-1)!.input.QueryPosition, [fix.lng, fix.lat]);
+  const origin = await storedPosition("fixture-navrangpura");
+  const destination = await storedPosition("fixture-paldi");
+  assert((await route(origin, [destination], "car")[0]).minutes > 0);
+  await assert.rejects(resolveArea({ lat: NaN, lng: 72 }), /India/);
+  await assert.rejects(resolveArea({ placeId: "" }), /suggestions/);
+  useAsk(async (op, input) => {
+    const abroad = { PlaceId: input.PlaceId, Position: [85.32, 27.72],
+      Address: { Locality: "Kathmandu", Country: { Code3: "NPL" } } };
+    return op === "getPlace" ? abroad : { ResultItems: [abroad] };
+  });
+  await assert.rejects(storedPosition("foreign"), /India/);
+  await assert.rejects(resolveArea({ lat: 27.72, lng: 85.32 }), /India/);
+  useAsk(recorded);
+  console.log("PASS regional search caching, manual and GPS area resolution, islands and country verification");
 }
 
 export { storyBoard };

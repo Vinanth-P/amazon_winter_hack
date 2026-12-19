@@ -130,6 +130,16 @@
 .placeEditor small[role="status"] {
   margin-top: 6px;
 }
+.placeEditor .streetMap > div {
+  height: clamp(150px, 24vh, 230px);
+}
+.placeEditor .chosenAddress small {
+  display: block;
+  margin-top: 4px;
+}
+.placeEditor .chosenAddress :is(svg, button) {
+  flex-shrink: 0;
+}
 .placeEditor .actions {
   flex-wrap: wrap;
 }

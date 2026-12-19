@@ -2,9 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { GetCommand, TransactWriteCommand, type DynamoDBDocumentClient, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { displayName, Refused, type Claims } from "./auth";
-import type { People, Person } from "./model";
+import type { People, Person, ServiceArea } from "./model";
 
-type Scope = { id: string; peopleVersion?: number };
+type Scope = { id: string; peopleVersion?: number; area?: ServiceArea; areaVersion?: number };
 export const scope = new AsyncLocalStorage<Scope | undefined>();
 export function key(pk: string, id = scope.getStore()?.id) {
   return { pk: id ? "group#" + id + "#" + pk : pk };
@@ -39,11 +39,11 @@ export function groupStore(db: DynamoDBDocumentClient, TableName: string) {
     const groups = await Promise.all(Array.from(ids, async id => {
       const [meta, people] = await Promise.all([read(key("meta", id)), read(key("people", id))]);
       const p: Person = people?.data[sub];
-      if (meta && p) return { id, name: meta.name, role: p.role, status: p.status, owner: !!p.owner };
+      if (meta && p) return { id, name: meta.name, area: meta.area, role: p.role, status: p.status, owner: !!p.owner };
     }));
     return { groups: groups.filter(Boolean) };
   }
-  async function create(c: Claims, x: any) {
+  async function create(c: Claims, x: any, area?: ServiceArea) {
     const name = typeof x.name === "string" ? x.name.trim().replace(/\s+/g, " ") : "";
     if (!name || name.length > 80) throw Error("Enter a group name up to 80 characters");
     const id = token();
@@ -60,7 +60,7 @@ export function groupStore(db: DynamoDBDocumentClient, TableName: string) {
     for (let i = 0; i < 8; i++) {
       if (await write([
         put({ ...op, id, name, expiresAt: Math.floor(Date.now() / 1000) + 86400 }),
-        put({ ...key("meta", id), name, generation: 0 }),
+        put({ ...key("meta", id), name, generation: 0, ...(area && { area, areaVersion: 1 }) }),
         put({ ...key("people", id), data: { [c.sub]: owner }, v: 1 }),
         index(c.sub, id),
       ])) return { id, name };
@@ -123,6 +123,33 @@ export function groupStore(db: DynamoDBDocumentClient, TableName: string) {
       ConditionExpression: "v = :v", ExpressionAttributeValues: { ":v": v },
     } }];
   }
+  // A concurrent area change must not admit an out-of-area place or report.
+  function areaCheck() {
+    const group = scope.getStore();
+    if (!group) return [];
+    return [{ ConditionCheck: {
+      TableName, Key: key("meta"),
+      ...(group.areaVersion
+        ? { ConditionExpression: "areaVersion = :v", ExpressionAttributeValues: { ":v": group.areaVersion } }
+        : { ConditionExpression: "attribute_not_exists(areaVersion)" }),
+    } }];
+  }
+  async function setArea(area: ServiceArea, boardRev: number) {
+    const condition = areaCheck()[0].ConditionCheck;
+    if (!await write([
+      ...membershipCheck(),
+      { ConditionCheck: {
+        TableName, Key: key("board"), ConditionExpression: "#data.rev = :rev",
+        ExpressionAttributeNames: { "#data": "data" }, ExpressionAttributeValues: { ":rev": boardRev },
+      } },
+      { Update: {
+        ...condition, UpdateExpression: "SET #area = :area ADD areaVersion :one",
+        ExpressionAttributeNames: { "#area": "area" },
+        ExpressionAttributeValues: { ...("ExpressionAttributeValues" in condition ? condition.ExpressionAttributeValues : {}), ":area": area, ":one": 1 },
+      } },
+    ])) throw Error("The group changed. Reload and try again.");
+    return { area };
+  }
   async function invites(generation: number, revoke: boolean, hours: number) {
     const items: Writes = membershipCheck();
     if (revoke) {
@@ -146,5 +173,5 @@ export function groupStore(db: DynamoDBDocumentClient, TableName: string) {
     }
     throw Error("This changed. Refresh and try again.");
   }
-  return { list, create, join, invites, membershipCheck };
+  return { list, create, join, invites, membershipCheck, areaCheck, setArea };
 }

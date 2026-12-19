@@ -16,7 +16,7 @@ import { MapView } from "./street";
 import type { Keys, Line, Pin } from "./map-view";
 import { roadPlan, routeStops } from "./roads";
 import { practice } from "./practice";
-export default function Delhi({
+export default function DispatchMap({
   s,
   open,
   run,

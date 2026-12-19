@@ -17,6 +17,7 @@ import {
   type LogEntry,
 } from "./model";
 import { quantityText } from "./journey";
+import { inIndia } from "./geography";
 const note = (r: Run, e: Omit<LogEntry, "time">, time: number) =>
   (r.log ??= []).push({ time, ...e });
 export function check(
@@ -30,13 +31,10 @@ function active(places: Place[], id: string) {
   check(!place.retired, "This place has been retired.");
   return place;
 }
-const near = (lat: unknown, lng: unknown) =>
-  typeof lat === "number" && typeof lng === "number" &&
-  Math.abs(lat - 28.62) < 0.45 && Math.abs(lng - 77.21) < 0.45;
 const round = (x: number) => Math.round(x * 1000) / 1000;
 const recipient = (p: Place) => p.kind === "street" ? "Street spot" : p.name;
 export function newReport(x: any, id: string, time: number): Report {
-  check(near(x.lat, x.lng), "Choose a spot in Delhi.");
+  check(inIndia(x.lat, x.lng), "Choose a spot in India.");
   check(
     Number.isInteger(x.people) && x.people >= 1 && x.people <= 50,
     "Enter how many people, from 1 to 50.",
@@ -285,7 +283,7 @@ export function apply(
       } else {
         check(x.kind === "point" || x.kind === "shelter", "Choose a collection point or shelter.");
         const { lat, lng } = x;
-        check(near(lat, lng), "Choose an address near Delhi.");
+        check(inIndia(lat, lng), "Choose an address in India.");
         const places = x.kind === "point" ? s.points : s.sites;
         let key: string;
         do key = x.kind[0] + crypto.randomUUID().slice(0, 8);
@@ -353,7 +351,7 @@ export function apply(
     check(r.until > time, "This report has expired.");
     if (role !== "Coordinator")
       check(
-        near(x.at?.lat, x.at?.lng) && dist(x.at, r) <= 0.2,
+        inIndia(x.at?.lat, x.at?.lng) && dist(x.at, r) <= 0.2,
         "Go within 200 m of the report to verify it.",
       );
     check(s.sites.filter((p) => p.kind === "street" && !p.retired).length < 40,

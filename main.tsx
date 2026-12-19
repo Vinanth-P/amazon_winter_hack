@@ -103,7 +103,7 @@ import { RiderBar, PickupOffer, Availability, RiderEmpty } from "./Rider";
 import { Handle, RideMap, useLive } from "./RideMap";
 import { routeStops } from "./roads";
 const Places = lazy(() => import("./places"));
-const Delhi = lazy(() => import("./map"));
+const DispatchMap = lazy(() => import("./map"));
 const Landing = lazy(() => import("./landing").then((m) => ({ default: m.Landing })));
 const Give = lazy(() => import("./intake").then((m) => ({ default: m.Give })));
 const ReportForm = lazy(() => import("./report"));
@@ -322,6 +322,7 @@ function App({
     s.runs.some(r => r.left && get(s.bundles, r.b).state === "In transit" &&
       (coord || Object.keys(r.alloc).some(id => get(s.needs, id).site === who))));
   const hi = vol && language === "hi";
+  const city = me?.area?.name || (practice || demoBoard ? (hi ? "दिल्ली" : "Delhi") : (hi ? "भारत" : "India"));
   const notices = useNotifications({ me, board: ready && !practice ? s : null, members, positions, now: latest, hi });
   const t = (text: string) => hi ? hindi(text) : text;
   const modeButton = themeControl(hi);
@@ -369,8 +370,8 @@ function App({
   }, [page]);
   useEffect(() => {
     document.title =
-      (flagged ? hi ? "● रास्ता बदला · " : "● Route changed · " : "") + (hi ? "Blanket Run · दिल्ली" : "Blanket Run · Delhi dispatch");
-  }, [flagged, hi]);
+      (flagged ? hi ? "● रास्ता बदला · " : "● Route changed · " : "") + "Blanket Run · " + city;
+  }, [flagged, hi, city]);
   useEffect(() => {
     document.addEventListener("pointerdown", unlockAudio);
     return () => document.removeEventListener("pointerdown", unlockAudio);
@@ -565,7 +566,7 @@ function App({
   if (!ready)
     return (
       <div className="p-12" role="status">
-        {connectionNotice || "Connecting to Delhi dispatch…"}
+        {connectionNotice || "Connecting to dispatch…"}
       </div>
     );
   const shelter = sh ? shelters.find((p) => p.id === who) : undefined;
@@ -1177,7 +1178,7 @@ function App({
   return (
     <>
       <div className={vol ? "rider" : "regularWorkspace"}>
-      {vol ? <RiderBar page={page} hi={hi} practice={practice} active={mine.length} display={display}
+      {vol ? <RiderBar page={page} hi={hi} practice={practice} city={city} active={mine.length} display={display}
         navigate={navigate} profile={() => open(accountModal)} history={() => open("Activity history")}
         controls={<>{alertButton}{languageButton}{modeButton}</>} /> : <header>
         <div className="wrap top">
@@ -1220,7 +1221,7 @@ function App({
           </nav>}
           <div className="city">
             <div>
-              <MapPin /> {t("New Delhi, India")}
+              <MapPin /> {city}
             </div>
             <small>{t("Winter relief network")}</small>
             <Skyline />
@@ -1259,7 +1260,7 @@ function App({
         {!vol && <div className="utility">
           <span>
             <MapPin />
-            {hi ? "नई दिल्ली" : "New Delhi"} <span className="sep">/</span> {hi ? "स्वयंसेवक" : role + " workspace"}
+            {city} <span className="sep">/</span> {hi ? "स्वयंसेवक" : role + " workspace"}
           </span>
           <div>
             <span>
@@ -1289,7 +1290,7 @@ function App({
         )}
         {groupId && me && <div className="actions mb-4 groupContext">
           <a className="link" href="?groups">{hi ? "मेरे समूह" : "My groups"}</a>
-          <strong>{me.groupName}</strong>
+          <strong>{me.groupName}{me.area && " · " + city + " · " + me.area.radiusKm + (hi ? " किमी" : " km")}</strong>
           {setup && page !== 4 && <button className="secondary" disabled={busy} onClick={() => go(4)}>People</button>}
         </div>}
         {showApproval && (
@@ -1452,7 +1453,7 @@ function App({
           )}
           {manage && page === 5 && (
             <Suspense fallback={<p role="status" className="p-5">Loading places…</p>}>
-              <Places points={points} sites={shelters} setup={setup} members={members} review={review}
+              <Places area={me?.area} points={points} sites={shelters} setup={setup} members={members} review={review}
                 save={(path, data, fail) => send(path, data, setup ? 0 : 5, fail)} />
             </Suspense>
           )}
@@ -1510,7 +1511,7 @@ function App({
                     </span>
                   </button>
                 )}
-                {points.length || sites.length ? <Suspense fallback={<section className="panel map" />}><Delhi
+                {points.length || sites.length ? <Suspense fallback={<section className="panel map" />}><DispatchMap
                   s={s}
                   positions={positions}
                   reports={reports}
@@ -2016,7 +2017,8 @@ function Workspace() {
         if (!live) return;
         connecting = false;
         setMembership(previous => {
-          if (previous && accessKey(previous.me) === accessKey(next) && previous.me.v === next.v)
+          if (previous && accessKey(previous.me) === accessKey(next) && previous.me.v === next.v &&
+            JSON.stringify(previous.me.area) === JSON.stringify(next.area))
             return previous;
           return {
             me: next,
@@ -2084,7 +2086,7 @@ function Workspace() {
   if (!me)
     return (
       <div className="p-12" role="status">
-        {unreachable ? "Reconnecting" : "Connecting to Delhi dispatch…"}
+        {unreachable ? "Reconnecting" : "Connecting to dispatch…"}
       </div>
     );
   return (

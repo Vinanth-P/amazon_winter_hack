@@ -149,7 +149,7 @@ export function Landing({
       <main inert={open}>
         <section className="hero">
           <div className="heroText">
-            <span className="city"><MapPin /> Delhi winter relief</span>
+            <span className="city"><MapPin /> {board?.area?.name || (demoBoard ? "Delhi" : "India")} winter relief</span>
             <h1>Every donated blanket, accounted for.</h1>
             <p className="lede">
               Offer one blanket, choose a collection point and follow it to a
@@ -170,8 +170,8 @@ export function Landing({
           </div>
           <Delivery />
         </section>
-        <section className="stockStrip" aria-label="Delhi inventory">
-          <div className="stockTitle" data-live={!!board}><strong>Delhi inventory</strong><span>{throttled ? "Busy, retrying" : board ? demoBoard ? "Live demo" : "Live" : "Data unavailable"}</span></div>
+        <section className="stockStrip" aria-label="Group inventory">
+          <div className="stockTitle" data-live={!!board}><strong>{demoBoard ? "Delhi inventory" : "Group inventory"}</strong><span>{throttled ? "Busy, retrying" : board ? demoBoard ? "Live demo" : "Live" : "Data unavailable"}</span></div>
           {[
             {icon: Layers, label: "Donated", value: donated},
             {icon: Package, label: "Available", value: available},
@@ -283,7 +283,7 @@ export function Landing({
           <h2 id="proof-title">What we’ve checked</h2>
           <div className="proofGrid">
             <div>
-              <h3>Live from the Delhi board</h3>
+              <h3>{demoBoard ? "Live from the Delhi board" : "Live inventory balance"}</h3>
               {board ? (
                 <p className="equation">
                   <b>{donated}</b> donated = <b>{available}</b> available +{" "}
@@ -328,7 +328,7 @@ export function Landing({
 
       <footer className="landFoot" inert={open}>
         <span>
-          {demoBoard ? "Demo data. Collection points, shelters and volunteers are fictional." : "Blanket Run · Delhi winter relief"}
+          {demoBoard ? "Demo data. Collection points, shelters and volunteers are fictional." : "Blanket Run · Winter relief across India"}
         </span>
         <span className="footLinks">
           <a className="link" href="?compare">

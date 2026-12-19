@@ -182,8 +182,8 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
       shown.current = styleUrl(dark);
       m = new maplibregl.Map({
         container: box.current!,
-        center: [77.209, 28.614],
-        zoom: 11,
+        center: me ? [me.lng, me.lat] : pins.length ? [pins[0].lng, pins[0].lat] : [79, 22],
+        zoom: me || pins.length ? 11 : 4,
         transformRequest: (url) => mapRequest(url),
         attributionControl: { compact: false },
         dragRotate: false,

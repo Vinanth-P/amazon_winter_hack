@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, Clock3, LocateFixed, MapPin } from "lucide-react";
-import { items, type Place, type Report } from "./model";
+import { items, type Board, type Place, type Report } from "./model";
 import { Brand, useThemeButton } from "./parts";
 import { MiniMap } from "./street";
 import { directions } from "./roads";
@@ -24,12 +24,22 @@ export default function ReportForm() {
     locationButton = useRef<HTMLButtonElement>(null),
     retry = useRef({ key: "", op: "" });
   const [spot, choose] = useState<Spot>(),
+    [area, setArea] = useState<Board["area"]>(),
     [where, say] = useState(""),
     [locating, locate] = useState(false),
     [need, warn] = useState(""),
     [problem, fail] = useState(""),
     [busy, setBusy] = useState(false),
     [until, done] = useState<number>();
+  useEffect(() => {
+    if (!groupId) return;
+    const controller = new AbortController();
+    fetch(api + "/board", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
+      .then(res => res.ok ? res.json() : undefined)
+      .then(board => { if (!controller.signal.aborted) setArea(board?.area); })
+      .catch(() => {}); // Reporting still works if the optional area label is unavailable.
+    return () => controller.abort();
+  }, []);
   function pick({ lat, lng }: Pick<Spot, "lat" | "lng">, label: string) {
     choose({ lat: round(lat), lng: round(lng), label });
     say("");
@@ -41,7 +51,14 @@ export default function ReportForm() {
     say("");
     locate(true);
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => pick({ lat: coords.latitude, lng: coords.longitude }, "Your approximate position"),
+      ({ coords }) => {
+        if (coords.accuracy > 100) {
+          say("GPS is too imprecise. Try outdoors or search for the nearest landmark.");
+          locate(false);
+          return;
+        }
+        pick({ lat: coords.latitude, lng: coords.longitude }, "Your approximate position");
+      },
       () => {
         say(noLocation);
         locate(false);
@@ -96,7 +113,7 @@ export default function ReportForm() {
       <main className="give streetForm">
         {until ? (
           <section className="fieldStack" role="status" data-testid="report-sent">
-            <div className="eyebrow">Delhi · Street report sent</div>
+            <div className="eyebrow">{area && area.name + " · "}Street report sent</div>
             <h1>Thank you. Your report is with the coordinators.</h1>
             <p>
               A coordinator or a volunteer at the spot will check the report
@@ -110,7 +127,7 @@ export default function ReportForm() {
         ) : (
           <>
             <div>
-              <div className="eyebrow">Delhi · Street report</div>
+              <div className="eyebrow">{area && area.name + " · "}Street report</div>
               <h1>Report people in the cold</h1>
               <p>
                 No account needed. Only approved members see your report. We round
@@ -120,6 +137,7 @@ export default function ReportForm() {
             <form onSubmit={submit} autoComplete="off">
               <fieldset className="panel fieldStack" disabled={busy || locating}>
                 <legend>Where are they?</legend>
+                {area && <small>This group covers a {area.radiusKm} km radius around {area.name}.</small>}
                 {spot ? (
                   <>
                     <div className="chosenAddress">
@@ -134,7 +152,7 @@ export default function ReportForm() {
                       <LocateFixed />{locating ? "Finding your position…" : "Use my position"}
                     </button>
                     {where && <small role="alert">{where}</small>}
-                    <Address prefix="report" choose={(p) => pick(p, p.title)} />
+                    <Address prefix="report" choose={(p) => pick(p, p.address || p.title)} />
                   </>
                 )}
                 <label>

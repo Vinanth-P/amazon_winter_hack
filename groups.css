@@ -73,3 +73,22 @@
 .groupInvite { align-items: center; justify-content: center; gap: 20px }
 .groupInvite > div { flex: 1 1 260px; gap: 10px }
 .groupInvite img { border-radius: 12px; max-width: 100% }
+.areaSettings form, .areaPicker {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.areaPicker { margin-top: 8px }
+.areaPicker .secondary, .areaSettings .secondary { justify-self: start }
+.areaLocation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  background: var(--selected);
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.areaLocation svg { color: var(--accent); width: 18px }
+.areaLocation button { padding-inline: 4px }

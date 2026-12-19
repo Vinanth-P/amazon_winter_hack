@@ -18,6 +18,7 @@
     "test:field": "node field-test.cjs",
     "test:setup": "node scripts/setup-test.cjs",
     "test:groups": "node scripts/group-flow.cjs",
+    "test:india": "node scripts/india-flow.cjs",
     "test:gps": "node scripts/gps-test.cjs",
     "test:b4": "node scripts/b4-test.cjs",
     "demo:story": "node scripts/story-demo.cjs",

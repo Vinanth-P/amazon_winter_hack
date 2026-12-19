@@ -4,7 +4,8 @@ import { Emblem } from "./art";
 import { type Place } from "./model";
 import { hindi } from "./volunteer";
 
-export function RiderBar({page, hi, practice, display, active, controls, navigate, profile, history}: {
+export function RiderBar({page, hi, practice, city, display, active, controls, navigate, profile, history}: {
+  city: string;
   page: number; hi: boolean; practice: boolean; display: string; active: number;
   controls: ReactNode; navigate: (page: number) => void; profile: () => void; history: () => void;
 }) {
@@ -17,7 +18,7 @@ export function RiderBar({page, hi, practice, display, active, controls, navigat
   ];
   return <div className="riderBar">
     <button className="riderBrand" onClick={() => navigate(0)}><Emblem />
-      <span>Blanket Run<small>{practice ? hi ? "दिल्ली · अभ्यास" : "Delhi · Practice" : hi ? "दिल्ली · स्वयंसेवक" : "Delhi · Volunteer"}</small></span>
+      <span>Blanket Run<small>{city} · {practice ? hi ? "अभ्यास" : "Practice" : hi ? "स्वयंसेवक" : "Volunteer"}</small></span>
     </button>
     <div className="riderTabs" role="navigation" aria-label={label("Workspace")}>
       {tabs.map(({name, icon: Icon, id}) => (

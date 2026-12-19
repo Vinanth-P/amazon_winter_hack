@@ -111,6 +111,7 @@ export function Give({ id }: { id: string }) {
     retry = useRef({ key: "", op: "" }),
     lastRev = useRef<number | undefined>(undefined);
   const [all, setPoints] = useState<Place[] | null>(null),
+    [region, setRegion] = useState<Board["area"]>(),
     [offer, setOffer] = useState<Offer>(),
     [point, choose] = useState(""),
     [msg, tell] = useState(""),
@@ -148,6 +149,7 @@ export function Give({ id }: { id: string }) {
         if (!live) return;
         lastRev.current = board.rev;
         if (!("same" in board)) {
+          setRegion(board.area);
           setPoints(board.points);
           const active = (board as Board).points.filter((p) => !p.retired);
           choose((old) => entry?.point ?? (active.some((p) => p.id === old) ? old : active[0]?.id ?? ""));
@@ -185,7 +187,10 @@ export function Give({ id }: { id: string }) {
         );
         if (!res.ok) throw Error();
         const matches = await res.json();
-        if (!controller.signal.aborted) list(matches);
+        if (!controller.signal.aborted) {
+          list(matches);
+          if (!matches.length) locate("No matches. Try a landmark and city or a PIN code.");
+        }
       } catch {
         if (!controller.signal.aborted) locate("Address search unavailable. Choose a collection point.");
       }
@@ -195,9 +200,12 @@ export function Give({ id }: { id: string }) {
       clearTimeout(t);
     };
   }, [area, points.length]);
+  const locationRequest = useRef(0);
   function pick(spot: Spot) {
+    locationRequest.current++;
     const here = { ...spot, id: "", name: "" };
     const p = [...points].sort((a, b) => dist(here, a) - dist(here, b))[0];
+    if (!p) return;
     choose(p.id);
     search("");
     locate(
@@ -213,9 +221,12 @@ export function Give({ id }: { id: string }) {
   function nearest() {
     if (!navigator.geolocation)
       return locate("Location unavailable. Pick a point below.");
+    const request = ++locationRequest.current;
+    search("");
     locate("Finding the nearest point…");
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (request !== locationRequest.current) return;
         const here = {
           lat: coords.latitude,
           lng: coords.longitude,
@@ -231,7 +242,9 @@ export function Give({ id }: { id: string }) {
             " km straight line",
         );
       },
-      () => locate("Location unavailable. Pick a point below."),
+      () => {
+        if (request === locationRequest.current) locate("Location unavailable. Search for your area or select a point.");
+      },
       { timeout: 9000 },
     );
   }
@@ -284,7 +297,7 @@ export function Give({ id }: { id: string }) {
       </div>
       <main className="give">
         <div>
-          <div className="eyebrow">Delhi · Donor drop-off</div>
+          <div className="eyebrow">{region && region.name + " · "}Donor drop-off</div>
           <h1>
             {id ? offer?.state || "Your offer" : "Give a blanket or jacket"}
           </h1>
@@ -381,7 +394,12 @@ export function Give({ id }: { id: string }) {
                 <select
                   required
                   value={point}
-                  onChange={(e) => choose(e.target.value)}
+                  onChange={(e) => {
+                    locationRequest.current++;
+                    locate("");
+                    search("");
+                    choose(e.target.value);
+                  }}
                 >
                   {points.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -406,8 +424,12 @@ export function Give({ id }: { id: string }) {
                   value={area}
                   maxLength={80}
                   autoComplete="off"
-                  placeholder="Lajpat Nagar"
-                  onChange={(e) => search(e.target.value)}
+                  placeholder="Locality, city or PIN code"
+                  onChange={(e) => {
+                    locationRequest.current++;
+                    locate("");
+                    search(e.target.value);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter") return;
                     e.preventDefault();
@@ -423,7 +445,7 @@ export function Give({ id }: { id: string }) {
                   onClick={() => pick(x)}
                 >
                   <MapPin />
-                  {x.title}
+                  {x.address || x.title}
                 </button>
               ))}
               {near && <small role="status">{near}</small>}

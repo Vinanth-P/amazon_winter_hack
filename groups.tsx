@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CirclePlus, HandHeart, House, MapPin, QrCode, Users } from "lucide-react";
 import type { Member } from "./model";
 import { Brand } from "./parts";
+import { AreaPicker, readArea } from "./AreaPicker";
 import { idToken } from "./session";
 import { api, baseApi, groupId, groupUrl } from "./scope";
 import "./groups.css";
 
-type Membership = Pick<Member, "role" | "status" | "owner"> & { id: string; name: string };
+type Membership = Pick<Member, "role" | "status" | "owner" | "area"> & { id: string; name: string };
 type Invitation = { code: string; expiresAt: number };
 const choices = [
   ["createGroup", "Start a relief group", CirclePlus],
@@ -72,7 +73,10 @@ export function GuestStart({ action, signedIn, groups }: {
       {groups ? <>
         <h2>Choose a relief group</h2>
         {groups.length === 0 && <p>You have no groups yet. Ask a local relief team for its link below.</p>}
-        {groups.map(g => <a key={g.id} className="panel groupRow" href={groupUrl(g.id, action)}><strong>{g.name}</strong><ArrowRight /></a>)}
+        {groups.map(g => <a key={g.id} className="panel groupRow" href={groupUrl(g.id, action)}>
+          <span><strong>{g.name}</strong>{g.area && <small>{g.area.name} · {g.area.radiusKm} km</small>}</span>
+          <ArrowRight />
+        </a>)}
         <a className="link" href="?groups">Start or join a group</a>
       </> : <a className="primary" href={"?groups&for=" + action}>
         {signedIn ? "Choose my group" : "Sign in to choose a group"} <ArrowRight />
@@ -101,7 +105,7 @@ export function GuestStart({ action, signedIn, groups }: {
 
 export function GroupPicker({ signOut }: { signOut: () => void }) {
   const [choice, choose] = useState(groupChoice);
-  const retry = useRef<{ name: string; op: string } | null>(null);
+  const retry = useRef<{ signature: string; op: string } | null>(null);
   const [groups, setGroups] = useState<Membership[]>();
   const action = new URLSearchParams(location.search).get("for");
   const [loadError, setLoadError] = useState("");
@@ -120,11 +124,13 @@ export function GroupPicker({ signOut }: { signOut: () => void }) {
     setError("");
     try {
       const name = String(data.get("name") ?? "").trim();
-      if (create && retry.current?.name !== name) retry.current = { name, op: crypto.randomUUID() };
+      const area = create ? readArea(data) : undefined;
+      const signature = JSON.stringify({ name, area });
+      if (create && retry.current?.signature !== signature) retry.current = { signature, op: crypto.randomUUID() };
       const result = await request<{ id: string }>(
         baseApi + (create ? "/groups" : "/groups/join"),
         create
-          ? retry.current!
+          ? { name, area, op: retry.current!.op }
           : {
               code: code.trim(),
               role: shelter ? "Shelter" : "Volunteer",
@@ -158,6 +164,7 @@ export function GroupPicker({ signOut }: { signOut: () => void }) {
             <small>
               {g.owner ? "Owner" : g.role} · {g.status}
             </small>
+            {g.area && <small>{g.area.name} · {g.area.radiusKm} km</small>}
           </span>
           <ArrowRight />
         </a>
@@ -186,6 +193,10 @@ export function GroupPicker({ signOut }: { signOut: () => void }) {
                     Group name
                     <input name="name" maxLength={80} required placeholder="NSS Winter Relief Drive" />
                   </label>
+                  <div>
+                    <h3>Operating area <small>Optional</small></h3>
+                    <AreaPicker />
+                  </div>
                 </>
               ) : (
                 <>
@@ -229,6 +240,7 @@ export function GroupPicker({ signOut }: { signOut: () => void }) {
 }
 
 export function GroupAdmin({ me, members }: { me: Member; members: Member[] }) {
+  const [editingArea, editArea] = useState(false);
   const [hours, setHours] = useState(24);
   const [invite, setInvite] = useState<Invitation | null>(null);
   const [qr, setQr] = useState("");
@@ -277,6 +289,29 @@ export function GroupAdmin({ me, members }: { me: Member; members: Member[] }) {
   return (
     <section className="panel groupBox">
       <h2>{me.groupName} · Unlisted</h2>
+      <fieldset className="areaSettings" disabled={busy}>
+        {me.area && <strong>{me.area.name} · {me.area.radiusKm} km radius</strong>}
+        {editingArea ? <form onSubmit={e => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          run(async () => {
+            const area = readArea(data);
+            if (!area) throw Error("Choose a location before saving.");
+            await request(api + "/area", { area });
+            location.reload();
+          });
+        }}>
+          <AreaPicker current={me.area} />
+          <div className="groupActions">
+            <button className="primary">Save area</button>
+            <button type="button" onClick={() => { editArea(false); setError(""); }}>Cancel</button>
+          </div>
+          {error && <p role="alert" className="error">{error}</p>}
+        </form> :
+        <button type="button" className="secondary" onClick={() => { editArea(true); setError(""); }}>
+          <MapPin /> {me.area ? "Change operating area" : "Set operating area"}
+        </button>}
+      </fieldset>
       <p>Share a private invitation with volunteers or shelter staff. You’ll review each request here.</p>
       <fieldset disabled={busy}>
         <div className="groupActions">
@@ -384,7 +419,7 @@ export function GroupAdmin({ me, members }: { me: Member; members: Member[] }) {
           ))}
       </fieldset>
       {notice && <p role="status">{notice}</p>}
-      {error && (
+      {error && !editingArea && (
         <p role="alert" className="error">
           {error}
         </p>

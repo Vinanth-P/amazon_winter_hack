@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, ChevronRight, Clock3, Heart, MapPin, Plus, UserCheck, Warehouse } from "lucide-react";
-import type { Suggestion } from "./location";
-import type { Member, Place } from "./model";
+import { Check, ChevronRight, Clock3, Heart, LocateFixed, MapPin, Plus, UserCheck, Warehouse } from "lucide-react";
+import type { Point, Spot, Suggestion } from "./location";
+import type { Member, Place, ServiceArea } from "./model";
+import { MiniMap } from "./street";
 import type { Review } from "./people";
 import "./places.css";
 
-import { api } from "./scope";
+import { api, baseApi } from "./scope";
 const kinds = {
   point: {
     title: "Collection points",
@@ -23,15 +24,17 @@ const kinds = {
 type Kind = keyof typeof kinds;
 type Editor = { kind: Kind; id?: string };
 type Props = {
+  area?: Pick<ServiceArea, "name" | "radiusKm">;
   points: Place[];
   sites: Place[];
   setup: boolean;
   members: Member[] | null;
   review: Review;
-  save: (path: string, data: Record<string, string>, fail: (message: string) => void) => Promise<boolean | void>;
+  save: (path: string, data: Record<string, string | Point>, fail: (message: string) => void) => Promise<boolean | void>;
 };
 
 export function Address({ choose, prefix = "place" }: { choose: (place: Suggestion) => void; prefix?: string }) {
+  const nationwide = prefix === "area";
   const [query, search] = useState("");
   const [results, show] = useState<Suggestion[]>([]);
   const [status, tell] = useState("");
@@ -39,14 +42,14 @@ export function Address({ choose, prefix = "place" }: { choose: (place: Suggesti
     const q = query.trim();
     show([]);
     if (q.length < 3) {
-      tell("Type at least 3 characters to search near Delhi.");
+      tell("Enter at least 3 characters. Include the city to narrow your search.");
       return;
     }
     tell("Searching…");
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(api + "/places/suggest?" + new URLSearchParams({ q }), {
+        const res = await fetch((nationwide ? baseApi : api) + "/places/suggest?" + new URLSearchParams({ q }), {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         });
         if (!res.ok) throw Error();
@@ -62,13 +65,16 @@ export function Address({ choose, prefix = "place" }: { choose: (place: Suggesti
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [query, nationwide]);
   return (
     <div>
       <label>
-        Search address
-        <input type="search" data-testid={prefix + "-address"} autoComplete="off" maxLength={80} placeholder="Street, landmark or postcode"
-          value={query} onChange={(e) => search(e.target.value)}
+        {nationwide ? "City or address" : "Search address"}
+        <input type="search" data-testid={prefix + "-address"} autoComplete="off" maxLength={80} placeholder="City, landmark or PIN code"
+          value={query} onChange={(e) => {
+            e.currentTarget.setCustomValidity(nationwide && e.target.value.trim() ? "Choose a search result or clear this field." : "");
+            search(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -76,6 +82,7 @@ export function Address({ choose, prefix = "place" }: { choose: (place: Suggesti
             }
             if (e.key === "Escape" && query) {
               e.stopPropagation();
+              e.currentTarget.setCustomValidity("");
               search("");
             }
           }} />
@@ -93,6 +100,53 @@ export function Address({ choose, prefix = "place" }: { choose: (place: Suggesti
       )}
     </div>
   );
+}
+
+type Selection = Suggestion | (Spot & { accuracy: number });
+
+function PlaceLocation({ choose }: { choose: (place: Selection) => void }) {
+  const [finding, setFinding] = useState(false);
+  const [error, fail] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  function locate() {
+    if (!navigator.geolocation) return fail("GPS is unavailable. Search for the address instead.");
+    const controller = new AbortController();
+    pending.current = controller;
+    setFinding(true);
+    fail("");
+    function unavailable(message: string) {
+      if (controller.signal.aborted) return;
+      setFinding(false);
+      fail(message);
+    }
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      if (controller.signal.aborted) return;
+      if (coords.accuracy > 75)
+        return unavailable("GPS is too imprecise. Try outdoors or search for the address.");
+      const lat = coords.latitude, lng = coords.longitude;
+      try {
+        const res = await fetch(api + "/places/reverse?" + new URLSearchParams({ at: [lat, lng].join(",") }), {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+        });
+        if (!res.ok) throw Error();
+        const spot: Spot | null = await res.json();
+        if (!spot) throw Error();
+        if (!controller.signal.aborted) choose({ ...spot, lat, lng, accuracy: Math.ceil(coords.accuracy) });
+      } catch {
+        unavailable("Couldn’t confirm this location in India. Search for the address instead.");
+      }
+    }, () => unavailable("Allow location access or search for the address below."),
+    { enableHighAccuracy: true, timeout: 10000 });
+  }
+  return <>
+    <button type="button" className="secondary" data-testid="place-locate" onClick={locate} disabled={finding}>
+      <LocateFixed />{finding ? "Finding your position…" : "Use my current location"}
+    </button>
+    <small>Use GPS only at the site. Amazon Location checks the address. Saving shares the pin with anyone who has the group link.</small>
+    {error && <small role="alert" className="error">{error}</small>}
+    <Address choose={choose} />
+  </>;
 }
 
 function Staff({ place, members, review, sites }: Pick<Props, "members" | "review" | "sites"> & { place: Place }) {
@@ -146,7 +200,7 @@ function PlaceEditor({ kind, place, setup, save, members, review, sites, close }
   place?: Place;
   close: () => void;
 }) {
-  const [address, choose] = useState<Suggestion>();
+  const [address, choose] = useState<Selection>();
   const [problem, fail] = useState("");
   const [retiring, confirm] = useState(false);
   const name = useRef<HTMLInputElement>(null);
@@ -160,7 +214,10 @@ function PlaceEditor({ kind, place, setup, save, members, review, sites, close }
     if (place) {
       if (await save("/places/" + place.id + "/edit", details, fail)) close();
     } else if (address) {
-      if (await save("/places", { ...details, kind, placeId: address.placeId }, fail)) close();
+      const location: Record<string, string | Point> = "placeId" in address
+        ? { placeId: address.placeId }
+        : { gps: { lat: address.lat, lng: address.lng } };
+      if (await save("/places", { ...details, kind, ...location }, fail)) close();
     } else fail("Choose an address from the search results.");
   }
   return (
@@ -173,11 +230,16 @@ function PlaceEditor({ kind, place, setup, save, members, review, sites, close }
       {!place && <p>{intro}</p>}
       <form onSubmit={submit} className="fieldStack">
         {!place && (address ? (
-          <div className="chosenAddress">
-            <MapPin /><span>{address.address || address.title}</span>
-            <button type="button" className="link" onClick={() => choose(undefined)}>Change</button>
-          </div>
-        ) : <Address choose={(p) => { choose(p); fail(""); name.current?.focus(); }} />)}
+          <>
+            <div className="chosenAddress">
+              <MapPin /><span>{address.address || address.title}
+                {"accuracy" in address && <small>GPS accuracy ±{address.accuracy} m</small>}
+              </span>
+              <button type="button" className="link" onClick={() => { choose(undefined); fail(""); }}>Change</button>
+            </div>
+            <MiniMap points={[{ id: "", name: address.title, lat: address.lat, lng: address.lng }]} />
+          </>
+        ) : <PlaceLocation choose={(p) => { choose(p); fail(""); name.current?.focus(); }} />)}
         <label>
           Place name
           <input name="name" ref={name} defaultValue={place?.name} required maxLength={60} pattern=".*\S.*"
@@ -211,7 +273,7 @@ function PlaceEditor({ kind, place, setup, save, members, review, sites, close }
   );
 }
 
-export default function Places({ points, sites, setup, members, review, save }: Props) {
+export default function Places({ points, sites, setup, members, review, save, area }: Props) {
   const [editor, edit] = useState<Editor>();
   const groups = { point: points, shelter: sites };
   const form: Editor | undefined = setup ? { kind: points.length ? "shelter" : "point" } : editor;
@@ -222,6 +284,7 @@ export default function Places({ points, sites, setup, members, review, save }: 
       <div className="title">
         <div>
           <h1>{setup ? "Set up your places" : "Places"}</h1>
+          {area && <p>{area.name} · {area.radiusKm} km service radius</p>}
           <p>{setup ? "Add a collection point and a shelter to start taking donations and requests."
             : "Manage opening hours and link staff to their shelters."}</p>
         </div>
