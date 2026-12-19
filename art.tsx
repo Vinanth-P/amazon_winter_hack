@@ -1,11 +1,8 @@
 // Original vector artwork for the Delhi network.
+import logo from "./logo.svg?inline";
+
 export function Emblem() {
-  return (
-    <svg className="emblem" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      <path d="M5 9 18 3l13 6-13 6z" fill="currentColor"/>
-      <path d="M5 9q-5 4 0 8l13 6 13-6q4-4 0-8M5 17q-5 4 0 8l13 6 13-6q4-4 0-8"/>
-    </svg>
-  );
+  return <img className="emblem" src={logo} alt="" aria-hidden="true" width="52" height="52" />;
 }
 export function Skyline() {
   return (

@@ -12,7 +12,7 @@
   padding:0 var(--inset);justify-content:space-between;background:var(--paper);border-bottom:1px solid var(--line);
 }
 .riderBrand {gap:10px;text-align:left;white-space:nowrap;font:720 21px/1.15 "Instrument Sans Variable",sans-serif;letter-spacing:-.04em}
-.riderBrand svg {width:38px;height:38px}
+.riderBrand .emblem {width:48px;height:48px}
 .riderBrand small {font:500 12px/1.3 "Inter Variable",sans-serif;display:block;letter-spacing:0;margin-top:3px}
 .riderControls {gap:4px}
 .riderControls button {min-height:44px;min-width:42px;padding:0;border:none}
@@ -154,7 +154,7 @@
   .rider {--bar:62px;--inset:16px;--dock:calc(65px + env(safe-area-inset-bottom))}
   .riderBar {padding:0 12px}
   .riderBrand {gap:6px;font-size:17px}
-  .riderBrand svg {height:30px;width:30px}
+  .riderBrand .emblem {height:42px;width:42px}
   .riderBrand small {font-size:11px}
   .riderControls {gap:0}
   .riderControls button {min-width:36px}
@@ -242,7 +242,10 @@
   .rideLayout.running .rideSheet {transition:none}
 }
 @media(max-width:355px) {
-  .riderBrand svg {display:none}
+  .riderBrand {font-size:15px;gap:4px}
+  .riderBrand .emblem {width:34px;height:34px}
+  .riderControls button {min-width:31px}
+  .riderControls .volLanguage {margin-inline:2px}
   .riderTabs button {font-size:10px}
   .offerLinks a,.offerLinks button {font-size:12px;gap:4px}
 }

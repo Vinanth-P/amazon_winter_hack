@@ -21,7 +21,7 @@
   background: var(--paper);
   padding-block: 20px;
 }
-.front section[id] {scroll-margin-top: 82px}
+.front section[id] {scroll-margin-top: 96px}
 .front .landBrand {font-size:23px;font-weight:720}
 .front .landNav {gap:13px}
 .front .landNav a {font-size:14px;color:var(--ink)}
@@ -158,10 +158,10 @@
   .receiptDemo {grid-template-columns:1fr;justify-items:center;padding-block:54px;gap:44px}
 }
 @media(max-width:760px) {
-  .front section[id] {scroll-margin-top: 66px}
+  .front section[id] {scroll-margin-top: 72px}
   .front .landBar {gap:6px;padding-block:12px}
   .front .landBrand {font-size:18px;gap:5px}
-  .front .landBrand svg {width:28px}
+  .front .landBrand .emblem {width:42px;height:42px}
   .front .landNav .primary {padding-inline:15px}
   .donorLink {display:inline-flex;margin-top:20px;color:var(--accent)}
   .donorLink svg {width:16px}

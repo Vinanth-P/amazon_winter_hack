@@ -147,9 +147,9 @@ header {
   color: var(--ink);
   letter-spacing: -0.04em;
 }
-.brand svg {
-  width: 39px;
-  height: 39px;
+.brand .emblem {
+  width: 46px;
+  height: 46px;
 }
 nav {
   padding: 10px 14px;
@@ -1094,8 +1094,9 @@ footer {
     font-size: 17px;
     gap: 7px;
   }
-  .brand svg {
-    width: 31px;
+  .brand .emblem {
+    width: 36px;
+    height: 36px;
   }
   nav {
     padding: 8px 10px;
@@ -1178,8 +1179,9 @@ footer {
   .brand {
     padding: 0;
   }
-  .brand svg {
-    width: 33px;
+  .brand .emblem {
+    width: 42px;
+    height: 42px;
   }
   .dashboard {
     grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
@@ -1286,8 +1288,9 @@ footer {
     font-size: 18px;
     gap: 6px;
   }
-  .brand svg {
-    width: 30px;
+  .brand .emblem {
+    width: 40px;
+    height: 40px;
   }
   .title {
     flex-wrap: wrap;
@@ -2012,9 +2015,9 @@ footer {
     sans-serif;
   margin-bottom: 30px;
 }
-.trialBrand svg {
-  width: 40px;
-  height: 40px;
+.trialBrand .emblem {
+  width: 50px;
+  height: 50px;
 }
 .trialBrand .pill {
   margin-left: auto;
@@ -2168,9 +2171,9 @@ footer {
   letter-spacing: -0.04em;
   color: var(--ink);
 }
-.landBrand svg {
-  width: 34px;
-  height: 34px;
+.landBrand .emblem {
+  width: 52px;
+  height: 52px;
 }
 /* Undo the app's rail and phone tab-bar rules for nav. */
 .landNav {

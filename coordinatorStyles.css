@@ -60,7 +60,7 @@
 }
 .cs-menu {gap:24px}
 .cs-logo {font:750 23px/1 "Instrument Sans Variable",sans-serif;letter-spacing:-.055em;white-space:nowrap}
-.cs-logo svg {width:32px;height:32px;stroke-width:2.7}
+.cs-logo .emblem {width:40px;height:40px}
 .cs-tabs button {min-height:42px;font-weight:540;color:var(--muted);padding:0 16px;border-radius:8px;gap:12px}
 .cs-tabs button:hover,.cs-tabs button[aria-current] {background:var(--tint);color:var(--accent)}
 .cs-tabs span,.cs-head h2 span {font:600 12px "Inter Variable",sans-serif;background:var(--tint);color:var(--accent);border-radius:7px;padding:3px 7px;letter-spacing:0}
@@ -157,7 +157,6 @@
 .cs-field .cs-menu {flex-direction:column;align-items:stretch;gap:0;background:var(--rail-bg);color:#fffaf0;--muted:#ccd9ce;--accent:#fff9e8;--tint:#34594a;position:sticky;top:56px;height:calc(100dvh - 56px)}
 .cs-mini .cs-field .cs-menu {height:auto;position:static}
 .cs-field .cs-logo {padding:32px 22px;gap:9px}
-.cs-field .cs-logo svg {color:#e6bc78}
 .cs-field .cs-tabs {flex-direction:column;align-items:stretch;gap:6px;padding:16px;margin-bottom:auto}
 .cs-field .cs-tabs button {justify-content:start;min-height:46px}
 .cs-field .cs-tabs button[aria-current] svg {color:#efc386}
@@ -189,7 +188,6 @@
   --hub:#ffbb43;--home:#abd8b5;
 }
 .cs-night .cs-menu,.cs-kind .cs-menu {padding:0 clamp(24px,3cqw,64px);background:var(--surface);border-bottom:1px solid var(--line);height:72px}
-.cs-night .cs-logo svg {color:var(--accent)}
 .cs-night .cs-tabs {margin:0 auto 0 3cqw;height:100%;gap:5px}
 .cs-night .cs-tabs button {border-radius:0;height:100%;border-bottom:2px solid transparent;gap:8px;font-size:13px}
 .cs-night .cs-tabs button[aria-current] {border-color:var(--accent);background:transparent}
@@ -244,7 +242,6 @@
 }
 .cs-kind .cs-main {max-width:1500px}
 .cs-kind .cs-logo {font-family:var(--title);font-weight:850;font-size:24px}
-.cs-kind .cs-logo svg {color:var(--accent);transform:rotate(-10deg)}
 .cs-kind .cs-menu {border:none;height:80px;gap:18px}
 .cs-kind .cs-tabs {margin:auto;gap:8px}
 .cs-kind .cs-tabs button {border-radius:30px;padding:0 20px;gap:7px;font-weight:720;color:var(--ink)}

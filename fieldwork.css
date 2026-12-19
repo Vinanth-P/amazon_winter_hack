@@ -39,7 +39,9 @@ h2 {
   letter-spacing: -0.04em;
 }
 .emblem {
-  color: var(--accent);
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
 }
 .panel {
   border-radius: var(--radius);
@@ -120,10 +122,6 @@ h2 .count {
 .riderBar {
   border-color: var(--forest-line);
 }
-.regularWorkspace > header .emblem,
-.riderBar .emblem {
-  color: var(--gold);
-}
 .regularWorkspace nav .chosen {
   background: var(--forest-selection);
   color: var(--forest-ink);
@@ -160,9 +158,9 @@ h2 .count {
     justify-content: flex-start;
     padding: 28px 18px;
   }
-  .regularWorkspace header .brand svg {
-    width: 34px;
-    height: 34px;
+  .regularWorkspace header .brand .emblem {
+    width: 46px;
+    height: 46px;
   }
   .regularWorkspace header nav {
     padding: 12px 14px;
@@ -440,11 +438,14 @@ h2 .count {
 }
 [data-theme="night"] .mapView {
   --route: #b8d3a4;
-  --link: #edc387;
+  --link: #985a24;
   --casing: #24382c;
 }
 .mapView .mapCanvas canvas {
   filter: saturate(0.78) sepia(0.1);
+}
+[data-theme="night"] .mapView .mapCanvas canvas {
+  filter: brightness(1.72) saturate(0.85) sepia(0.08);
 }
 .mapView .pin {
   border-color: #fffaf0;
@@ -824,5 +825,21 @@ h2 .count {
   }
   .dashboard .dispatchPriority {
     padding-block: 11px;
+  }
+}
+
+@media (min-width: 925px) and (max-width: 1050px) {
+  .regularWorkspace header .brand {
+    padding-inline: 12px;
+  }
+  .regularWorkspace header .brand .emblem {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 355px) {
+  .regularWorkspace header .brand .emblem {
+    width: 34px;
+    height: 34px;
   }
 }

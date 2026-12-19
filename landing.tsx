@@ -136,8 +136,8 @@ export function Landing({
       <div className="landBar" role="banner" inert={open}>
         <Brand />
         <nav className="landNav" aria-label="Blanket Run">
-          <a href="#how">How it works</a>
           <a href="#track">Track a donation</a>
+          <a href="#how">How it works</a>
           <a href="?practice">Practice</a>
           {theme}
           <button className="primary" type="button" onClick={() => setOpen(true)}>

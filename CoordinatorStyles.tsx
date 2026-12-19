@@ -33,7 +33,7 @@ import {
 import { counts, get, incoming, items, seed, sum, type Board } from "./model";
 import { MapView } from "./street";
 import type { Keys } from "./map-view";
-import { Drawing, Skyline } from "./art";
+import { Drawing, Emblem, Skyline } from "./art";
 import "@fontsource-variable/manrope";
 import "./coordinatorStyles.css";
 
@@ -376,18 +376,7 @@ function Dashboard({
       <div className={"cs-board cs-" + design}>
         <div className="cs-menu">
           <div className="cs-logo">
-            <svg
-              viewBox="0 0 36 36"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.8"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M5 9 18 3l13 6-13 6z" fill="currentColor" />
-              <path d="M5 9q-5 4 0 8l13 6 13-6q4-4 0-8M5 17q-5 4 0 8l13 6 13-6q4-4 0-8" />
-            </svg>
+            <Emblem />
             Blanket Run
           </div>
           <div

@@ -29,6 +29,7 @@ writeFileSync(
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; img-src data:; font-src data:; object-src 'none'; base-uri 'none'">
 <title>Blanket Run · Practice</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${readFileSync("logo.svg").toString("base64")}">
 <style>${css}</style></head><body><div id="root"></div>
 <script>${script}</script></body></html>`,
 );
