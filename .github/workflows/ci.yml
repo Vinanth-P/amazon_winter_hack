@@ -38,6 +38,7 @@ jobs:
             sleep 1
           done
           npm run test:groups
+          npm run test:india
           npm run test:field
           npm run test:gps
           npm run test:b4
