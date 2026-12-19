@@ -12,7 +12,7 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { get, seed, sum, type Board, type Bundle, type People } from "./model";
+import { droppedAt, get, seed, sum, type Board, type Bundle, type People } from "./model";
 import { apply, expire, check } from "./engine";
 import { family, findByCode, normalizeCode, trackingCode } from "./journey";
 import {
@@ -27,7 +27,7 @@ import {
   review,
   type Identity,
 } from "./auth";
-import { point, reverse, route, suggest } from "./location";
+import { point, reverse, route, storedPosition, suggest, type Point } from "./location";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
 const client = new DynamoDBClient(
@@ -62,6 +62,8 @@ export const read = async (pk: string) =>
     )
   ).Item;
 function initialBoard(): Board {
+  if (process.env.SEED === "empty")
+    return { points: [], sites: [], bundles: [], needs: [], runs: [], events: [], rev: 0 };
   const s = seed();
   return process.env.SEED === "places"
     ? { ...s, bundles: [], runs: [], events: [], rev: 0 }
@@ -77,7 +79,7 @@ export function familySlice(
   const sites = s.sites.filter(
     (site) =>
       needs.some((n) => n.site === site.id) ||
-      runs.some((r) => r.drops.some((d) => d.name === site.name)),
+      runs.some((r) => r.drops.some((d) => droppedAt(d, site))),
   );
   return {
     points,
@@ -159,6 +161,7 @@ export async function dispatch(
     signature = createHash("sha256")
       .update(JSON.stringify([path, x]))
       .digest("hex");
+  let position: Point | undefined;
   for (let i = 0; i < 30; i++) {
     let snapshot = await read("board");
     if (!snapshot) {
@@ -189,8 +192,12 @@ export async function dispatch(
     if (!cleanup && board) return s;
     if (!cleanup) {
       if (path === "/reset") {
-        check(local && x.role === "Coordinator");
+        check(local && process.env.SEED !== "empty" && x.role === "Coordinator");
         s = seed();
+      } else if (path === "/places") {
+        check(x.role === "Coordinator", "Switch to Coordinator");
+        position ??= await storedPosition(x.placeId);
+        apply(s, path, { ...x, ...position }, time, crew);
       } else apply(s, path, x, time, crew);
     }
     s.events = s.events.slice(0, 60);
@@ -261,29 +268,47 @@ let cache: { data: People; v: number; at: number } | undefined;
  * Applies `change` to the one `people` item, conditional on its version and
  * retried on a concurrent write. `change` returns null when nothing changes.
  */
-export async function updatePeople(change: (p: People) => People | null) {
+export async function updatePeople(change: (p: People) => People | null, boardRev?: number) {
   for (let i = 0; i < 30; i++) {
     const row = await read("people"),
       v: number = row?.v ?? 0,
       data: People = row?.data ?? {},
       next = change(data);
     if (!next) return (cache = { data, v, at: Date.now() });
+    const put = {
+      TableName,
+      Item: { pk: "people", v: v + 1, data: next },
+      ...(v
+        ? {
+            ConditionExpression: "#v = :v",
+            ExpressionAttributeNames: { "#v": "v" },
+            ExpressionAttributeValues: { ":v": v },
+          }
+        : { ConditionExpression: "attribute_not_exists(pk)" }),
+    };
     try {
-      await db.send(
-        new PutCommand({
-          TableName,
-          Item: { pk: "people", v: v + 1, data: next },
-          ...(v
-            ? {
-                ConditionExpression: "#v = :v",
-                ExpressionAttributeNames: { "#v": "v" },
-                ExpressionAttributeValues: { ":v": v },
-              }
-            : { ConditionExpression: "attribute_not_exists(pk)" }),
-        }),
-      );
+      if (boardRev === undefined) await db.send(new PutCommand(put));
+      else
+        await db.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              { Put: put },
+              {
+                ConditionCheck: {
+                  TableName,
+                  Key: { pk: "board" },
+                  ConditionExpression: "#d.rev = :r",
+                  ExpressionAttributeNames: { "#d": "data" },
+                  ExpressionAttributeValues: { ":r": boardRev },
+                },
+              },
+            ],
+          }),
+        );
       return (cache = { data: next, v: v + 1, at: Date.now() });
     } catch (e: any) {
+      if (e.name === "TransactionCanceledException")
+        throw Error("This changed. Refresh and try again.");
       if (e.name !== "ConditionalCheckFailedException") throw e;
       await new Promise((r) => setTimeout(r, 10 + Math.random() * 60));
     }
@@ -424,9 +449,9 @@ export async function handler(event: any) {
           /^\/(offers|beacons)\/[\w-]+$/.test(path) ||
           (/^\/track\/[^/]*$/.test(path) && path.length <= 80)
         : method === "PATCH"
-          ? /^\/(points|requests)\/[\w-]+$/.test(path)
+          ? /^\/requests\/[\w-]+$/.test(path)
           : method === "POST" &&
-            /^\/(reset|people\/[\w-]+|points|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|team))$/.test(
+            /^\/(reset|people\/[\w-]+|places(\/[\w-]+\/(edit|retire))?|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|team))$/.test(
               path,
             ),
       "Invalid route",
@@ -447,13 +472,25 @@ export async function handler(event: any) {
     if (path.startsWith("/people")) {
       const { sub, me } = await signedIn(event.headers);
       lead(me);
-      const sites =
-        method === "POST"
-          ? ((await dispatch("/board")) as Board).sites.map((p) => p.id)
-          : [];
-      const { data, v } = await updatePeople((p) =>
-        method === "POST" ? review(p, sub, path.slice(8), x, sites) : null,
-      );
+      const board: Board | undefined =
+        method === "POST" && x.role === "Shelter" ? await dispatch("/board") : undefined;
+      const { data, v } = await updatePeople((p) => {
+        if (method === "GET") return null;
+        const target = path.slice(8),
+          sites = board?.sites.filter((s) => !s.retired).map((s) => s.id) ?? [],
+          next = review(p, sub, target, x, sites);
+        if (board && p[target].role === "Volunteer") {
+          const { name, status } = p[target];
+          check(
+            !board.runs.some((r) =>
+              r.left && (r.who === name || r.team?.partner === name) &&
+              (status === "approved" || get(board.bundles, r.b).state === "In transit")
+            ),
+            "This volunteer must finish their run first.",
+          );
+        }
+        return next;
+      }, board?.rev);
       return ok(
         method === "GET" && query.v === String(v)
           ? { v, same: true }
@@ -481,7 +518,7 @@ export async function handler(event: any) {
         return respond(503, { error: "Road route unavailable" });
       }
     }
-    if (path.startsWith("/places/")) {
+    if (method === "GET" && path.startsWith("/places/")) {
       const text = String(query.q ?? "").trim();
       if (path.endsWith("/suggest"))
         check(text.length >= 3 && text.length <= 80, "Type at least 3 letters");
@@ -494,6 +531,11 @@ export async function handler(event: any) {
         console.error(e);
         return respond(503, { error: "Address search unavailable" });
       }
+    }
+    if (path.startsWith("/places")) {
+      const { me } = await signedIn(event.headers);
+      lead(me);
+      return ok(await dispatch(path, { ...x, ...identity(me) }));
     }
     if (path.startsWith("/beacons/")) {
       const id = path.split("/")[2];

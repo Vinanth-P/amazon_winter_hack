@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { HandHeart, House, Route, Warehouse, X } from "lucide-react";
 import { Delivery } from "./Delivery";
 import { MapPin, CirclePlay, ArrowRight, Check, Search, Eye, EyeOff, Package, Truck, CircleCheck, ClipboardCheck, Layers } from "lucide-react";
-import { Brand, Journey, TrackForm, useThemeButton } from "./parts";
+import { Brand, demoBoard, Journey, TrackForm, useThemeButton } from "./parts";
 import { apply } from "./engine";
 import { quantityText, status, trackingCode } from "./journey";
 import {
@@ -167,7 +167,7 @@ export function Landing({
           <Delivery />
         </section>
         <section className="stockStrip" aria-label="Delhi inventory">
-          <div className="stockTitle" data-live={!!board}><strong>Delhi inventory</strong><span>{throttled ? "Busy, retrying" : board ? "Live demo" : "Data unavailable"}</span></div>
+          <div className="stockTitle" data-live={!!board}><strong>Delhi inventory</strong><span>{throttled ? "Busy, retrying" : board ? demoBoard ? "Live demo" : "Live" : "Data unavailable"}</span></div>
           {[
             {icon: Layers, label: "Donated", value: donated},
             {icon: Package, label: "Available", value: available},
@@ -316,7 +316,7 @@ export function Landing({
             The AWS Lambda handler saves each inventory change and its receipt
             in one DynamoDB transaction.{" "}
             {localSignIn ? "This demo uses a local stand-in for Amazon Cognito." : "Staff sign in with Amazon Cognito."}
-            {api === "/api" &&
+            {localSignIn &&
               " This demo runs the handler on this computer, with DynamoDB Local."}
           </p>
         </section>
@@ -324,7 +324,7 @@ export function Landing({
 
       <footer className="landFoot" inert={open}>
         <span>
-          Demo data. Collection points, shelters and volunteers are fictional.
+          {demoBoard ? "Demo data. Collection points, shelters and volunteers are fictional." : "Blanket Run · Delhi winter relief"}
         </span>
         <span className="footLinks">
           <a className="link" href="?compare">

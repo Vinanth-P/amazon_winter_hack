@@ -4,9 +4,11 @@ import {
   free,
   incoming,
   counts,
+  droppedAt,
   propose,
   pickupPlan,
   type Board,
+  type Place,
   type Run,
   type LogEntry,
 } from "./model";
@@ -18,6 +20,11 @@ export function check(
   msg = "This changed. Refresh and try again.",
 ) {
   if (!ok) throw new Error(msg);
+}
+function active(places: Place[], id: string) {
+  const place = get(places, id);
+  check(!place.retired, "This place has been retired.");
+  return place;
 }
 export function expire(s: Board, t: number) {
   let changed = false;
@@ -95,7 +102,7 @@ export function apply(
           id: op,
           item,
           q,
-          point: get(s.points, x.point).id,
+          point: active(s.points, x.point).id,
           due,
           state: "Pending",
         },
@@ -130,33 +137,66 @@ export function apply(
         o.state = action === "accept" ? "Accepted" : "Declined";
       }
     }
-  } else if (kind === "points") {
+  } else if (kind === "places") {
     coord();
-    check(
-      typeof x.name === "string" &&
-        x.name.trim().length > 0 &&
-        x.name.length < 50 &&
-        Math.abs(x.lat - 28.62) < 0.45 &&
-        Math.abs(x.lng - 77.21) < 0.45 &&
-        Number.isFinite(x.lat) &&
-        Number.isFinite(x.lng),
-      "Enter a name and coordinates near Delhi",
-    );
-    check(
-      ![...s.sites, ...s.points].some(
-        (p) => p.name === x.name.trim() && p.id !== id,
-      ),
-      "Location name already in use",
-    );
-    const point = { name: x.name.trim(), lat: x.lat, lng: x.lng, id: id || op };
-    if (id) Object.assign(get(s.points, id), point);
-    else s.points.push(point);
-    log(id ? "Point updated" : "Point added", point.name, "donation");
+    const all = [...s.sites, ...s.points];
+    if (action === "retire") {
+      const place = active(all, id);
+      check(
+        !s.offers?.some((o) => o.point === id && ["Pending", "Accepted"].includes(o.state)),
+        "Finish the open donation offers here first.",
+      );
+      check(
+        !s.bundles.some((b) => b.point === id && b.state !== "Closed"),
+        "Deliver the remaining stock and finish all pickups here first.",
+      );
+      check(
+        !s.runs.some((r) => r.left && (
+          Object.keys(r.alloc).some((n) => get(s.needs, n).site === id) ||
+          r.drops.some((d) => droppedAt(d, place))
+        )),
+        "Finish the active runs here first.",
+      );
+      check(!s.needs.some((n) => n.site === id && n.q), "Close open requests here first.");
+      place.retired = true;
+      log("Place retired", place.name, "place");
+    } else {
+      const name = typeof x.name === "string" ? x.name.trim() : "",
+        hours = typeof x.hours === "string" ? x.hours.trim() : "";
+      check(name && name.length <= 60, "Enter a name up to 60 characters.");
+      check(hours && hours.length <= 100, "Enter opening hours up to 100 characters.");
+      check(
+        !all.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase()),
+        "Location name already in use",
+      );
+      if (id) {
+        check(action === "edit");
+        const place = active(all, id);
+        for (const r of s.runs)
+          for (const d of r.drops)
+            if (!d.site && d.name === place.name) d.site = id;
+        Object.assign(place, { name, hours });
+      } else {
+        check(x.kind === "point" || x.kind === "shelter", "Choose a collection point or shelter.");
+        const { lat, lng } = x;
+        check(
+          Number.isFinite(lat) && Number.isFinite(lng) &&
+            Math.abs(lat - 28.62) < 0.45 && Math.abs(lng - 77.21) < 0.45,
+          "Choose an address near Delhi.",
+        );
+        const places = x.kind === "point" ? s.points : s.sites;
+        let key: string;
+        do key = x.kind[0] + crypto.randomUUID().slice(0, 8);
+        while (all.some((p) => p.id === key));
+        places.push({ id: key, name, hours, lat, lng });
+      }
+      log(id ? "Place updated" : "Place added", name, "place");
+    }
   } else if (kind === "donations") {
     coord();
     valid();
     check(q && items.includes(item), "Choose an item and positive quantity");
-    const p = get(s.points, x.point);
+    const p = active(s.points, x.point);
     s.bundles.unshift({
       id: op,
       q,
@@ -169,7 +209,7 @@ export function apply(
   } else if (kind === "requests") {
     valid();
     shelter(who);
-    const place = get(s.sites, who);
+    const place = active(s.sites, who);
     if (!id) {
       check(
         q &&
@@ -235,6 +275,7 @@ export function apply(
   } else if (kind === "bundles") {
     check(role === "Volunteer" && crew.includes(who));
     const b = get(s.bundles, id);
+    active(s.points, b.point);
     check(
       b.state === "Available",
       "Already claimed. Choose another pickup below.",
@@ -255,6 +296,7 @@ export function apply(
       );
     } else {
       const n = get(s.needs, x.need);
+      active(s.sites, n.site);
       check(
         n.item === b.item && n.q - incoming(s, n.id) >= b.q,
         "Request changed. Choose another match.",
@@ -455,7 +497,7 @@ export function apply(
         r.left -= amount;
         if (r.arrivedAtNeed === n.id) delete r.arrivedAtNeed;
         delete r.alloc[n.id];
-        r.drops.push({ name, q: amount, time });
+        r.drops.push({ site: n.site, name, q: amount, time });
         note(r, { what: "deliver", q: amount, at: name }, time);
         log(
           "Delivery confirmed",

@@ -9,8 +9,11 @@ import {
 } from "@aws-sdk/client-geo-routes";
 import {
   GeoPlacesClient,
+  GetPlaceCommand,
   SuggestCommand,
   ReverseGeocodeCommand,
+  type GetPlaceRequest,
+  type GetPlaceResponse,
   type SuggestResponse,
   type ReverseGeocodeResponse,
 } from "@aws-sdk/client-geo-places";
@@ -36,7 +39,8 @@ export type Route = {
   steps: Step[][];
 };
 export type Spot = { title: string; address: string; lat: number; lng: number };
-export type Op = "routes" | "optimize" | "suggest" | "reverse";
+export type Suggestion = Spot & { placeId: string };
+export type Op = "routes" | "optimize" | "suggest" | "reverse" | "getPlace";
 type Ask = (op: Op, input: any) => Promise<any>;
 
 const region = process.env.LOCATION_REGION || "ap-south-1";
@@ -55,19 +59,45 @@ export const amazon: Ask = async (op, input) => {
         ? await routes.send(new OptimizeWaypointsCommand(input))
         : op === "suggest"
           ? await places.send(new SuggestCommand(input))
-          : await places.send(new ReverseGeocodeCommand(input));
+          : op === "getPlace"
+            ? await places.send(new GetPlaceCommand(input))
+            : await places.send(new ReverseGeocodeCommand(input));
   return out;
 };
 
 const plain = (input: any) =>
   JSON.stringify({ ...input, DepartureTime: undefined });
+const fixturePlaces = [
+  { PlaceId: "fixture-karol", Title: "Karol Bagh", Position: [77.19, 28.651] },
+  { PlaceId: "fixture-paharganj", Title: "Paharganj", Position: [77.216, 28.644] },
+  { PlaceId: "fixture-sarai", Title: "Sarai Kale Khan", Position: [77.258, 28.589] },
+];
 export const recorded: Ask = async (op, input) => {
   const calls = recordings.calls as { op: Op; input: any; output: any }[];
+  if (op === "suggest") {
+    const q = input.QueryText.toLowerCase();
+    const matches = (title: string) =>
+      title.toLowerCase().includes(q) || q.includes(title.toLowerCase());
+    const sample = calls.find((c) => c.op === "suggest" && matches(c.input.QueryText));
+    if (sample) return sample.output;
+    return {
+      ResultItems: fixturePlaces
+        .filter((p) => matches(p.Title))
+        .map((p) => ({
+          Title: p.Title,
+          Place: { ...p, Address: { Label: p.Title + ", Delhi, India (fixture)" } },
+        })),
+    };
+  }
+  if (op === "getPlace") {
+    const fixture = fixturePlaces.find((p) => p.PlaceId === input.PlaceId);
+    if (fixture) return fixture;
+    const sample: SuggestResponse = calls.find((c) => c.op === "suggest")!.output;
+    return sample.ResultItems?.find((i) => i.Place?.PlaceId === input.PlaceId)?.Place ?? {};
+  }
   const hit =
     calls.find((c) => c.op === op && plain(c.input) === plain(input)) ??
-    (op === "suggest" || op === "reverse"
-      ? calls.find((c) => c.op === op)
-      : undefined);
+    (op === "reverse" ? calls.find((c) => c.op === op) : undefined);
   if (hit) return hit.output;
   if (op === "optimize")
     return { OptimizedWaypoints: input.Waypoints, ImpedingWaypoints: [] };
@@ -218,7 +248,7 @@ export function route(start: Point, stops: Point[], mode: Mode, keep = false) {
 const spot = (title = "", address = "", pos?: number[]): Spot | undefined =>
   pos && { title, address, lat: pos[1], lng: pos[0] };
 export function suggest(text: string) {
-  return cached<Spot[]>("suggest|" + text.toLowerCase(), async () => {
+  return cached<Suggestion[]>("suggest|" + text.toLowerCase(), async () => {
     const raw: SuggestResponse = await ask("suggest", {
       QueryText: text,
       MaxResults: 5,
@@ -227,10 +257,29 @@ export function suggest(text: string) {
       AdditionalFeatures: ["Core"],
       Language: "en",
     });
-    return (raw.ResultItems ?? []).flatMap(
-      (i) => spot(i.Title, i.Place?.Address?.Label, i.Place?.Position) ?? [],
-    );
+    return (raw.ResultItems ?? []).flatMap((i) => {
+      const placeId = i.Place?.PlaceId,
+        result = spot(i.Title, i.Place?.Address?.Label, i.Place?.Position);
+      return result && placeId ? [{ ...result, placeId }] : [];
+    });
   });
+}
+export async function storedPosition(placeId: string): Promise<Point> {
+  check(
+    typeof placeId === "string" && /^[\w-]{1,1024}$/.test(placeId),
+    "Choose an address from the suggestions.",
+  );
+  const raw: GetPlaceResponse = await ask("getPlace", {
+    PlaceId: placeId,
+    IntendedUse: "Storage",
+    Language: "en",
+  } satisfies GetPlaceRequest);
+  const [lng, lat] = raw.Position ?? [];
+  check(
+    raw.PlaceId === placeId && Number.isFinite(lat) && Number.isFinite(lng),
+    "Address unavailable. Choose another suggestion.",
+  );
+  return { lat, lng };
 }
 export function reverse(p: Point) {
   return cached<Spot | null>("reverse|" + at(p), async () => {

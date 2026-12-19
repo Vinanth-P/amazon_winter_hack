@@ -89,15 +89,17 @@ export function accessClaims(cfg: Cfg, sub: string, ttl = 3600) {
 }
 
 /** The demo accounts as approved members. Returns null when they already are. */
-export function seedDemo(people: People): People | null {
+export function seedDemo(people: People, empty = false): People | null {
   const next = { ...people };
   let changed = false;
   for (const a of accounts) {
     const sub = subOf(a.email),
       old = people[sub];
+    if (empty && old) continue;
     if (old?.status === "approved" && old.role === a.role && old.site === a.site && old.name === a.name)
       continue;
     next[sub] = { ...a, status: "approved", v: (old?.v ?? 0) + 1 };
+    if (empty) delete next[sub].site;
     changed = true;
   }
   return changed ? next : null;

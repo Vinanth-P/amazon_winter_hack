@@ -1,0 +1,195 @@
+.places {
+  max-width: 1080px;
+  overflow-wrap: anywhere;
+}
+.places.editing {
+  max-width: 590px;
+  margin-inline: auto;
+}
+.places .title {
+  margin: 24px 0 18px;
+}
+.places .title p {
+  max-width: 50ch;
+  margin-top: 7px;
+  white-space: normal;
+}
+.placeSteps,
+.placeSteps li,
+.placeRow,
+.placeRow small,
+.chosenAddress,
+.places h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.placeSteps {
+  margin-bottom: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.placeSteps li:first-child {
+  flex: 1;
+}
+.placeSteps li:first-child::after {
+  content: "";
+  flex: 1;
+  min-width: 20px;
+  border-top: 1px dashed var(--field);
+}
+.placeSteps span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--field);
+  font-family: "DM Mono", monospace;
+}
+.placeSteps li[aria-current] {
+  color: var(--ink);
+}
+.placeSteps [aria-current] span {
+  color: var(--on-action);
+  background: var(--action);
+  border-color: var(--action);
+}
+.placeSteps li:first-child:not([aria-current]) span,
+.placeStaff p svg,
+.chosenAddress svg {
+  color: var(--success);
+  border-color: currentColor;
+}
+.placeEditor,
+.placeGroups section {
+  padding: clamp(17px, 3vw, 26px);
+}
+.places h2 svg {
+  width: 23px;
+  height: 23px;
+  color: var(--accent);
+}
+.places p {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.places h2 + p {
+  margin-top: 8px;
+}
+.placeGroups {
+  display: grid;
+  align-items: start;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+}
+.placeGroups h2 {
+  margin-bottom: 12px;
+}
+.placeRow {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 62px;
+  padding: 14px 0;
+  text-align: left;
+  border-top: 1px solid var(--line);
+}
+.placeRow:hover b {
+  color: var(--accent);
+}
+.placeRow .link {
+  gap: 3px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.placeRow small {
+  font-weight: 450;
+  margin-top: 5px;
+}
+.placeRow small svg {
+  width: 15px;
+}
+.placeGroups .secondary {
+  color: var(--accent);
+  width: 100%;
+  margin-top: 10px;
+}
+.placeEditor form {
+  margin-top: 18px;
+}
+.placeEditor label {
+  margin: 0;
+  font-size: 13px;
+}
+.placeEditor .fieldStack :is(input, select) {
+  margin-top: 0;
+  font-size: 16px;
+}
+.placeEditor small[role="status"] {
+  margin-top: 6px;
+}
+.placeEditor .actions {
+  flex-wrap: wrap;
+}
+.placeEditor .primary {
+  flex: 1;
+}
+.placeEditor button:disabled {
+  cursor: default;
+}
+.placeResults {
+  display: grid;
+  gap: 2px;
+  max-height: min(32vh, 270px);
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid var(--field);
+}
+.placeResults button {
+  justify-content: start;
+  padding: 11px 12px;
+  min-height: 46px;
+  text-align: left;
+  background: var(--raised);
+}
+.placeResults button:hover,
+.placeResults button:focus-visible {
+  background: var(--selected);
+  outline-offset: -3px;
+}
+.placeResults svg {
+  color: var(--accent);
+}
+.placeResults small {
+  font-weight: 440;
+}
+.chosenAddress {
+  background: var(--raised);
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.chosenAddress button {
+  min-height: 40px;
+  margin-left: auto;
+}
+.placeStaff,
+.placeRetire {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 18px;
+}
+.placeStaff p svg {
+  display: inline;
+  margin-right: 4px;
+}
+.placeRetire > button,
+.placeRetire .actions button:last-child {
+  min-height: 44px;
+  color: var(--alert);
+}
+.placeRetire .actions {
+  margin-top: 12px;
+}

@@ -8,7 +8,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { dist, get, items, type Board, type Offer, type Place } from "./model";
-import { Brand, useThemeButton } from "./parts";
+import { Brand, demoBoard, useThemeButton } from "./parts";
 import { quantityText, trackingCode } from "./journey";
 import { directions } from "./roads";
 import { MiniMap } from "./street";
@@ -109,7 +109,7 @@ export function Give({ id }: { id: string }) {
   const theme = useThemeButton(),
     retry = useRef({ key: "", op: "" }),
     lastRev = useRef<number | undefined>(undefined);
-  const [points, setPoints] = useState<Place[]>([]),
+  const [all, setPoints] = useState<Place[] | null>(null),
     [offer, setOffer] = useState<Offer>(),
     [point, choose] = useState(""),
     [msg, tell] = useState(""),
@@ -118,6 +118,7 @@ export function Give({ id }: { id: string }) {
     [near, locate] = useState(""),
     [area, search] = useState(""),
     [spots, list] = useState<Spot[]>([]);
+  const points = all?.filter((p) => !p.retired) ?? [];
   useEffect(() => {
     let live = true;
     lastRev.current = undefined;
@@ -147,7 +148,8 @@ export function Give({ id }: { id: string }) {
         lastRev.current = board.rev;
         if (!("same" in board)) {
           setPoints(board.points);
-          choose((old) => entry?.point || old || board.points[0]?.id);
+          const active = (board as Board).points.filter((p) => !p.retired);
+          choose((old) => entry?.point ?? (active.some((p) => p.id === old) ? old : active[0]?.id ?? ""));
         } else if (entry?.point) {
           choose(entry.point);
         }
@@ -172,21 +174,26 @@ export function Give({ id }: { id: string }) {
   useEffect(() => {
     const q = area.trim();
     list([]);
-    if (q.length < 3) return;
+    if (q.length < 3 || !points.length) return;
+    const controller = new AbortController();
     const t = setTimeout(async () => {
       try {
         const res = await fetch(
           api + "/places/suggest?" + new URLSearchParams({ q }),
-          { signal: AbortSignal.timeout(6000) },
+          { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) },
         );
         if (!res.ok) throw Error();
-        list(await res.json());
+        const matches = await res.json();
+        if (!controller.signal.aborted) list(matches);
       } catch {
-        locate("Address search unavailable. Pick a point below.");
+        if (!controller.signal.aborted) locate("Address search unavailable. Choose a collection point.");
       }
     }, 350);
-    return () => clearTimeout(t);
-  }, [area]);
+    return () => {
+      controller.abort();
+      clearTimeout(t);
+    };
+  }, [area, points.length]);
   function pick(spot: Spot) {
     const here = { ...spot, id: "", name: "" };
     const p = [...points].sort((a, b) => dist(here, a) - dist(here, b))[0];
@@ -201,7 +208,7 @@ export function Give({ id }: { id: string }) {
         " km straight line",
     );
   }
-  const hub = points.find((p) => p.id === point);
+  const hub = (id ? all : points)?.find((p) => p.id === point);
   function nearest() {
     if (!navigator.geolocation)
       return locate("Location unavailable. Pick a point below.");
@@ -332,7 +339,15 @@ export function Give({ id }: { id: string }) {
               </a>
             </div>
           )}
-          {!id && (
+          {!id && !all && !failure && <p role="status">Looking for collection points…</p>}
+          {!id && all && !points.length && (
+            <section className="fieldStack" role="status">
+              <h2><Warehouse /> No collection points yet</h2>
+              <p>Once a coordinator adds a collection point, you can offer your items here and choose a drop-off day. This page updates automatically.</p>
+              <a className="textLink" href="./#track">Track an earlier donation <ArrowUpRight /></a>
+            </section>
+          )}
+          {!id && points.length > 0 && (
             <form className="fieldStack" onSubmit={submit}>
               <p>
                 One item is enough. Choose a collection point and wait for
@@ -373,10 +388,10 @@ export function Give({ id }: { id: string }) {
                   ))}
                 </select>
               </label>
+              {hub?.hours && <small>Opening hours · {hub.hours}</small>}
               <button
                 className="textLink"
                 type="button"
-                disabled={!points.length}
                 onClick={nearest}
               >
                 <LocateFixed />
@@ -387,6 +402,7 @@ export function Give({ id }: { id: string }) {
                 <input
                   type="search"
                   value={area}
+                  maxLength={80}
                   autoComplete="off"
                   placeholder="Lajpat Nagar"
                   onChange={(e) => search(e.target.value)}
@@ -402,7 +418,6 @@ export function Give({ id }: { id: string }) {
                   key={i}
                   type="button"
                   className="textLink"
-                  disabled={!points.length}
                   onClick={() => pick(x)}
                 >
                   <MapPin />
@@ -440,11 +455,10 @@ export function Give({ id }: { id: string }) {
               {hub.name}
             </h2>
             <MiniMap points={[hub]} />
-            <b>Demo point · Delhi, India</b>
-            <p>
-              These example locations use real streets. Please don’t bring
-              supplies to the demo addresses.
-            </p>
+            {hub.retired ? <p>This collection point has retired.</p> : hub.hours && <b>{hub.hours}</b>}
+            {demoBoard && (
+              <p>These example locations use real streets. Please don’t bring supplies to the demo addresses.</p>
+            )}
             <a
               className="link secondary"
               target="_blank"

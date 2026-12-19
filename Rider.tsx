@@ -42,12 +42,14 @@ export function OfferStops({hub, drops, hi = false}: {
 }) {
   return <ol className="offerStops">
     <li><i><Warehouse /></i>
-      <div><small>{hi ? "यहाँ से सामान लें" : "Pick up"}</small><strong>{hi ? hindi(hub.name) : hub.name}</strong></div>
+      <div><small>{hi ? "यहाँ से सामान लें" : "Pick up"}</small><strong>{hi ? hindi(hub.name) : hub.name}</strong>
+        {hub.hours && <small>{hub.hours}</small>}</div>
     </li>
     {drops.map(({place, q}, i) => <li key={place.id}>
       <i><MapPin /></i>
       <div><small>{hi ? "यहाँ पहुँचाएँ" : "Drop off"}{drops.length > 1 && " " + (i+1)}</small>
-        <strong>{hi ? hindi(place.name) : place.name}</strong></div>
+        <strong>{hi ? hindi(place.name) : place.name}</strong>
+        {place.hours && <small>{place.hours}</small>}</div>
       {drops.length > 1 && <b>× {q}</b>}
     </li>)}
   </ol>;
@@ -84,11 +86,13 @@ export function Availability({paused, change, hi}: {paused:boolean; change:()=>v
   </button>;
 }
 
-export function RiderEmpty({paused, hi, resume}: {paused:boolean; hi:boolean; resume:()=>void}) {
+export function RiderEmpty({paused, hi, setup, resume}: {paused:boolean; hi:boolean; setup:boolean; resume:()=>void}) {
   return <section className="riderEmpty">
     {paused ? <CirclePause /> : <PackageOpen />}
     <h2>{paused ? (hi ? "नए पिकअप रुके हैं" : "Pickups paused") : (hi ? "अभी कोई पिकअप नहीं" : "No pickups right now")}</h2>
-    <p>{paused ? hi ? "आपकी जारी यात्राएँ जारी रहेंगी।" : "You can still finish your active deliveries." : hi ? "नए अनुरोध यहाँ दिखेंगे।" : "New matches will appear here."}</p>
+    <p>{paused ? hi ? "आपकी जारी यात्राएँ जारी रहेंगी।" : "You can still finish your active deliveries."
+      : setup ? hi ? "समन्वयक संग्रह केंद्र और आश्रय जोड़ रहे हैं। दान और माँग मिलते ही पिकअप यहाँ दिखेंगे।" : "Your coordinator is setting up collection points and shelters. Pickups will appear here when donations match requests."
+      : hi ? "दान और माँग मिलते ही पिकअप यहाँ दिखेंगे।" : "Pickups will appear here when donations match shelter requests."}</p>
     {paused && <button className="primary" onClick={resume}><Check />{hi ? "पिकअप फिर शुरू करें" : "Resume pickups"}</button>}
   </section>;
 }

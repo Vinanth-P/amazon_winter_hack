@@ -24,6 +24,8 @@ jobs:
         run: npm run build
       - name: Unit and DynamoDB Local tests
         run: npm test
+      - name: Set up an empty group and deliver to a new shelter
+        run: npm run test:setup
       - name: Offline practice page
         run: |
           npm run standalone

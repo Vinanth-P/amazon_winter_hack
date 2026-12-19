@@ -11,6 +11,7 @@ import { demoPassword } from "../model";
 import { seedDemo, startCognitoLocal } from "./cognito-local";
 
 process.env.LOCATION ||= "fixture";
+if (process.env.SEED === "empty") process.env.VITE_EMPTY_BOARD = "1";
 process.env.COORDINATORS ??= existsSync("coordinators.txt")
   ? emails(readFileSync("coordinators.txt", "utf8")).join(",")
   : "";
@@ -28,5 +29,5 @@ process.env.VITE_COGNITO_ENDPOINT = "http://127.0.0.1:" + local.port + "/";
 console.log("Sign-in: local Cognito stand-in on 127.0.0.1:" + local.port);
 const { init, updatePeople } = await import("../api");
 await init();
-await updatePeople(seedDemo);
+await updatePeople((p) => seedDemo(p, process.env.SEED === "empty"));
 await import("../dev");

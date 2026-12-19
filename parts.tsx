@@ -5,6 +5,7 @@ import { Emblem } from "./art";
 import { journey, trackingCode } from "./journey";
 import type { Board, Bundle } from "./model";
 
+export const demoBoard = !!import.meta.env.VITE_COGNITO_ENDPOINT && import.meta.env.VITE_EMPTY_BOARD !== "1";
 export const sampleCode = trackingCode("b0");
 export const when = (t: number, withDate = false) =>
   new Date(t).toLocaleString("en-IN", {
@@ -70,7 +71,7 @@ export function TrackForm({
             name="code"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder={"Tracking code, like " + sampleCode}
+            placeholder={demoBoard ? "Tracking code, like " + sampleCode : "Tracking code"}
             autoComplete="off"
             spellCheck={false}
           />
@@ -79,9 +80,9 @@ export function TrackForm({
           </button>
         </span>
       </label>
-      <a className="link" href={"?track=" + sampleCode}>
+      {demoBoard && <a className="link" href={"?track=" + sampleCode}>
         Follow the sample donation {sampleCode}
-      </a>
+      </a>}
     </form>
   );
 }

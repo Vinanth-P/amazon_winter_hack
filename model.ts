@@ -29,7 +29,7 @@ export type Member = Person & { sub: string };
 type Profile = Pick<Person, "name" | "email" | "role" | "site">;
 /** The name the engine checks: a shelter's site id, anyone else's display name. */
 export const whoOf = (p: Omit<Profile, "email">) =>
-  p.role === "Shelter" ? p.site! : p.name;
+  p.role === "Shelter" ? (p.site ?? "") : p.name;
 const shelterUsers = [
   "paharganj",
   "yamuna",
@@ -54,7 +54,14 @@ export const accounts: Profile[] = [
 ];
 /** Works only with the local stand-in, which is the only place it is shown. */
 export const demoPassword = "blanket2026";
-export type Place = { id: string; name: string; lat: number; lng: number };
+export type Place = {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  hours?: string;
+  retired?: boolean;
+};
 export type Bundle = {
   id: string;
   point: string;
@@ -102,7 +109,7 @@ export type Run = {
   alloc: Record<string, number>;
   expires: number;
   v: number;
-  drops: { name: string; q: number; time: number }[];
+  drops: { site?: string; name: string; q: number; time: number }[];
   returned: number;
   log?: LogEntry[];
 };
@@ -116,6 +123,8 @@ export type Offer = {
   state:
     "Pending" | "Accepted" | "Declined" | "Cancelled" | "Received" | "Expired";
 };
+export const droppedAt = (drop: Run["drops"][number], site: Place) =>
+  drop.site ? drop.site === site.id : drop.name === site.name;
 export type Board = {
   offers?: Offer[];
   // Approved volunteers' names, sent only to approved members.
@@ -141,14 +150,15 @@ export const free = (r: Run) => r.left - sum(Object.values(r.alloc));
 export const dist = (a: Place, b: Place) =>
   Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 97.6);
 export function matches(s: Board, b: Bundle) {
+  const point = get(s.points, b.point);
+  if (point.retired) return [];
   return s.needs
-    .filter((n) => n.item === b.item)
-    .map((n) => ({
-      n,
-      room: n.q - incoming(s, n.id),
-      km: dist(get(s.points, b.point), get(s.sites, n.site)),
-    }))
-    .filter((x) => x.room > 0)
+    .filter((n) => n.item === b.item && n.q > 0)
+    .flatMap((n) => {
+      const site = get(s.sites, n.site),
+        room = n.q - incoming(s, n.id);
+      return site.retired || room <= 0 ? [] : [{ n, room, km: dist(point, site) }];
+    })
     .sort(
       (a, b) =>
         Number(b.n.urgent) - Number(a.n.urgent) ||

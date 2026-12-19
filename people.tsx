@@ -27,6 +27,7 @@ export function usePeople(on: boolean) {
         });
         if (!res.ok || !live) return;
         const data: List | { v: number; same: true } = await res.json();
+        if (!live || data.v < (version.current ?? 0)) return;
         version.current = data.v;
         if (!("same" in data)) setList(data.people);
       } catch {}
@@ -38,30 +39,7 @@ export function usePeople(on: boolean) {
       clearInterval(timer);
     };
   }, [on]);
-  const update = (next: List) => {
-    version.current = next.v;
-    setList(next.people);
-  };
-  return [list, update] as const;
-}
-
-export function People({
-  list,
-  me,
-  sites,
-  update,
-}: {
-  list: Member[] | null;
-  me: Member;
-  sites: Place[];
-  update: (next: List) => void;
-}) {
-  const [busy, setBusy] = useState("");
-  const [problems, setProblems] = useState<Record<string, string>>({});
-  const [shelters, setShelters] = useState<Record<string, string>>({});
-  async function change(p: Member, x: Change) {
-    setBusy(p.sub);
-    setProblems((old) => ({ ...old, [p.sub]: "" }));
+  async function review(p: Member, x: Change): Promise<string> {
     try {
       const token = await idToken();
       const res = await fetch(api + "/people/" + p.sub, {
@@ -74,18 +52,51 @@ export function People({
         signal: AbortSignal.timeout(8000),
       });
       const body = await res.json();
-      if (res.ok) update(body);
-      else setProblems((old) => ({ ...old, [p.sub]: body.error }));
+      if (!res.ok) return body.error;
+      if (body.v >= (version.current ?? 0)) {
+        version.current = body.v;
+        setList(body.people);
+      }
+      return "";
     } catch {
-      setProblems((old) => ({ ...old, [p.sub]: "No answer. Check your connection and try again." }));
+      return "No answer. Check your connection and try again.";
     }
+  }
+  return [list, review] as const;
+}
+
+export type Review = ReturnType<typeof usePeople>[1];
+
+export function People({
+  list,
+  me,
+  sites,
+  review,
+}: {
+  list: Member[] | null;
+  me: Member;
+  sites: Place[];
+  review: Review;
+}) {
+  const [busy, setBusy] = useState("");
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [shelters, setShelters] = useState<Record<string, string>>({});
+  async function change(p: Member, x: Change) {
+    setBusy(p.sub);
+    setProblems((old) => ({ ...old, [p.sub]: "" }));
+    const error = await review(p, x);
+    setProblems((old) => ({ ...old, [p.sub]: error }));
     setBusy("");
   }
   if (!list) return <p role="status">Loading people…</p>;
-  const site = (p: Member) => p.site ?? shelters[p.sub] ?? sites[0]?.id;
+  const site = (p: Member) => sites.find((s) => s.id === (shelters[p.sub] ?? p.site))?.id ?? sites[0]?.id;
+  const access = (p: Member) =>
+    p.role === "Shelter" && !sites.some((s) => s.id === p.site)
+      ? { role: "Volunteer" as const }
+      : { role: p.role, site: p.site };
   const role = (p: Member) =>
     p.role === "Shelter"
-      ? "Shelter staff · " + (sites.find((s) => s.id === p.site)?.name ?? p.site)
+      ? "Shelter staff · " + (sites.find((s) => s.id === p.site)?.name ?? "No active shelter")
       : p.role;
   const group = (status: Member["status"]) => list.filter((p) => p.status === status);
   const row = (p: Member, actions: ReactNode) => (
@@ -126,25 +137,27 @@ export function People({
               <button className="primary" onClick={() => change(p, { status: "approved", role: "Volunteer" })}>
                 <Check /> Approve
               </button>
-              <label>
-                Shelter
-                <select
-                  value={site(p)}
-                  onChange={(e) => setShelters((old) => ({ ...old, [p.sub]: e.target.value }))}
-                >
-                  {sites.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="secondary"
-                onClick={() => change(p, { status: "approved", role: "Shelter", site: site(p) })}
-              >
-                <House /> Approve as shelter staff
-              </button>
+              {sites.length > 0 && (
+                <>
+                  <label>
+                    Shelter
+                    <select
+                      value={site(p)}
+                      onChange={(e) => setShelters((old) => ({ ...old, [p.sub]: e.target.value }))}
+                    >
+                      {sites.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="secondary"
+                    onClick={() => change(p, { status: "approved", role: "Shelter", site: site(p) })}
+                  >
+                    <House /> Approve as shelter staff
+                  </button>
+                </>
+              )}
               <button onClick={() => change(p, { status: "suspended", role: p.role })}>
                 <UserX /> Decline
               </button>
@@ -176,7 +189,7 @@ export function People({
                     <ShieldCheck /> Make coordinator
                   </button>
                 )}
-                <button onClick={() => change(p, { status: "suspended", role: p.role, site: p.site })}>
+                <button onClick={() => change(p, { status: "suspended", ...access(p) })}>
                   <UserX /> Suspend
                 </button>
               </>
@@ -194,8 +207,8 @@ export function People({
           {off.map((p) =>
             row(
               p,
-              <button className="secondary" onClick={() => change(p, { status: "approved", role: p.role, site: p.site })}>
-                <UserCheck /> Turn access back on
+              <button className="secondary" onClick={() => change(p, { status: "approved", ...access(p) })}>
+                <UserCheck /> {access(p).role === p.role ? "Turn access back on" : "Restore as volunteer"}
               </button>,
             ),
           )}

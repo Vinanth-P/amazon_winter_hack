@@ -21,6 +21,7 @@ import { apply as engine, expire } from "./engine";
 import { findByCode, status, trackingCode } from "./journey";
 import { comparePickups } from "./comparison";
 import type { Claims } from "./auth";
+import "./place-test";
 
 for (const delay of [0, 1, 3, 5, 10]) {
   const rows = comparePickups(delay);
@@ -40,6 +41,7 @@ for (const delay of [0, 1, 3, 5, 10]) {
   );
 }
 assert.throws(() => comparePickups(-1), /delay/);
+delete process.env.SEED;
 process.env.TABLE = "Test" + Date.now();
 process.env.AWS_SAM_LOCAL = "true";
 const { dispatch, init, read: readRow } = await import("./api");
@@ -530,6 +532,93 @@ console.log(
     "expiry# missing 7-day TTL",
   );
   console.log("PASS op# and expiry# carry 7-day TTL while track# does not expire");
+
+  process.env.SEED = "empty";
+  await testDb.send(
+    new DeleteCommand({ TableName: process.env.TABLE!, Key: { pk: "board" } }),
+  );
+  assert.deepEqual(await read(), {
+    points: [], sites: [], bundles: [], needs: [], runs: [], events: [], rev: 0,
+  });
+  assert.equal((await http("/reset", {}, "ananya")).status, 409);
+  const { recorded, useAsk } = await import("./location");
+  const lookups: string[] = [];
+  useAsk(async (op, input) => {
+    if (op === "getPlace") {
+      assert.equal(input.IntendedUse, "Storage");
+      lookups.push(input.PlaceId);
+      if (input.PlaceId === "fixture-sarai")
+        return { PlaceId: input.PlaceId, Position: [77.257, 28.588] };
+    }
+    return recorded(op, input);
+  });
+  async function suggestion(q: string) {
+    const r = await handler({ path: "/places/suggest", httpMethod: "GET", queryStringParameters: { q } });
+    assert.equal(r.statusCode, 200);
+    const [spot] = JSON.parse(r.body);
+    assert.match(spot.address, /fixture/);
+    return spot.placeId;
+  }
+  const hours = "Every night",
+    hub = { kind: "point", name: "Karol Bagh Hub", hours, placeId: await suggestion("Karol Bagh"), op: randomUUID() };
+  assert.equal((await http("/places", hub)).status, 401);
+  assert.equal((await http("/places", { ...hub, role: "Coordinator" }, "aarav")).status, 403);
+  assert.equal((await http("/places", { ...hub, placeId: "", lat: 28.65, lng: 77.18 }, "ananya")).status, 409);
+  assert.equal((await http("/points", { name: "Bypass", lat: 28.65, lng: 77.18 }, "ananya")).status, 409);
+  assert.equal(lookups.length, 0);
+  const saved = await http("/places", hub, "ananya");
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await http("/places", hub, "ananya"), saved);
+  assert.deepEqual(lookups, [hub.placeId]);
+  assert.equal((await http("/places", { ...hub, name: "Other" }, "ananya")).status, 409);
+  for (const q of ["Paharganj", "Sarai Kale Khan"]) {
+    const place = { kind: "shelter", name: q + " Shelter", hours, placeId: await suggestion(q), lat: 28.5, lng: 77 };
+    assert.equal((await http("/places", place, "ananya")).status, 200);
+  }
+  const setup = await read(),
+    point = setup.points[0].id,
+    site = setup.sites[1].id;
+  assert.equal(setup.rev, 3);
+  assert.deepEqual(setup.sites[1], { id: site, name: "Sarai Kale Khan Shelter", hours, lat: 28.588, lng: 77.257 });
+  const staff = await view("/me", "paharganj");
+  const link = { role: "Shelter", status: "approved", site, v: staff.v };
+  assert.equal((await http("/people/" + staff.sub, link, "ananya")).status, 200);
+  assert.equal((await view("/me", "paharganj")).site, site);
+  const blankets = { q: 5, item: "Blankets" };
+  const need = await http("/requests", blankets, "paharganj");
+  assert.equal(need.status, 200);
+  assert.equal((await view("/board", "aarav")).needs[0].site, site);
+  const bundle = await http("/donations", { ...blankets, point }, "ananya");
+  const claim = await http("/bundles/" + bundle.body.op + "/claim", { need: need.body.op }, "aarav");
+  assert.equal(claim.status, 200);
+  const carrier = await view("/me", "aarav");
+  assert.equal((await http("/people/" + carrier.sub, { ...link, v: carrier.v }, "ananya")).status, 409);
+  const path = "/runs/" + claim.body.op;
+  assert.equal((await http(path + "/pickup", { v: 1 }, "aarav")).status, 200);
+  assert.equal((await http(path + "/deliver", { v: 2, need: need.body.op }, "paharganj")).status, 200);
+  const dest = "/places/" + site;
+  assert.equal((await http(dest + "/edit", { name: "New name", hours }, "ananya")).status, 200);
+  assert.equal((await http(dest + "/retire", {}, "aarav")).status, 403);
+  assert.equal((await http(dest + "/retire", {}, "ananya")).status, 200);
+  assert.equal((await http("/people/" + carrier.sub, { ...link, v: carrier.v }, "ananya")).status, 409);
+  assert.equal((await http("/requests", { ...blankets, item: "Jackets · S" }, "paharganj")).status, 409);
+  const code = trackingCode(bundle.body.op);
+  const tracked = await view("/track/" + code);
+  assert.equal(tracked.sites[0].retired, true);
+  assert.equal(status(tracked, findByCode(tracked, code)!), "Delivered · 5 to Sarai Kale Khan Shelter");
+  const later = await view("/me", "paharganj");
+  const otherSite = setup.sites[0].id;
+  const linked = await http("/people/" + later.sub, { ...link, site: otherSite, v: later.v }, "ananya");
+  assert.equal(linked.status, 200);
+  const race = await Promise.all([
+    http("/requests", blankets, "paharganj"),
+    http("/places/" + otherSite + "/retire", {}, "ananya"),
+  ]);
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+  const final = await read();
+  assert.equal(!!final.sites[0].retired, !final.needs.some((n) => n.site === otherSite));
+  await updatePeople(seedDemo);
+  console.log("PASS empty setup, storage lookup, staff assignment, handoff and retired shelter tracking");
 
   process.env.SEED = "places";
   await testDb.send(

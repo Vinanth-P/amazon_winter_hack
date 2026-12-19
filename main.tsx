@@ -52,7 +52,7 @@ import { TripStops } from "./TripStops";
 import { RoadPlan, warmMap } from "./street";
 import { People, usePeople } from "./people";
 import { directions } from "./roads";
-import { Journey } from "./parts";
+import { demoBoard, Journey } from "./parts";
 import { nextAction } from "./priority";
 import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
@@ -97,6 +97,7 @@ import "./rider.css";
 import { RiderBar, PickupOffer, Availability, RiderEmpty } from "./Rider";
 import { RideMap } from "./RideMap";
 import { routeStops } from "./roads";
+const Places = lazy(() => import("./places"));
 const Delhi = lazy(() => import("./map"));
 const Landing = lazy(() => import("./landing").then((m) => ({ default: m.Landing })));
 const Give = lazy(() => import("./intake").then((m) => ({ default: m.Give })));
@@ -123,6 +124,7 @@ const types: any = {
   pickup: [Truck, "purple"],
   deliver: [CheckCircle2, "green"],
   request: [HandHeart, "pink"],
+  place: [MapPinned, "blue"],
   release: [History, "blue"],
 };
 const sessionEnded = "Your session ended. Sign in again.";
@@ -190,19 +192,22 @@ function App({
     [ready, readySet] = useState(practice),
     [connection, setConnection] = useState<"online" | "offline" | "throttled" | "reconnecting">("online"),
     [busy, wait] = useState(false),
-    [page, go] = useState(approved && me?.role === "Shelter" ? 3 : 0),
+    [tab, go] = useState(approved && me?.role === "Shelter" ? 3 : 0),
     [role, R] = useState<string>(me && approved ? me.role : roles[1]),
     [who, W] = useState(me ? (approved ? whoOf(me) : me.name) : "Aarav"),
     [modal, M] = useState(""),
     [selected, S] = useState(""),
     [msg, tell] = useState(""),
     [filter, F] = useState("All"),
-    [site, P] = useState("p0"),
+    [site, P] = useState(""),
     [latest, T] = useState(Date.now());
   const [search, query] = useState(""),
     [category, categorySet] = useState("All items"),
     [runState, runSet] = useState("All");
   const offline = connection === "offline" || connection === "reconnecting";
+  const manage = role === roles[0] && !!me;
+  const setup = manage && (!s.points.length || !s.sites.length);
+  const page = setup ? 5 : tab;
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState("");
   const [pickupFilter, setPickupFilter] = useState<PickupFilter | null>(null);
@@ -263,7 +268,7 @@ function App({
     version = useRef(0),
     timer = useRef(0);
   const accountModal = practice ? "Switch role" : "Account";
-  const [members, setMembers] = usePeople(role === roles[0] && !!me);
+  const [members, review] = usePeople(manage);
   const waiting = members?.filter((p) => p.status === "pending").length ?? 0;
   const coord = role === roles[0],
     vol = role === roles[1],
@@ -397,7 +402,7 @@ function App({
     S(id);
     M(m);
   }
-  async function send(path: string, x: any = {}, next = page) {
+  async function send(path: string, x: any = {}, next = page, fail = notify) {
     if (busy || offline) return;
     if (practice) {
       try {
@@ -437,7 +442,7 @@ function App({
       const token = await idToken();
       if (!token) return endSession();
       const res = await fetch(api + path, {
-        method: /^\/(requests|points)\//.test(path) ? "PATCH" : "POST",
+        method: path.startsWith("/requests/") ? "PATCH" : "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: "Bearer " + token,
@@ -455,7 +460,7 @@ function App({
         notify(body.event.title + " · " + body.event.detail);
         go(next);
         F("All");
-      } else notify(body.error);
+      } else fail(body.error);
       if (!path.endsWith("/team")) M("");
       await refresh();
       if (res.ok && (path === "/donations" || path.endsWith("/receive")))
@@ -464,7 +469,7 @@ function App({
     } catch (error) {
       if (error instanceof RenewalUnavailable) return setConnection("reconnecting");
       setConnection("offline");
-      notify("No confirmation received. Check the board before retrying.");
+      fail("No confirmation received. Check the board before retrying.");
     } finally {
       wait(false);
     }
@@ -483,14 +488,17 @@ function App({
         {connectionNotice || "Connecting to Delhi dispatch…"}
       </div>
     );
-  const display = sh ? get(s.sites, who).name : me?.name ?? who;
+  const points = s.points.filter((p) => !p.retired);
+  const sites = s.sites.filter((p) => !p.retired);
+  const shelter = sh ? sites.find((p) => p.id === who) : undefined;
+  const display = shelter?.name ?? me?.name ?? who;
   const numbers = counts(s),
     mine = s.runs.filter(
       (r) => (r.who === who || r.team?.partner === who) && r.left,
     );
   const place = (id: string) => get([...s.points, ...s.sites], id);
   const name = (id: string) => place(get(s.needs, id).site).name;
-  const needs = s.needs.filter((n) => !sh || n.site === who);
+  const needs = s.needs.filter((n) => (!sh || n.site === who) && sites.some((p) => p.id === n.site));
   const choices = s.bundles
     .filter((b) => b.state === "Available")
     .map((b) => {
@@ -533,6 +541,7 @@ function App({
   const shownNeeds = needs
     .filter((n) => itemOK(n.item) && contains([name(n.id), n.item, t(name(n.id)), t(n.item)].join(" ")))
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
+  const waitingNeeds = vol && !choices.length ? shownNeeds.filter((n) => n.q > incoming(s, n.id)) : [];
   const shownChoices = choices.filter(
     ({ b, stops, alloc }) =>
       serves(b.point, alloc, pickupFilter) && itemOK(b.item) &&
@@ -622,6 +631,8 @@ function App({
     </div>
   );
   function feed(all = false) {
+    if (!s.events.length)
+      return <p className="p-5">{hi ? "दान और डिलीवरी की जानकारी यहाँ दिखेगी।" : "Donations and deliveries will appear here."}</p>;
     return (
       <div className="feed">
         {s.events.slice(0, all ? 60 : 5).map((e, i) => {
@@ -883,7 +894,7 @@ function App({
     return (
       <section className="panel card" key={p.id}>
         <h3>{vol && <Warehouse />}{t(p.name)}</h3>
-        {!vol && <p>{t("Collection point")} · {p.lat}, {p.lng}</p>}
+        {p.hours && <p><Clock3 /> {p.hours}</p>}
         {vol && matchingLink({ kind: "point", id: p.id })}
         {!practice && (
           <a
@@ -918,7 +929,6 @@ function App({
             >
               Add donation
             </button>
-            <button onClick={() => open("Edit point", p.id)}>Edit point</button>
           </div>
         )}
       </section>
@@ -935,6 +945,7 @@ function App({
         <p>
           {t(n.item)} · {n.q} {hi ? "की माँग" : "outstanding"}
         </p>
+        {siteOf(n.id).hours && <p><Clock3 /> {siteOf(n.id).hours}</p>}
         <div className="line">
           <b>{n.q - inc} {hi ? "और चाहिए" : "still needed"}</b>
           <span>{inc} {hi ? "रास्ते में" : "incoming"}</span>
@@ -957,16 +968,12 @@ function App({
     );
   }
   const selectedNeed = s.needs.find((n) => n.id === selected),
-    pt = s.points.find((p) => p.id === selected);
+    pt = points.find((p) => p.id === selected),
+    home = sites.find((p) => p.id === selected);
+  const title = t(modal === "Place details" ? pt?.name ?? home?.name ?? modal : modal);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget));
-    if (modal.includes("point"))
-      return send("/points" + (selected ? "/" + selected : ""), {
-        name: data.name,
-        lat: Number(data.lat),
-        lng: Number(data.lng),
-      });
     if (modal === "Add donation")
       return send("/donations", {
         point: data.point,
@@ -1021,15 +1028,15 @@ function App({
             <Emblem />
             Blanket Run
           </button>
-          <nav aria-label={t("Workspace")}>
+          {!setup && <nav aria-label={t("Workspace")}>
             <small>{t("Workspace")}</small>
-            {(coord && me ? [...pages, "People"] : pages).map((p, i) => {
-              let I = [...icons, Users][i];
+            {(manage ? [...pages, "People", "Places"] : pages).map((p, i) => {
+              let I = [...icons, Users, MapPinned][i];
               return (
                 <button
                   key={p}
                   aria-current={page === i ? "page" : undefined}
-                  className={page === i ? "chosen" : ""}
+                  className={(page === i ? "chosen " : "") + (manage ? "max-[925px]:px-1! max-[376px]:text-[10px]!" : "")}
                   onClick={() => {
                     runSet("All");
                     go(i);
@@ -1042,14 +1049,14 @@ function App({
                 </button>
               );
             })}
-            <button
+            {!manage && <button
               className="history"
               onClick={() => open("Activity history")}
             >
               <Activity />
               {t("Activity")}
-            </button>
-          </nav>
+            </button>}
+          </nav>}
           <div className="city">
             <div>
               <MapPin /> {t("New Delhi, India")}
@@ -1058,6 +1065,7 @@ function App({
             <Skyline />
           </div>
           <div className="mobileTools">
+            {manage && !setup && <button aria-label="Activity history" onClick={() => open("Activity history")}><History /></button>}
             {alertButton}
             {languageButton}
             {modeButton}
@@ -1140,7 +1148,7 @@ function App({
             {page === 0 && <Availability paused={paused} change={() => setPaused(!paused)} hi={hi} />}
             {page === 2 && <span>{hi ? "जारी" : "Active"} · {mine.length}</span>}
           </div>
-        ) : <div className="title" data-enter="">
+        ) : page !== 5 && <div className="title" data-enter="">
           <div>
             <div className="flex gap-3 items-center">
               <h1>
@@ -1149,7 +1157,7 @@ function App({
                     vol ? "Find a pickup" : "Dispatch board",
                     "Inventory",
                     vol ? "My runs" : "Delivery runs",
-                    sh ? display : "Shelter requests",
+                    sh ? shelter?.name ?? "Your shelter" : "Shelter requests",
                     "People",
                   ][page])
                 }
@@ -1166,16 +1174,16 @@ function App({
                 [
                   sh
                       ? "Manage incoming supplies and outstanding requests"
-                      : s.points.length +
-                        " collection points · " +
-                        s.sites.length +
-                        " shelters · " +
+                      : points.length +
+                        (points.length === 1 ? " collection point · " : " collection points · ") +
+                        sites.length +
+                        (sites.length === 1 ? " shelter · " : " shelters · ") +
                         active.length +
-                        " active runs",
-                  hi ? `${s.points.length} संग्रह केंद्रों पर ${numbers[4]} वस्तुएँ दान में मिलीं` : numbers[4] +
+                        (active.length === 1 ? " active run" : " active runs"),
+                  hi ? `${points.length} संग्रह केंद्रों पर ${numbers[4]} वस्तुएँ दान में मिलीं` : numbers[4] +
                     " items donated across " +
-                    s.points.length +
-                    " collection points",
+                    points.length +
+                    (points.length === 1 ? " collection point" : " collection points"),
                   vol
                     ? hi ? `जारी यात्राएँ · ${mine.length}` : mine.length +
                       (mine.length === 1 ? " active run" : " active runs")
@@ -1184,23 +1192,23 @@ function App({
                       active.filter((r) => free(r)).length +
                       " awaiting reroute",
                   sh
-                    ? "Manage incoming supplies and outstanding requests"
-                    : hi ? `${s.sites.length} आश्रयों को अभी ${sum(needs.map((n) => n.q - incoming(s, n.id)))} वस्तुओं की ज़रूरत है` : sum(needs.map((n) => n.q - incoming(s, n.id))) +
+                    ? shelter?.hours ?? "Manage incoming supplies and outstanding requests"
+                    : hi ? `${sites.length} आश्रयों को अभी ${sum(needs.map((n) => n.q - incoming(s, n.id)))} वस्तुओं की ज़रूरत है` : sum(needs.map((n) => n.q - incoming(s, n.id))) +
                       " items still needed across " +
-                      s.sites.length +
-                      " shelters",
+                      sites.length +
+                      (sites.length === 1 ? " shelter" : " shelters"),
                   "Approve the people who join and choose who coordinates",
                 ][page]
               }
             </p>
           </div>
-          {coord && page !== 4 && (
-            <button className="primary" onClick={() => open("Add donation")}>
+          {coord && page !== 4 && points.length > 0 && (
+            <button className="primary" onClick={() => { P(points[0].id); open("Add donation"); }}>
               <Plus />
               Add donation
             </button>
           )}
-          {sh && (
+          {shelter && (
             <button className="primary" onClick={() => open("New request")}>
               <Plus />
               New request
@@ -1250,7 +1258,13 @@ function App({
             </button>
           )}
           {coord && page === 4 && me && (
-            <People list={members} me={me} sites={s.sites} update={setMembers} />
+            <People list={members} me={me} sites={sites} review={review} />
+          )}
+          {manage && page === 5 && (
+            <Suspense fallback={<p role="status" className="p-5">Loading places…</p>}>
+              <Places points={points} sites={sites} setup={setup} members={members} review={review}
+                save={(path, data, fail) => send(path, data, setup ? 0 : 5, fail)} />
+            </Suspense>
           )}
           {coord && page === 0 && (
             <>
@@ -1288,7 +1302,7 @@ function App({
                   data-kind={priority.kind}
                   onClick={() => {
                     if (priority.kind === "urgent" || priority.kind === "open")
-                      open(place(priority.id).name, priority.id);
+                      open("Place details", priority.id);
                     else open("Run details", priority.id);
                   }}
                 >
@@ -1306,11 +1320,11 @@ function App({
                 </button>
               )}
               <div className="dashboard">
-                <Suspense fallback={<section className="panel map" />}><Delhi
-                  s={s}
-                  open={(p) => open(p.name, p.id)}
+                {points.length || sites.length ? <Suspense fallback={<section className="panel map" />}><Delhi
+                  s={{ ...s, points, sites }}
+                  open={(p) => open("Place details", p.id)}
                   run={(id) => open("Run details", id)}
-                /></Suspense>
+                /></Suspense> : <button className="secondary" onClick={() => go(5)}>Add a place to see it on the map</button>}
                 <section className="panel activity">
                   <div className="heading">
                     <h2>Live activity</h2>
@@ -1338,7 +1352,13 @@ function App({
             </>
           )}
           {vol && page === 0 && (
-            paused || !choices.length ? <RiderEmpty paused={paused} hi={hi} resume={() => setPaused(false)} /> :
+            paused || !choices.length ? <>
+              <RiderEmpty paused={paused} hi={hi} setup={!points.length || !sites.length} resume={() => setPaused(false)} />
+              {!paused && waitingNeeds.length > 0 && <>
+                <h2 className="mb-4">{hi ? "दान का इंतज़ार कर रहे आश्रय" : "Shelters waiting for donations"}</h2>
+                <div className="cards">{waitingNeeds.map(request)}</div>
+              </>}
+            </> :
             <>
               {pickupFilter && <button className="areaFilter" onClick={() => setPickupFilter(null)}>
                 {pickupFilter.kind === "point"
@@ -1376,17 +1396,18 @@ function App({
               </details> : inventory}
               <div className="sectionTitle">
                 <h2>{t("Collection points")}</h2>
-                {coord && (
+                {manage && (
                   <button
                     className="secondary"
-                    onClick={() => open("Add point")}
+                    onClick={() => go(5)}
                   >
-                    <Plus />
-                    Add point
+                    <MapPinned />
+                    Manage places
                   </button>
                 )}
               </div>
-              <div className="cards">{s.points.map(point)}</div>
+              <div className="cards">{points.map(point)}</div>
+              {!points.length && <p>{hi ? "समन्वयक के केंद्र जोड़ने पर यहाँ स्टॉक दिखेगा।" : "Stock will appear here once a coordinator adds a collection point."}</p>}
             </>
           )}
           {page === 2 && (
@@ -1427,7 +1448,13 @@ function App({
               )}
             </>
           )}
-          {(page === 3 || (sh && page === 0)) && (
+          {(page === 3 || (sh && page === 0)) && (sh && !shelter ? (
+            <section className="panel card" role="status">
+              <h2>{who ? "This shelter is no longer active" : "No shelter linked yet"}</h2>
+              <p>Ask a coordinator to link {me?.email} to your shelter in Places. Then you can request supplies and confirm deliveries.</p>
+              <button className="secondary" onClick={recheck}>Check again</button>
+            </section>
+          ) : (
             <>
               {sh && (
                 <>
@@ -1452,16 +1479,20 @@ function App({
               <h2 className="mb-4">
                 {sh ? "Your requests" : t("Requests by shelter")}
               </h2>
-              {toolbar("Search shelter or item")}
-              <div className="cards">
-                {shownNeeds.length ? shownNeeds.map(request) : noMatches}
-              </div>
+              {needs.length ? <>
+                {toolbar("Search shelter or item")}
+                <div className="cards">
+                  {shownNeeds.length ? shownNeeds.map(request) : noMatches}
+                </div>
+              </> : <p>{sh ? "Choose New request to tell volunteers what you need."
+                : hi ? "आश्रय के कर्मचारी ज़रूरत दर्ज करेंगे तो वह यहाँ दिखेगी।"
+                : "Requests will appear here when shelter staff post what they need."}</p>}
             </>
-          )}
+          ))}
         </fieldset>
         {vol && practice && <PracticeProgress board={s} steps={steps} hi={hi} />}
         <footer>
-          {t("Demo data · Fictional locations and volunteers")}{" "}
+          {(practice || demoBoard) && t("Demo data · Fictional locations and volunteers")}{" "}
           {coord && (
             <a className="link" href="?compare">
               Compare pickup methods
@@ -1483,10 +1514,10 @@ function App({
             className="panel dialog"
             role="dialog"
             aria-modal="true"
-            aria-label={t(modal)}
+            aria-label={title}
           >
             <div className="heading">
-              <h2>{t(modal)}</h2>
+              <h2>{title}</h2>
               <button aria-label={t("Close")} onClick={() => M("")}>
                 <X />
               </button>
@@ -1509,7 +1540,7 @@ function App({
                     </button>
                   </div>
                   <SessionLinks href="./?signin" hi={hi} />
-                  {coord && api === "/api" && (
+                  {coord && demoBoard && (
                     <button
                       onClick={() => {
                         if (
@@ -1542,7 +1573,7 @@ function App({
                           ? ["Ananya"]
                           : i === 1
                             ? people
-                            : s.sites.map((p) => p.id)
+                            : sites.map((p) => p.id)
                         ).map((w) => (
                           <button
                             key={w}
@@ -1555,19 +1586,6 @@ function App({
                       </div>
                     </div>
                   ))}
-                  {coord && !practice && api === "/api" && (
-                    <button
-                      onClick={() => {
-                        if (
-                          confirm("Replace the local board with sample data?")
-                        )
-                          send("/reset", {}, 0);
-                      }}
-                    >
-                      <RotateCcw />
-                      Reset local demo
-                    </button>
-                  )}
                 </>
               ) : modal === "Needs attention" ? (
                 <div className="attention">
@@ -1593,7 +1611,7 @@ function App({
                     <button
                       key={n.id}
                       onClick={() => {
-                        open(name(n.id), n.site);
+                        open("Place details", n.site);
                       }}
                     >
                       <HandHeart />
@@ -1634,94 +1652,65 @@ function App({
                     </div>
                   </>
                 )
-              ) : modal === pt?.name ? (
-                point(pt!)
-              ) : s.sites.some((p) => p.name === modal) ? (
-                needs.filter((n) => n.site === selected).map(request)
+              ) : modal === "Place details" ? (
+                pt ? point(pt) : home ? <>
+                  {home.hours && <p className="mb-4">{home.hours}</p>}
+                  {needs.some((n) => n.site === selected)
+                    ? needs.filter((n) => n.site === selected).map(request)
+                    : <p>{hi ? "अभी कोई माँग नहीं है।" : "No requests yet."}</p>}
+                </> : <p>{hi ? "यह जगह अब सक्रिय नहीं है।" : "This place is no longer active."}</p>
+              ) : donation && !points.length ? (
+                <p>Add a collection point in Places to record donations.</p>
+              ) : sh && !shelter ? (
+                <p>Ask a coordinator to link you to an active shelter.</p>
               ) : (
                 <form onSubmit={submit}>
-                  {modal.includes("point") ? (
-                    <>
-                      <label>
-                        Point name
-                        <input
-                          name="name"
-                          required
-                          maxLength={49}
-                          defaultValue={pt?.name}
-                        />
-                      </label>
-                      <label>
-                        Latitude
-                        <input
-                          type="number"
-                          step="any"
-                          name="lat"
-                          defaultValue={pt?.lat ?? 28.62}
-                          required
-                        />
-                      </label>
-                      <label>
-                        Longitude
-                        <input
-                          type="number"
-                          step="any"
-                          name="lng"
-                          defaultValue={pt?.lng ?? 77.21}
-                          required
-                        />
-                      </label>
-                    </>
-                  ) : (
-                    <>
-                      {donation && (
-                        <label>
-                          Collection point
-                          <select name="point" defaultValue={site}>
-                            {s.points.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      <label>
-                        Item
-                        <select
-                          name="item"
-                          disabled={!!selectedNeed}
-                          defaultValue={selectedNeed?.item}
-                        >
-                          {items.map((i) => (
-                            <option key={i}>{i}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        {donation
-                          ? "Bundle quantity"
-                          : "Outstanding need, including incoming items"}
-                        <input
-                          type="number"
-                          name="q"
-                          min={selectedNeed ? 0 : 1}
-                          max={999}
-                          required
-                          defaultValue={selectedNeed?.q ?? 10}
-                        />
-                      </label>
-                      {!donation && (
-                        <label>
-                          <input
-                            type="checkbox"
-                            name="urgent"
-                            defaultChecked={selectedNeed?.urgent}
-                          />{" "}
-                          Urgent
-                        </label>
-                      )}
-                    </>
+                  {donation && (
+                    <label>
+                      Collection point
+                      <select name="point" defaultValue={site} required>
+                        {points.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label>
+                    Item
+                    <select
+                      name="item"
+                      disabled={!!selectedNeed}
+                      defaultValue={selectedNeed?.item}
+                    >
+                      {items.map((i) => (
+                        <option key={i}>{i}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {donation
+                      ? "Bundle quantity"
+                      : "Outstanding need, including incoming items"}
+                    <input
+                      type="number"
+                      name="q"
+                      min={selectedNeed ? 0 : 1}
+                      max={999}
+                      required
+                      defaultValue={selectedNeed?.q ?? 10}
+                    />
+                  </label>
+                  {!donation && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="urgent"
+                        defaultChecked={selectedNeed?.urgent}
+                      />{" "}
+                      Urgent
+                    </label>
                   )}
                   <button className="primary w-full">
                     {donation ? modal : "Save changes"}
@@ -1798,7 +1787,8 @@ function Workspace() {
         if (!live) return;
         setMe(next);
         setUnreachable(false);
-        if (next.status !== "approved") timer = window.setTimeout(load, 2000);
+        if (next.status !== "approved" || (next.role === "Shelter" && !next.site))
+          timer = window.setTimeout(load, 2000);
       } catch {
         firstBoard.current = undefined;
         if (!live) return;

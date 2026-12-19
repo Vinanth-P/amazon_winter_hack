@@ -15,6 +15,7 @@
     "deploy": "tsx scripts/deploy.ts",
     "test:ui": "node browser.cjs",
     "test:field": "node field-test.cjs",
+    "test:setup": "node scripts/setup-test.cjs",
     "standalone": "node standalone.mjs",
     "test:practice": "node practice-test.cjs dist/practice.html",
     "night-sim": "tsx scripts/night-sim.ts",

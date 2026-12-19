@@ -1,4 +1,4 @@
-import { get, type Board, type Place, type Run } from "./model";
+import { droppedAt, get, type Board, type Place, type Run } from "./model";
 import type { Mode, Route } from "./location";
 import { idToken } from "./session";
 
@@ -93,7 +93,7 @@ export async function roadPlan(
 export function routeStops(s: Board, r: Run) {
   const hub = get(s.points, get(s.bundles, r.b).point);
   const last = r.drops.at(-1);
-  const start = last ? (s.sites.find((p) => p.name === last.name) ?? hub) : hub;
+  const start = last ? (s.sites.find((p) => droppedAt(last, p)) ?? hub) : hub;
   const stops = Object.keys(r.alloc).map((id) =>
     get(s.sites, get(s.needs, id).site),
   );

@@ -38,6 +38,8 @@ const messages = new Map(Object.entries({
   "Route updated": "रास्ता बदल गया", "On the way": "रास्ते में", "Return confirmed": "वापसी की पुष्टि हुई",
   "Delivery confirmed": "सामान मिलने की पुष्टि हुई", "Donation added": "दान दर्ज हुआ", "Request updated": "माँग बदली गई",
   "Point added": "संग्रह केंद्र जोड़ा गया", "Point updated": "संग्रह केंद्र बदला गया",
+  "Place added": "जगह जोड़ी गई", "Place updated": "जगह की जानकारी बदली गई",
+  "Place retired": "जगह बंद की गई", "Place details": "जगह की जानकारी",
   "Demand changed": "माँग बदल गई", "Stock released": "सामान फिर उपलब्ध है",
   "Already claimed. Choose another pickup below.": "यह पिकअप कोई और बुक कर चुका है। नीचे दूसरा पिकअप चुनें।",
   "Request changed. Choose another match.": "माँग बदल गई। दूसरा पिकअप चुनें।",
