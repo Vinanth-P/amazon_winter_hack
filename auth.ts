@@ -14,6 +14,13 @@ export class AuthError extends Error {
   }
 }
 
+/** Email addresses from a comma- or line-separated list, lowercased. */
+export const emails = (text: string) =>
+  text
+    .split(/[\s,]+/)
+    .map((e) => e.toLowerCase())
+    .filter((e) => e.includes("@"));
+
 export function bearer(headers?: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries(headers ?? {}))
     if (key.toLowerCase() === "authorization" && value?.startsWith("Bearer "))

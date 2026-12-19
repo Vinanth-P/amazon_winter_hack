@@ -1,118 +1,158 @@
-// Creates or repairs Blanket Run's Amazon Cognito sign-in with the AWS CLI:
-// one user pool, a public web client, three groups, one demo account per app
-// identity, and cognito.json (public IDs only). Safe to run again: it finds
-// what exists and restores any demo account whose password was changed.
+// Creates or updates Blanket Run's Amazon Cognito user pool with the AWS CLI:
+// email is the sign-in name, anyone can sign up and confirms the email with a
+// code, and the group's first coordinators are invited by email. Writes
+// cognito.json (public IDs only). Safe to run again. The older admin-only pool
+// is left alone.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accounts, demoPassword } from "../model";
+import { emails } from "../auth";
 
-const region = process.env.AUTH_REGION || "ap-south-1";
-const poolName = "blanket-run",
+export const poolName = "blanket-run-accounts",
   clientName = "blanket-run-web";
-const password = process.env.DEMO_PASSWORD || demoPassword;
-const scratch = mkdtempSync(join(tmpdir(), "blanket-auth-"));
 
-function aws(...args: string[]) {
-  return execFileSync("aws", [...args, "--region", region, "--output", "json"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-// JSON goes through a file so Windows argument quoting can't mangle it.
-function awsJson(command: string[], input: object) {
-  const file = join(scratch, "input.json");
-  writeFileSync(file, JSON.stringify(input));
-  return JSON.parse(aws(...command, "--cli-input-json", "file://" + file));
-}
-const query = (args: string[], q: string) =>
-  JSON.parse(aws(...args, "--query", q)) as string | null;
+const settings = {
+  AutoVerifiedAttributes: ["email"],
+  Policies: {
+    PasswordPolicy: {
+      MinimumLength: 8,
+      RequireUppercase: false,
+      RequireLowercase: false,
+      RequireNumbers: false,
+      RequireSymbols: false,
+      TemporaryPasswordValidityDays: 7,
+    },
+  },
+  AdminCreateUserConfig: {
+    AllowAdminCreateUserOnly: false,
+    InviteMessageTemplate: {
+      EmailSubject: "You're a Blanket Run coordinator",
+      EmailMessage:
+        "Sign in to Blanket Run with {username} and the temporary password {####}, then choose your own password.",
+    },
+  },
+  VerificationMessageTemplate: {
+    DefaultEmailOption: "CONFIRM_WITH_CODE",
+    EmailSubject: "Your Blanket Run code",
+    EmailMessage: "Your Blanket Run code is {####}.",
+  },
+  AccountRecoverySetting: {
+    RecoveryMechanisms: [{ Name: "verified_email", Priority: 1 }],
+  },
+  EmailConfiguration: { EmailSendingAccount: "COGNITO_DEFAULT" },
+  MfaConfiguration: "OFF",
+  UserPoolTier: "LITE",
+  DeletionProtection: "ACTIVE",
+};
 
-try {
-  let userPoolId = query(
-    ["cognito-idp", "list-user-pools", "--max-results", "60"],
-    `UserPools[?Name=='${poolName}'].Id | [0]`,
-  );
-  if (!userPoolId) {
-    console.log("Creating user pool " + poolName + " in " + region + "…");
-    userPoolId = awsJson(["cognito-idp", "create-user-pool"], {
-      PoolName: poolName,
-      UserPoolTier: "LITE",
-      // Accounts come from this script, never from public sign-up.
-      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
-      UsernameConfiguration: { CaseSensitive: false },
-      Policies: {
-        PasswordPolicy: {
-          MinimumLength: 8,
-          RequireUppercase: false,
-          RequireLowercase: false,
-          RequireNumbers: false,
-          RequireSymbols: false,
-          TemporaryPasswordValidityDays: 7,
-        },
-      },
-      MfaConfiguration: "OFF",
-      AccountRecoverySetting: {
-        RecoveryMechanisms: [{ Name: "admin_only", Priority: 1 }],
-      },
-      DeletionProtection: "INACTIVE",
-      UserPoolTags: { project: "blanket-run" },
-    }).UserPool.Id as string;
-  }
+/** create-user-pool input. Username, case and schema can only be set here. */
+export const poolInput = () => ({
+  PoolName: poolName,
+  UsernameAttributes: ["email"],
+  UsernameConfiguration: { CaseSensitive: false },
+  Schema: [
+    { Name: "email", AttributeDataType: "String", Required: true, Mutable: true },
+    { Name: "name", AttributeDataType: "String", Required: true, Mutable: true },
+  ],
+  ...settings,
+  UserPoolTags: { project: "blanket-run" },
+});
 
-  let clientId = query(
-    ["cognito-idp", "list-user-pool-clients", "--user-pool-id", userPoolId, "--max-results", "60"],
-    `UserPoolClients[?ClientName=='${clientName}'].ClientId | [0]`,
-  );
-  if (!clientId)
-    clientId = awsJson(["cognito-idp", "create-user-pool-client"], {
-      UserPoolId: userPoolId,
-      ClientName: clientName,
-      GenerateSecret: false,
-      ExplicitAuthFlows: ["ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"],
-      PreventUserExistenceErrors: "ENABLED",
-      EnableTokenRevocation: true,
-      AccessTokenValidity: 1,
-      IdTokenValidity: 1,
-      RefreshTokenValidity: 1,
-      TokenValidityUnits: { AccessToken: "hours", IdToken: "hours", RefreshToken: "days" },
-    }).UserPoolClient.ClientId as string;
+/** update-user-pool input. Cognito resets any setting left out, so send them all. */
+export const poolUpdate = (UserPoolId: string) => ({ UserPoolId, ...settings });
 
-  const roles = {
-    Coordinator: "Adds donations and collection points",
-    Volunteer: "Claims, collects and delivers bundles",
-    Shelter: "Posts needs and confirms receipts",
+const client = {
+  ClientName: clientName,
+  ExplicitAuthFlows: ["ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"],
+  PreventUserExistenceErrors: "ENABLED",
+  EnableTokenRevocation: true,
+  AccessTokenValidity: 1,
+  IdTokenValidity: 1,
+  RefreshTokenValidity: 30,
+  TokenValidityUnits: { AccessToken: "hours", IdToken: "hours", RefreshToken: "days" },
+  ReadAttributes: ["email", "email_verified", "name"],
+  WriteAttributes: ["email", "name"],
+};
+
+export const clientInput = (UserPoolId: string) => ({
+  UserPoolId,
+  ...client,
+  GenerateSecret: false,
+});
+
+export const clientUpdate = (UserPoolId: string, ClientId: string) => ({
+  UserPoolId,
+  ClientId,
+  ...client,
+});
+
+/** admin-create-user input that emails a coordinator a temporary password. */
+export const inviteInput = (UserPoolId: string, email: string) => ({
+  UserPoolId,
+  Username: email,
+  DesiredDeliveryMediums: ["EMAIL"],
+  UserAttributes: [
+    { Name: "email", Value: email },
+    { Name: "email_verified", Value: "true" },
+    { Name: "name", Value: email.split("@")[0] },
+  ],
+});
+
+function main() {
+  const region = process.env.AUTH_REGION || "ap-south-1";
+  const scratch = mkdtempSync(join(tmpdir(), "blanket-auth-"));
+  const aws = (...args: string[]) =>
+    execFileSync("aws", [...args, "--region", region, "--output", "json"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  // JSON goes through a file so Windows argument quoting can't mangle it.
+  const awsJson = (command: string, input: object) => {
+    const file = join(scratch, "input.json");
+    writeFileSync(file, JSON.stringify(input));
+    return JSON.parse(aws("cognito-idp", command, "--cli-input-json", "file://" + file) || "{}");
   };
-  for (const [group, description] of Object.entries(roles))
-    try {
-      aws("cognito-idp", "create-group", "--user-pool-id", userPoolId,
-        "--group-name", group, "--description", description);
-    } catch (e: any) {
-      if (!String(e.stderr).includes("GroupExistsException")) throw e;
-    }
+  const query = (args: string[], q: string) =>
+    JSON.parse(aws("cognito-idp", ...args, "--query", q)) as string | null;
+  try {
+    let userPoolId = query(
+      ["list-user-pools", "--max-results", "60"],
+      `UserPools[?Name=='${poolName}'].Id | [0]`,
+    );
+    if (userPoolId) awsJson("update-user-pool", poolUpdate(userPoolId));
+    else userPoolId = awsJson("create-user-pool", poolInput()).UserPool.Id as string;
 
-  for (const a of accounts) {
-    const user = ["--user-pool-id", userPoolId, "--username", a.username];
-    try {
-      aws("cognito-idp", "admin-create-user", ...user, "--message-action", "SUPPRESS");
-    } catch (e: any) {
-      if (!String(e.stderr).includes("UsernameExistsException")) throw e;
-    }
-    aws("cognito-idp", "admin-enable-user", ...user);
-    aws("cognito-idp", "admin-set-user-password", ...user, "--password", password, "--permanent");
-    aws("cognito-idp", "admin-add-user-to-group", ...user, "--group-name", a.role);
-    process.stdout.write(".");
+    let clientId = query(
+      ["list-user-pool-clients", "--user-pool-id", userPoolId, "--max-results", "60"],
+      `UserPoolClients[?ClientName=='${clientName}'].ClientId | [0]`,
+    );
+    if (clientId) awsJson("update-user-pool-client", clientUpdate(userPoolId, clientId));
+    else clientId = awsJson("create-user-pool-client", clientInput(userPoolId)).UserPoolClient.ClientId as string;
+
+    const leads = emails(
+      process.env.COORDINATORS ??
+        (existsSync("coordinators.txt") ? readFileSync("coordinators.txt", "utf8") : ""),
+    );
+    for (const email of leads)
+      try {
+        awsJson("admin-create-user", inviteInput(userPoolId, email));
+        console.log("Invited " + email);
+      } catch (e: any) {
+        if (!String(e.stderr).includes("UsernameExistsException")) throw e;
+      }
+
+    writeFileSync(
+      "cognito.json",
+      JSON.stringify({ region, userPoolId, clientId }, null, 2) + "\n",
+    );
+    console.log(
+      "Pool " + userPoolId + " · client " + clientId + " · " + leads.length +
+        " coordinators · wrote cognito.json",
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
-
-  writeFileSync(
-    "cognito.json",
-    JSON.stringify({ region, userPoolId, clientId }, null, 2) + "\n",
-  );
-  console.log(
-    "\n" + accounts.length + " demo accounts ready · pool " + userPoolId +
-      " · client " + clientId + " · wrote cognito.json",
-  );
-} finally {
-  rmSync(scratch, { recursive: true, force: true });
 }
+
+if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/auth-setup.ts")) main();

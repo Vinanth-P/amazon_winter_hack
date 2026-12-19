@@ -681,6 +681,49 @@ function storyBoard(steps = 6) {
 }
 
 {
+  const { emails } = await import("./auth");
+  const setup = await import("./scripts/auth-setup");
+  const pool = setup.poolInput();
+  assert.deepEqual(pool.UsernameAttributes, ["email"]);
+  assert.deepEqual(pool.AutoVerifiedAttributes, ["email"]);
+  assert(pool.Schema.some((a) => a.Name === "name" && a.Required));
+  assert.equal(pool.AdminCreateUserConfig.AllowAdminCreateUserOnly, false);
+  assert.equal(pool.VerificationMessageTemplate.DefaultEmailOption, "CONFIRM_WITH_CODE");
+  assert.deepEqual(pool.AccountRecoverySetting.RecoveryMechanisms, [
+    { Name: "verified_email", Priority: 1 },
+  ]);
+  const update: Record<string, unknown> = setup.poolUpdate("pool-1");
+  assert.equal(update.UserPoolId, "pool-1");
+  for (const fixed of ["PoolName", "UsernameAttributes", "UsernameConfiguration", "Schema"])
+    assert(!(fixed in update), fixed + " can't change after creation");
+  for (const kept of ["AutoVerifiedAttributes", "AdminCreateUserConfig", "AccountRecoverySetting", "Policies"])
+    assert.deepEqual(update[kept], pool[kept as keyof typeof pool], kept + " must not reset");
+  const web = setup.clientInput("pool-1");
+  assert.equal(web.GenerateSecret, false);
+  assert.deepEqual(web.ExplicitAuthFlows, ["ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]);
+  assert.deepEqual([web.RefreshTokenValidity, web.TokenValidityUnits.RefreshToken], [30, "days"]);
+  const webUpdate: Record<string, unknown> = setup.clientUpdate("pool-1", "client-1");
+  assert.equal(webUpdate.ClientId, "client-1");
+  assert.equal(webUpdate.RefreshTokenValidity, 30);
+  assert(!("GenerateSecret" in webUpdate));
+  assert.deepEqual(setup.inviteInput("pool-1", "lead@example.com"), {
+    UserPoolId: "pool-1",
+    Username: "lead@example.com",
+    DesiredDeliveryMediums: ["EMAIL"],
+    UserAttributes: [
+      { Name: "email", Value: "lead@example.com" },
+      { Name: "email_verified", Value: "true" },
+      { Name: "name", Value: "lead" },
+    ],
+  });
+  assert.deepEqual(emails(" Lead@Example.com,\nsecond@example.org  not-an-email\n"), [
+    "lead@example.com",
+    "second@example.org",
+  ]);
+  console.log("PASS auth:setup asks for an email pool with sign-up, code checks, email recovery, 30-day sessions and emailed coordinator invites");
+}
+
+{
   const { routeChanges, routeMessage } = await import("./alert");
   const before = storyBoard(2); // collected, every item has a stop
   const after = storyBoard(3); // Paharganj cut from 10 to 4
