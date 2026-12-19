@@ -1,4 +1,12 @@
 .groupContext strong { overflow-wrap:anywhere; min-width:0 }
+.guestStart { max-width: 570px; gap: 18px }
+.guestStart .heading > a:last-child, .guestStart .groupBox > svg { color: var(--accent) }
+.guestStart .groupBox { gap: 14px; padding: clamp(20px, 4vw, 32px) }
+.guestStart :is(h1,h2,p) { margin: 0; line-height: 1.45 }
+.guestStart h1 { font-size: clamp(26px,5vw,36px); line-height: 1.12 }
+.guestStart h2 { font-size: 20px }
+.guestStart .primary, .guestStart .secondary { display:flex; align-items:center; justify-content:center; gap:8px; min-height:48px }
+.guestStart :is(.primary,.secondary) svg { width:18px; flex-shrink:0 }
 .groupPicker {
   width: min(680px, 92vw);
   margin: 0 auto;

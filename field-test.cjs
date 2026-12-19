@@ -111,7 +111,7 @@ async function login(p, role, name) {
       .waitFor();
     await btn(a, "Pickups").click();
     await shot(d, "landing");
-    await d.getByRole("link", { name: "Offer a donation" }).click();
+    await d.getByRole("link", { name: "Donate blankets or jackets" }).click();
     await d.getByLabel("Or search your area").fill("Lajpat");
     await btn(d, "Lajpat Nagar, Delhi, India").click();
     await d

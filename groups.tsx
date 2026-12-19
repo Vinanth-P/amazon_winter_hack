@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, CirclePlus, House, QrCode, Users } from "lucide-react";
+import { ArrowRight, CirclePlus, HandHeart, House, MapPin, QrCode, Users } from "lucide-react";
 import type { Member } from "./model";
 import { Brand } from "./parts";
 import { idToken } from "./session";
@@ -56,10 +56,54 @@ function message(error: unknown) {
     : "No answer. Check your connection and try again.";
 }
 
+export function GuestStart({ action, signedIn, groups }: {
+  action: "give" | "report"; signedIn: boolean; groups?: Membership[];
+}) {
+  const [error, setError] = useState("");
+  const giving = action === "give";
+  const Icon = giving ? HandHeart : MapPin;
+  return <main className="groupPicker guestStart">
+    <div className="heading"><Brand /><a href="./">Back home</a></div>
+    <section className="panel groupBox">
+      <Icon size={32} aria-hidden />
+      <h1>{giving ? "Donate blankets or jackets" : "Report people in the cold"}</h1>
+      <p>{giving ? "Offer clean, dry items and choose a drop-off point. Blanket Run doesn’t accept money."
+        : "Share a location and how many people need warm clothing. A coordinator will verify the report before sending volunteers."}</p>
+      {groups ? <>
+        <h2>Choose a relief group</h2>
+        {groups.length === 0 && <p>You have no groups yet. Ask a local relief team for its link below.</p>}
+        {groups.map(g => <a key={g.id} className="panel groupRow" href={groupUrl(g.id, action)}><strong>{g.name}</strong><ArrowRight /></a>)}
+        <a className="link" href="?groups">Start or join a group</a>
+      </> : <a className="primary" href={"?groups&for=" + action}>
+        {signedIn ? "Choose my group" : "Sign in to choose a group"} <ArrowRight />
+      </a>}
+    </section>
+    <form className="panel groupBox" onSubmit={event => {
+      event.preventDefault();
+      try {
+        const link = new URL(String(new FormData(event.currentTarget).get("link")).trim());
+        const id = link.searchParams.get("group") ?? "";
+        if (link.origin === location.origin && /^[a-f0-9]{32}$/.test(id)) {
+          location.assign(groupUrl(id, action));
+          return;
+        }
+      } catch { /* Show the same guidance for malformed or unrelated links. */ }
+      setError("Use a Blanket Run group link from this site. A membership invitation is a different link.");
+    }}>
+      <h2>Have a group link?</h2>
+      <p>Paste the link shared by the relief team to continue without an account.</p>
+      <label>Group link<input name="link" type="text" inputMode="url" required placeholder="Paste link here" /></label>
+      {error && <p role="alert" className="error">{error}</p>}
+      <button className="secondary">Continue as guest <ArrowRight /></button>
+    </form>
+  </main>;
+}
+
 export function GroupPicker({ signOut }: { signOut: () => void }) {
   const [choice, choose] = useState(groupChoice);
   const retry = useRef<{ name: string; op: string } | null>(null);
-  const [groups, setGroups] = useState<Membership[]>([]);
+  const [groups, setGroups] = useState<Membership[]>();
+  const action = new URLSearchParams(location.search).get("for");
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,6 +137,8 @@ export function GroupPicker({ signOut }: { signOut: () => void }) {
       setBusy(false);
     }
   }
+  if (!loadError && (action === "give" || action === "report"))
+    return groups ? <GuestStart action={action} signedIn groups={groups} /> : <p role="status">Loading groups…</p>;
   return (
     <main className="groupPicker">
       <div className="heading">
@@ -105,7 +151,7 @@ export function GroupPicker({ signOut }: { signOut: () => void }) {
           Could not load your groups. {loadError} <a href={location.href}>Reload</a>
         </p>
       )}
-      {groups.map((g) => (
+      {groups?.map((g) => (
         <a className="panel groupRow" key={g.id} href={groupUrl(g.id)}>
           <span>
             <strong>{g.name}</strong>

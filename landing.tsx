@@ -158,7 +158,7 @@ export function Landing({
               losing track of a single item.
             </p>
             <div className="heroActions">
-              <a className="primary link" href={groupUrl(groupId, "give")}><HandHeart/>Offer a donation</a>
+              <a className="primary link" href={groupUrl(groupId, "give")}><HandHeart/>Donate blankets or jackets</a>
               <a className="secondary" href={groupUrl(groupId, "report")}><MapPin /> Report people in the cold</a>
               <button className="secondary" type="button" onClick={() => setOpen(true)}>
                 Sign in to the live board <ArrowRight />
@@ -580,6 +580,7 @@ function SignIn({
               {(choice || new URLSearchParams(location.search).has("groups")) && (
                 <p className="roleIntro">{choice === "createGroup" ? "Sign in or create an account to start your relief group."
                   : choice ? "Sign in or create an account to request volunteer or shelter access."
+                  : new URLSearchParams(location.search).has("for") ? "Sign in to choose the relief group that should receive your offer or report."
                   : "Sign in or create an account to start or join a relief group."}</p>
               )}
               {localSignIn && (

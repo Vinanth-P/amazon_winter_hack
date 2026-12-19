@@ -69,6 +69,13 @@ async function run() {
   const guest = await owner.getByRole("link",{name:"Donate",exact:true}).getAttribute("href");
   assert.equal(new URL(guest).searchParams.get("group"), group);
   await shot(owner,"invitation");
+  const member = await phone("Aarav", "/?groups&for=give");
+  const destination = member.locator(".groupRow").filter({hasText:"Delhi Relief"}).and(member.locator('a[href*="'+group+'"]'));
+  await destination.click();
+  assert.equal(new URL(member.url()).searchParams.get("group"),group);
+  await member.getByText("Give a blanket or jacket",{exact:true}).waitFor();
+  await member.context().close();
+  console.log("PASS signed-in donation opens the selected group's form");
   const v = await phone("Meera",new URL(link).search);
   await button(v,"Request access").click();
   await v.locator(".waiting").waitFor();

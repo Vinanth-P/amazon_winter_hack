@@ -118,6 +118,7 @@ import { useNotifications, NotificationCenter } from "./notifications";
 import "./notifications.css";
 import "./fieldwork.css";
 const GroupPicker = lazy(() => import("./groups").then(m => ({default: m.GroupPicker})));
+const GuestStart = lazy(() => import("./groups").then(m => ({default: m.GuestStart})));
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
 const roles = ["Coordinator", "Volunteer", "Shelter"];
@@ -2040,12 +2041,7 @@ function Workspace() {
       <PracticeStart start={() => begin(true)} />
     );
   if (!groupId && !import.meta.env.VITE_COGNITO_ENDPOINT && (params.get("give") === "" || params.has("report"))) {
-    const giving = params.has("give");
-    return <main className="panel p-5">
-      <h1>{giving ? "Offer a donation" : "Report a need"}</h1>
-      <p>Ask the coordinator for the group’s {giving ? "donation" : "report"} link. Open it to send your details straight to that team without an account.</p>
-      <a className="secondary" href="?groups">My groups</a> <a href="./">Home</a>
-    </main>;
+    return <Suspense fallback={null}><GuestStart action={params.has("give") ? "give" : "report"} signedIn={!!session} /></Suspense>;
   }
   if (params.has("give")) return <Suspense fallback={null}><Give id={params.get("give")!} /></Suspense>;
   if (params.has("report")) return <Suspense fallback={<p role="status" className="p-5">Loading the report form…</p>}><ReportForm /></Suspense>;
