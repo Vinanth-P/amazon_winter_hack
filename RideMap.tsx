@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Bike, Car, Crosshair, LocateFixed, Minus, Plus, Route, RotateCcw } from "lucide-react";
 import { MapView } from "./street";
+import { Guidance } from "./Guidance";
 import type { Keys } from "./map-view";
 import { chooseTravel, roadPlan, travel } from "./roads";
 import type { Place } from "./model";
@@ -271,7 +272,7 @@ export function useLive(leg: Leg | undefined) {
   }
 
   return {
-    leg, plan, failed, mode, gps, active,
+    leg, plan, failed, mode, gps, active, visible, routing: !!request,
     togo,
     dot: guide.dot,
     fix: guide.fix,
@@ -385,6 +386,7 @@ function RouteView({points, hi, pickup, roads, live}: {points: Place[]; hi: bool
         {live.active ? (hi ? "GPS बंद करें" : "Stop GPS") : (hi ? "GPS चालू करें" : "Start GPS")}
       </button>
       {note && <span role="status">{note}</span>}
+      {live.active && <Guidance live={live} hi={hi} />}
     </div>}
   </div>;
 }

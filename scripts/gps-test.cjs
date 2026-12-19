@@ -32,6 +32,11 @@ async function exercise(browser) {
   await c.close();
   await p.addInitScript(() => {
     let serial = 0;
+    window.spoken = [];
+    Object.defineProperty(window, "speechSynthesis", { value: {
+      speak(u) { window.spoken.push([u.lang, u.text]); },
+      cancel() {},
+    }});
     const watches = new Map();
     window.hasWatch = () => watches.size > 0;
     window.hiddenForTest = (hidden) => {
@@ -65,7 +70,8 @@ async function exercise(browser) {
   assert.equal(await p.evaluate(() => window.hasWatch()),false);
   await p.locator(".rideTiles[data-map=ready]").waitFor();
   await p.locator(".routeText b").waitFor();
-  await btn(p,"Start GPS").click();
+  assert.equal(await p.getByRole("link",{name:"Navigate in Google Maps"}).count(),0);
+  await btn(p,"Start GPS in Blanket Run").click();
   await p.waitForFunction(() => window.hasWatch());
   await p.evaluate(point => window.fix(point, Date.now(), 300), route[0]);
   assert.equal(await p.locator(".meDot").count(),0);
@@ -82,10 +88,18 @@ async function exercise(browser) {
     mins=n;
     if(i===0) {
       await p.locator(".meDot[data-heading]").waitFor();
+      await p.locator(".turnGuide").getByText(/Turn left/).waitFor();
+      await btn(p,"Voice on").click();
+      await btn(p,"Repeat instruction").click();
+      const calls = await p.evaluate(() => window.spoken);
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0][0], "en-IN");
+      assert.match(calls[0][1], /Turn left.*Saraswati Marg/);
+      assert.deepEqual(calls[0], calls[1]);
       await p.waitForTimeout(600);
-      await p.mouse.move(160,192);
+      await p.mouse.move(145,296);
       await p.mouse.down();
-      await p.mouse.move(238,230,{steps:10});
+      await p.mouse.move(230,320,{steps:10});
       await p.mouse.up();
       await btn(p,"Recenter").click();
       await p.waitForTimeout(500);
@@ -94,6 +108,11 @@ async function exercise(browser) {
     await p.waitForTimeout(460);
   }
   const sorted = times.slice().sort((a,b) => a-b);
+  const speech = await p.evaluate(() => window.spoken.map(s=>s[1]));
+  assert(speech.some(x=>x.includes("Turn right")));
+  assert(speech.some(x=>x.includes("roundabout")));
+  await btn(p,"Mute").click();
+  console.log("PASS next turn, browser speech requests, repeat, roundabout and mute");
   console.log("GPS marker p95 over 20 simulated fixes", Math.round(sorted[18]), "ms");
   assert(sorted[18]<300);
   assert(sends>0);
@@ -103,6 +122,7 @@ async function exercise(browser) {
   const arrived = Date.now();
   await p.evaluate(t => window.fix([77.216,28.644], t),at+21*35000);
   await p.locator(".arrivedHere").getByText(/Paharganj Shelter/).waitFor({timeout:5000});
+  assert.equal(await p.evaluate(() => window.spoken.length), speech.length);
   console.log("PASS two nearby fixes show arrival after", Date.now()-arrived, "ms, handoff remains manual");
   if(process.env.CAPTURE) await p.screenshot({path:process.env.CAPTURE+"/arrival.png"});
   await btn(p, "Stop GPS").click();

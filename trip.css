@@ -6,6 +6,9 @@
 .practiceRoute .tripNavigate,.tripMaps .tripNavigate {background:var(--selected);border-color:var(--accent)}
 .stopPreview button,.pickupMapLink {color:var(--accent);font-weight:600;min-height:44px;justify-content:center;width:100%}
 .tripMaps {display:grid;gap:6px}
+.tripMaps summary {cursor:pointer;color:var(--muted);text-align:center;font-size:13px;padding:10px}
+.tripMaps details small {display:block;margin-top:6px}
+.offerLinks small {color:var(--muted);font-size:12px;text-align:right}
 .tripMaps small {font-size:12px;color:var(--muted);text-align:center}
 .arrivedHere {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px 12px;padding:14px;border-radius:14px;background:color-mix(in srgb,var(--success) 14%,var(--surface))}
 .arrivedHere svg {color:var(--success)}

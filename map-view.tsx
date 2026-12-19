@@ -189,7 +189,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
         dragRotate: false,
         pitchWithRotate: false,
         touchPitch: false,
-        scrollZoom: false,
+        scrollZoom: true,
         fadeDuration: 0,
       });
     } catch {
@@ -225,6 +225,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
     m.on("resize", () => frame());
     m.on("zoom", ring);
     m.on("dragstart", (e) => e.originalEvent && now.current.onDrag?.());
+    m.on("zoomstart", (e) => e.originalEvent && now.current.onDrag?.());
     m.on("click", (e) => hit(e)?.onClick?.());
     m.on("mousemove", (e) => {
       const l = hit(e);

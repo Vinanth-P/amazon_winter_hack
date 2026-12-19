@@ -44,7 +44,7 @@ All automated suites run locally with blanked AWS credentials and make zero live
 
 ## What was cut and current limits
 
-- **Cut from scope.** In-app turn-by-turn voice and maneuver banners (`B5`) and a night safety SOS alert (`C1`) were cut before submission. Volunteers can still open external Google Maps directions for turn-by-turn guidance.
+- **Navigation.** The active trip displays upcoming turns and offers spoken prompts in English or Hindi using browser speech synthesis. Coverage depends on the route's step data and device voices. The night safety SOS alert remains outside this release.
 - **Not yet deployed on AWS.** `npm run deploy` has been verified offline against a fake AWS CLI and is held locally until the operator runs it. Cognito default email delivery to Gmail inboxes (limited to about 50 emails per day by AWS) and actual Amazon Location monthly billing remain untested until deployment.
 - **No field trial yet.** No real NGO, volunteer, or shelter has tested the app in Delhi. GPS accuracy, phone battery use, and Wake Lock behavior at night are tested with simulated fixes rather than real phones on the road.
 - **Single-item board.** Active inventory and runs live in one versioned DynamoDB item (archived journeys, reports, and positions live in separate items). That keeps transactions exact for one city group, but a large multi-city network should partition the board by zone.

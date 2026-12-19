@@ -225,6 +225,7 @@ async function login(p, role, name) {
     await mark(a, 4);
     await mark(m, 4);
     await a.locator(".mapDistance").getByText(/Road route unavailable/).waitFor();
+    await a.locator(".tripMaps summary").click();
     assert(
       (
         await a.getByRole("link", { name: "Navigate in Google Maps", exact: true }).getAttribute("href")

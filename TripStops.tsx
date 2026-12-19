@@ -4,6 +4,7 @@ import { get, type Board, type Run } from "./model";
 import { quantityText } from "./journey";
 import { directions, routeStops } from "./roads";
 import { hindi, hindiEvent } from "./volunteer";
+import type { Live } from "./RideMap";
 
 function StreetHandoff({ hi, quantity, hub, arrived, confirm }: {
   hi: boolean;
@@ -41,7 +42,8 @@ function StreetHandoff({ hi, quantity, hub, arrived, confirm }: {
   );
 }
 
-export function TripStops({ board, run, hi, practice, deadline, act, current, select, visitShelter, arrived }: {
+export function TripStops({ board, run, hi, practice, deadline, act, current, select, visitShelter, arrived, gps }: {
+  gps?: Pick<Live, "active" | "toggle" | "dot" | "gps">;
   arrived?: boolean;
   visitShelter?: () => void;
   current?: string;
@@ -118,10 +120,22 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
       </ol>
       {target && !run.arrivedAtNeed && !(arrived && current) && (
         <div className="tripMaps">
+          {gps && !gps.active && <>
+            <button className="tripNavigate" onClick={gps.toggle}>
+              <Navigation /> {hi ? "यहीं GPS चालू करें" : "Start GPS in Blanket Run"}
+            </button>
+            <small>{hi ? "समन्वयक और गंतव्य आश्रय आपकी लोकेशन देख सकते हैं।" : "Your coordinator and destination shelter can see your location."}</small>
+          </>}
+          {gps?.active && <small role="status">{gps.gps === "on" && gps.dot
+            ? (hi ? "GPS चालू है · यह स्क्रीन खुली रखें" : "GPS active · Keep this screen open")
+            : (hi ? "नक्शे पर GPS की स्थिति देखें" : "Check GPS status on the map")}</small>}
+          <details>
+          <summary>{hi ? "बाहरी नेविगेशन" : "External navigation"}</summary>
           <a className="tripNavigate" href={practice && !reserved ? directions([target], routeStops(board, run).start) : directions([target])} target="_blank" rel="noreferrer">
             <Navigation /> {hi ? "Google Maps में रास्ता देखें" : "Navigate in Google Maps"}
           </a>
           {!practice && <small>{hi ? "Google Maps में लोकेशन साझा करना रुक जाता है और लौटने पर फिर शुरू होता है।" : "Sharing pauses in Google Maps and resumes when you come back."}</small>}
+          </details>
         </div>
       )}
       {reserved ? (

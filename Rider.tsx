@@ -1,7 +1,6 @@
 import { type ReactNode } from "react";
-import { ArrowUpRight, Bike, Check, CirclePause, CirclePlay, HandHeart, MapPin, MapPinned, PackageOpen, History, Warehouse, Route, Navigation } from "lucide-react";
+import { Bike, Check, CirclePause, CirclePlay, HandHeart, MapPin, MapPinned, PackageOpen, History, Warehouse, Route } from "lucide-react";
 import { Emblem } from "./art";
-import { directions } from "./roads";
 import { type Place } from "./model";
 import { hindi } from "./volunteer";
 
@@ -69,9 +68,7 @@ export function PickupOffer({hub, drops, onClaim, onPreview, selected, hi, urgen
       <button aria-pressed={selected} onClick={onPreview}><MapPinned />
         {selected ? (hi ? "नक्शे पर है" : "On map") : (hi ? "नक्शा देखें" : "Show on map")}
       </button>
-      <a href={directions(drops.map(d => d.place),hub)} target="_blank" rel="noreferrer">
-        <Navigation /> Google Maps <ArrowUpRight />
-      </a>
+      <small>{hi ? "पिकअप के बाद GPS चालू करें" : "GPS available after pickup"}</small>
     </div>
     {onClaim && <button className="primary" onClick={onClaim}>
       <Bike />{drops.length > 1 ? (hi ? drops.length + " पड़ाव बुक करें" : "Claim " + drops.length + " stops") : (hi ? hindi("Claim pickup") : "Claim pickup")}

@@ -69,5 +69,6 @@ export const reroute = (g: Guide, last: number, now: number) => g.off >= 2 && no
 
 export function left(line: Line, minutes: number, p: Point) {
   const a = along(line, p);
-  return { minutes: Math.ceil((minutes * a.left) / (a.total || 1)), km: a.left / 1000, rest: a.rest };
+  return { off: a.off, fraction: a.total ? 1 - a.left / a.total : 0,
+    minutes: Math.ceil((minutes * a.left) / (a.total || 1)), km: a.left / 1000, rest: a.rest };
 }

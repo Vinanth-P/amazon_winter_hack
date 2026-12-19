@@ -986,6 +986,7 @@ function App({
         )}
         {guiding && (
           <TripStops board={s} run={r} hi={hi} practice={practice} deadline={time(r.expires)} act={act}
+            gps={running && carrying?.id === r.id ? live : undefined}
             arrived={carrying?.id === r.id && live.arrived}
             visitShelter={practice && r.arrivedAtNeed ? () => switchTo(roles[2], siteOf(r.arrivedAtNeed!).id) : undefined}
             current={nextNeed(r)} select={id => {

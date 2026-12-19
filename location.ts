@@ -23,6 +23,7 @@ import recordings from "./fixtures/location.json";
 export type Mode = "car" | "scooter";
 export type Point = { lat: number; lng: number };
 export type Step = {
+  offset?: number;
   type: string;
   m: number;
   dir?: string;
@@ -173,6 +174,7 @@ function step(s: RouteVehicleTravelStep): Step {
     (Number(s.ExitNumber?.[0]?.Value) || undefined);
   return {
     type: s.Type!,
+    offset: s.GeometryOffset,
     m: s.Distance ?? 0,
     ...(detail?.SteeringDirection && { dir: detail.SteeringDirection }),
     ...(exit && { exit }),
