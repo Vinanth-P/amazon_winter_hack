@@ -18,19 +18,20 @@ import {
 import {
   confirmSignUp,
   forgotPassword,
+  localSignIn,
   newPassword,
   resendCode,
   resetPassword,
   signIn,
   signUp,
   SignInError,
+  type CodeDelivery,
   type Field,
   type NewPassword,
   type Session,
 } from "./session";
 
 const api = import.meta.env.VITE_API || "/api";
-const localSignIn = Boolean(import.meta.env.VITE_COGNITO_ENDPOINT);
 const roles: Role[] = ["Coordinator", "Volunteer", "Shelter"];
 
 // The 10 → 4 + 6 story, worked out by the same engine the server runs.
@@ -351,14 +352,14 @@ export function Landing({
 type Step =
   | { kind: "signIn" }
   | { kind: "create" }
-  | { kind: "code"; email: string; password: string }
+  | { kind: "code"; email: string; password: string; delivery?: CodeDelivery }
   | { kind: "forgot" }
-  | { kind: "reset"; email: string }
+  | { kind: "reset"; email: string; delivery: CodeDelivery }
   | { kind: "newPassword"; challenge: NewPassword };
 const titles: Record<Step["kind"], [string, string]> = {
   signIn: ["Sign in", "Sign in to Blanket Run"],
   create: ["Create account", "Create your account"],
-  code: ["Confirm email", "Check your email"],
+  code: ["Confirm email", localSignIn ? "Confirm your demo account" : "Check your email"],
   forgot: ["Reset password", "Reset your password"],
   reset: ["Reset password", "Choose a new password"],
   newPassword: ["Choose password", "Choose your password"],
@@ -382,6 +383,7 @@ function SignIn({
   const [error, setError] = useState<{ text: string; field?: Field } | null>(null);
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -416,11 +418,14 @@ function SignIn({
     if (busy) return;
     setBusy(true);
     setError(null);
+    setInfo("");
     try {
       await task();
     } catch (e) {
-      if (e instanceof SignInError) setError({ text: e.message, field: e.field });
-      else setError({ text: e instanceof Error ? e.message : "Something went wrong. Try again." });
+      if (e instanceof SignInError) {
+        const field = e.field && formRef.current?.elements.namedItem(e.field) ? e.field : undefined;
+        setError({ text: e.message, field });
+      } else setError({ text: e instanceof Error ? e.message : "Something went wrong. Try again." });
     }
     setBusy(false);
   }
@@ -440,17 +445,17 @@ function SignIn({
         } catch (err) {
           if (!(err instanceof SignInError && err.code === "UserNotConfirmedException"))
             throw err;
-          go({ kind: "code", email, password }, err.message);
+          go({ kind: "code", email, password });
         }
       else if (step.kind === "create") {
-        await signUp(text("name"), email, password);
-        go({ kind: "code", email, password });
+        const delivery = await signUp(text("name"), email, password);
+        go({ kind: "code", email, password, delivery });
       } else if (step.kind === "code") {
         await confirmSignUp(step.email, text("code"));
         await finish(step.email, step.password);
       } else if (step.kind === "forgot") {
-        await forgotPassword(email);
-        go({ kind: "reset", email });
+        const delivery = await forgotPassword(email);
+        go({ kind: "reset", email, delivery });
       } else if (step.kind === "reset") {
         await resetPassword(step.email, text("code"), password);
         await finish(step.email, password);
@@ -534,7 +539,7 @@ function SignIn({
     </>
   );
   const back = (
-    <button type="button" className="link" onClick={() => go({ kind: "signIn" })}>
+    <button type="button" className="link" disabled={busy} onClick={() => go({ kind: "signIn" })}>
       Back to sign in
     </button>
   );
@@ -556,7 +561,7 @@ function SignIn({
             <X />
           </button>
         </div>
-        <form className="content" onSubmit={submit}>
+        <form ref={formRef} className="content" onSubmit={submit}>
           {notice && step.kind === "signIn" && (
             <p className="notice mb-5" role="alert">
               {notice}
@@ -571,7 +576,7 @@ function SignIn({
             <>
               {localSignIn && (
                 <>
-                  <p className="roleIntro">Choose a demo account, or sign in with your own email.</p>
+                  <p className="roleIntro">Local demo. Choose a sample role or sign in with a test email. Use test data only.</p>
                   <div className="segmented mb-4" role="group" aria-label="Role">
                     {roles.map((r) => (
                       <button
@@ -629,31 +634,40 @@ function SignIn({
           )}
           {step.kind === "create" && (
             <>
-              <p className="roleIntro">
-                Anyone can join. A coordinator approves you before you claim pickups.
-              </p>
+              <div className="signupRoles">
+                <p><strong>Apply as a volunteer.</strong> A coordinator must approve you before you can claim pickups.</p>
+                <p>Shelter staff can ask a coordinator to assign their shelter after signup. Coordinators join by invitation only.</p>
+                <p>Donors and reporters can use Blanket Run without an account.</p>
+              </div>
+              {localSignIn && <p className="notice mb-5">Local demo. Use test data only. No email is sent. Your code appears here after signup.</p>}
               {nameField()}
               {emailField}
               {secret("Password", "new-password")}
             </>
           )}
-          {step.kind === "code" && (
-            <>
-              <p className="roleIntro">Enter the 6-digit code we emailed to {step.email}.</p>
-              {codeField}
-            </>
-          )}
           {step.kind === "forgot" && (
             <>
-              <p className="roleIntro">We'll email you a code to reset your password.</p>
+              <p className="roleIntro">{localSignIn
+                ? "Local demo. Use a test account. No email is sent. Your reset code appears here."
+                : "We'll email you a code to reset your password."}</p>
               {emailField}
             </>
           )}
-          {step.kind === "reset" && (
+          {(step.kind === "code" || step.kind === "reset") && (
             <>
-              <p className="roleIntro">Enter the 6-digit code we emailed to {step.email}, then choose a new password.</p>
+              {localSignIn ? (
+                <div className="demoCode" role="status">
+                  <strong>Local demo. No email is sent.</strong>
+                  <p>Test account {step.email}</p>
+                  {step.delivery?.kind === "demo"
+                    ? <p>Enter this demo code <code>{step.delivery.code}</code></p>
+                    : <p>Select Resend code to show a new demo code here.</p>}
+                </div>
+              ) : (
+                <p className="roleIntro">Enter the latest code for {step.email}. Check your spam folder or select Resend code if it hasn't arrived.</p>
+              )}
               {codeField}
-              {secret("New password", "new-password")}
+              {step.kind === "reset" && secret("New password", "new-password")}
             </>
           )}
           {step.kind === "newPassword" && (
@@ -671,7 +685,7 @@ function SignIn({
                   signIn: localSignIn && email === pick.email ? "Sign in as " + pick.name : "Sign in",
                   create: "Create account",
                   code: "Confirm email",
-                  forgot: "Email me a code",
+                  forgot: localSignIn ? "Show demo code" : "Email me a code",
                   reset: "Save password and sign in",
                   newPassword: "Save and sign in",
                 }[step.kind]}
@@ -679,10 +693,13 @@ function SignIn({
           <div className="signLinks">
             {step.kind === "signIn" && (
               <>
-                <button type="button" className="link" onClick={() => go({ kind: "forgot" })}>
+                <button type="button" className="link" disabled={busy} onClick={() => go({ kind: "forgot" })}>
                   Forgot password?
                 </button>
-                <button type="button" className="link" onClick={() => go({ kind: "create" })}>
+                <button type="button" className="link" disabled={busy} onClick={() => {
+                  if (localSignIn && email === pick.email) setEmail("");
+                  go({ kind: "create" });
+                }}>
                   New here? Create account
                 </button>
               </>
@@ -698,8 +715,14 @@ function SignIn({
                   onClick={() => {
                     const to = step.email;
                     run(async () => {
-                      await (step.kind === "code" ? resendCode(to) : forgotPassword(to));
-                      setInfo("We sent a new code to " + to + ".");
+                      const delivery = await (step.kind === "code" ? resendCode(to) : forgotPassword(to));
+                      setStep({ ...step, delivery });
+                      const input = formRef.current?.querySelector<HTMLInputElement>('input[name="code"]');
+                      if (input) {
+                        input.value = "";
+                        input.focus();
+                      }
+                      if (delivery.kind === "email") setInfo("We sent a new code to " + to + ".");
                     });
                   }}
                 >

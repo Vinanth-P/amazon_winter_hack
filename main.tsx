@@ -171,11 +171,13 @@ function App({
   me,
   onSignOut,
   recheck = () => {},
+  accessChanged = false,
   boot,
 }: {
   me: Member | null;
   onSignOut: (notice?: string) => void;
   recheck?: () => void;
+  accessChanged?: boolean;
   boot?: () => Promise<Response> | undefined;
 }) {
   // Until a coordinator approves them, a person browses pickups as a volunteer and can't change anything.
@@ -230,7 +232,7 @@ function App({
   const sites = s.sites.filter((p) => !p.retired && (approved || p.kind !== "street"));
   const shelters = sites.filter((p) => p.kind !== "street");
   const setup = manage && (!s.points.length || !s.sites.some((p) => p.kind !== "street"));
-  const page = setup ? 5 : tab;
+  const page = setup && tab !== 4 ? 5 : tab;
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState("");
   const [pickupFilter, setPickupFilter] = useState<PickupFilter | null>(null);
@@ -292,8 +294,18 @@ function App({
     version = useRef(0),
     timer = useRef(0);
   const accountModal = practice ? "Switch role" : "Account";
-  const [members, review] = usePeople(manage);
+  const [members, review] = usePeople(manage, recheck);
   const waiting = members?.filter((p) => p.status === "pending").length ?? 0;
+  const applications = waiting === 1 ? "1 pending application" : waiting + " pending applications";
+  const [showApproval, setShowApproval] = useState(accessChanged && approved);
+  const previousApplicants = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!members) return;
+    const before = previousApplicants.current;
+    const pending = members.filter(p => p.status === "pending").map(p => p.sub);
+    previousApplicants.current = new Set(pending);
+    if (before && pending.some(sub => !before.has(sub))) notify("New application · Review in People");
+  }, [members]);
   const coord = role === roles[0],
     vol = role === roles[1],
     sh = role === roles[2];
@@ -409,6 +421,7 @@ function App({
     return () => {
       mounted.current = false;
       clearInterval(i);
+      clearTimeout(timer.current);
       window.removeEventListener("keydown", close);
     };
   }, []);
@@ -538,6 +551,8 @@ function App({
       </div>
     );
   const shelter = sh ? shelters.find((p) => p.id === who) : undefined;
+  const approval = (hi ? "स्वयंसेवक के रूप में मंज़ूरी मिली" : "Approved as " + role) +
+    (shelter ? " · " + shelter.name : "");
   const streetCount = sites.length - shelters.length;
   const display = shelter?.name ?? me?.name ?? who;
   const numbers = counts(s),
@@ -574,7 +589,7 @@ function App({
     (r) => free(r) > 0 && (!vol || r.who === who) && !sh,
   );
   const urgent = needs.filter((n) => n.urgent && n.q > incoming(s, n.id));
-  const alerts = custody.length + urgent.length;
+  const alerts = custody.length + urgent.length + waiting + Number(showApproval);
   const alertButton = (
     <button
       className="alerts"
@@ -1254,6 +1269,12 @@ function App({
         {connectionNotice && (
           <div className="notice" role="status">{connectionNotice}</div>
         )}
+        {showApproval && (
+          <div className="notice membership mb-4 flex items-center justify-between gap-3" role="status">
+            <b>{approval}</b>
+            <button aria-label={t("Close")} onClick={() => setShowApproval(false)}><X /></button>
+          </div>
+        )}
         {!approved && (
           <div className="notice waiting mb-4" role="status">
             <b>
@@ -1262,7 +1283,7 @@ function App({
                 : t("Your access is turned off. Ask your coordinator.")}
             </b>
             {me.status === "pending" && (
-              <p>{t("You can look around now. Claiming opens as soon as you are approved.")}</p>
+              <p>{t("You signed up as a volunteer. You can browse pickups while you wait. If you work at a shelter, ask the coordinator to assign you to it.")}</p>
             )}
           </div>
         )}
@@ -1394,12 +1415,14 @@ function App({
           )}
           {coord && page === 0 && waiting > 0 && (
             <button className="notice mb-4" onClick={() => go(4)}>
-              {waiting === 1 ? "1 new volunteer is" : waiting + " new volunteers are"} waiting
-              for approval <ArrowRight />
+              {applications} · Review in People <ArrowRight />
             </button>
           )}
           {coord && page === 4 && me && (
-            <People list={members} me={me} sites={shelters} review={review} />
+            <>
+              {setup && <button className="secondary mb-4" onClick={() => go(5)}>Back to setup</button>}
+              <People list={members} me={me} sites={shelters} review={review} />
+            </>
           )}
           {manage && page === 5 && (
             <Suspense fallback={<p role="status" className="p-5">Loading places…</p>}>
@@ -1741,6 +1764,14 @@ function App({
                 </Suspense>
               ) : modal === "Needs attention" ? (
                 <div className="attention">
+                  {waiting > 0 && (
+                    <button onClick={() => { M(""); go(4); scrollHome(); }}>
+                      <Users />
+                      <span><b>{applications}</b><small>Review in People</small></span>
+                      <ChevronRight />
+                    </button>
+                  )}
+                  {me && approved && <p className="p-3">{approval}</p>}
                   {!alerts && (
                     <p>{t("No urgent shortages or route changes right now.")}</p>
                   )}
@@ -1881,11 +1912,15 @@ function App({
     </>
   );
 }
+function accessKey(me: Member) {
+  return [me.sub, me.status, me.role, me.site].join();
+}
 function Workspace() {
   const [started, begin] = useState(false);
   const [session, setSession] = useState<Session | null>(loadSession);
   const [notice, setNotice] = useState("");
-  const [me, setMe] = useState<Member | null>(null);
+  const [membership, setMembership] = useState<{ me: Member; changed: boolean } | null>(null);
+  const me = membership?.me;
   const [unreachable, setUnreachable] = useState(false);
   const [check, recheck] = useReducer((n: number) => n + 1, 0);
   const firstBoard = useRef<Promise<Response> | undefined>(undefined);
@@ -1896,14 +1931,15 @@ function Workspace() {
     firstBoard.current = undefined;
     clearSession();
     setNotice(why ?? "");
-    setMe(null);
+    setMembership(null);
     setSession(null);
   }
-  // Who this is, from GET /me. Someone not yet approved is asked again every 2 s.
+  // Poll quickly while waiting for access. Recheck settled accounts less often.
   useEffect(() => {
     if (!session || elsewhere) return;
     warmMap();
-    let live = true,
+    let connecting = !me,
+      live = true,
       timer = 0;
     async function load() {
       try {
@@ -1911,13 +1947,13 @@ function Workspace() {
         if (!live) return;
         if (!token) return signOut(sessionEnded);
         const boot = (window as { __boot?: { me?: Promise<Response>; board?: Promise<Response> } }).__boot;
-        const preMe = !me ? boot?.me : undefined;
-        const preBoard = !me ? boot?.board : undefined;
+        const preMe = connecting ? boot?.me : undefined;
+        const preBoard = connecting ? boot?.board : undefined;
         if (boot) {
           delete boot.me;
           delete boot.board;
         }
-        if (!me && !firstBoard.current) {
+        if (connecting && !firstBoard.current) {
           const pre =
             preBoard ??
             fetch(api + "/board", {
@@ -1937,19 +1973,32 @@ function Workspace() {
         if (!res.ok) throw Error();
         const next: Member = await res.json();
         if (!live) return;
-        setMe(next);
+        connecting = false;
+        setMembership(previous => {
+          if (previous && accessKey(previous.me) === accessKey(next) && previous.me.v === next.v)
+            return previous;
+          return {
+            me: next,
+            changed: previous?.me.sub === next.sub && accessKey(previous.me) !== accessKey(next),
+          };
+        });
         setUnreachable(false);
-        if (next.status !== "approved" || (next.role === "Shelter" && !next.site))
-          timer = window.setTimeout(load, 2000);
+        const waiting = next.status === "pending" || (next.role === "Shelter" && !next.site);
+        timer = window.setTimeout(load, waiting ? 2000 : 15000);
       } catch {
         firstBoard.current = undefined;
         if (!live) return;
         setUnreachable(true);
-        timer = window.setTimeout(load, 2000);
+        timer = window.setTimeout(load, connecting ? 2000 : 15000);
       }
     }
+    function resume() {
+      if (!document.hidden) recheck();
+    }
+    document.addEventListener("visibilitychange", resume);
     load();
     return () => {
+      document.removeEventListener("visibilitychange", resume);
       live = false;
       clearTimeout(timer);
     };
@@ -1987,7 +2036,8 @@ function Workspace() {
     );
   return (
     <App
-      key={[me.sub, me.status, me.role, me.site].join()}
+      key={accessKey(me)}
+      accessChanged={membership.changed}
       me={me}
       recheck={recheck}
       onSignOut={signOut}

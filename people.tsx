@@ -10,7 +10,7 @@ type List = { v: number; people: Member[] };
 type Change = Pick<Member, "status" | "role" | "site">;
 
 /** Everyone in the group, polled every 5 s. An unchanged list costs a few bytes. */
-export function usePeople(on: boolean) {
+export function usePeople(on: boolean, recheck: () => void) {
   const [list, setList] = useState<Member[] | null>(null);
   const version = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -25,7 +25,13 @@ export function usePeople(on: boolean) {
           headers: { Authorization: "Bearer " + token },
           signal: AbortSignal.timeout(5000),
         });
-        if (!res.ok || !live) return;
+        if (!live) return;
+        if (res.status === 403 || res.status === 401) {
+          setList(null);
+          version.current = undefined;
+          return recheck();
+        }
+        if (!res.ok) return;
         const data: List | { v: number; same: true } = await res.json();
         if (!live || data.v < (version.current ?? 0)) return;
         version.current = data.v;
@@ -38,7 +44,7 @@ export function usePeople(on: boolean) {
       live = false;
       clearInterval(timer);
     };
-  }, [on]);
+  }, [on, recheck]);
   async function review(p: Member, x: Change): Promise<string> {
     try {
       const token = await idToken();

@@ -110,7 +110,12 @@ class Fault extends Error {
     super(message);
   }
 }
-const code = () => String(randomInt(0, 1e6)).padStart(6, "0");
+function code(previous?: string) {
+  let next: string;
+  do next = String(randomInt(0, 1e6)).padStart(6, "0");
+  while (next === previous);
+  return next;
+}
 const hide = (email: string) => email[0] + "***@" + email.split("@")[1];
 
 /**
@@ -152,7 +157,8 @@ export async function startCognitoLocal(opts: {
       throw new Fault("InvalidPasswordException", "Password did not conform with policy: Password not long enough");
     return password;
   };
-  const delivery = (email: string) => ({
+  const delivery = (email: string, DemoCode?: string) => ({
+    DemoCode,
     CodeDeliveryDetails: { Destination: hide(email), DeliveryMedium: "EMAIL", AttributeName: "email" },
   });
   const tokens = (u: User, refresh: boolean) => {
@@ -184,7 +190,7 @@ export async function startCognitoLocal(opts: {
       const u = { email, name: String(attr("name")).trim(), password: strong(x.Password), confirmed: false, verified: false, code: code() };
       add(u);
       mail(email, "signup", u.code);
-      return { UserConfirmed: false, UserSub: subOf(email), ...delivery(email) };
+      return { UserConfirmed: false, UserSub: subOf(email), ...delivery(email, u.code) };
     },
     ConfirmSignUp(x) {
       const u = user(x);
@@ -197,16 +203,16 @@ export async function startCognitoLocal(opts: {
       const u = user(x);
       if (!u) return delivery(String(x.Username));
       if (u.confirmed) throw new Fault("InvalidParameterException", "User is already confirmed.");
-      u.code = code();
+      u.code = code(u.code);
       mail(u.email, "signup", u.code);
-      return delivery(u.email);
+      return delivery(u.email, u.code);
     },
     ForgotPassword(x) {
       const u = user(x);
-      if (!u) return delivery(String(x.Username));
-      u.reset = code();
+      if (!u?.confirmed || u.invited) return delivery(String(x.Username));
+      u.reset = code(u.reset);
       mail(u.email, "reset", u.reset);
-      return delivery(u.email);
+      return delivery(u.email, u.reset);
     },
     ConfirmForgotPassword(x) {
       const u = user(x);
@@ -255,11 +261,19 @@ export async function startCognitoLocal(opts: {
   };
 
   const cors = {
-    "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "content-type,x-amz-target,x-amz-user-agent",
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   };
+  const loopback = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
   const server = createServer(async (req, res) => {
+    const origin = req.headers.origin;
+    res.setHeader("Cache-Control", "no-store");
+    if (!loopback.test("http://" + req.headers.host) ||
+        (origin && (req.url === "/mailbox" || !loopback.test(origin)))) {
+      res.writeHead(403);
+      return res.end();
+    }
+    if (origin) res.setHeader("Access-Control-Allow-Origin", origin);
     const reply = (status: number, x: object) => {
       res.writeHead(status, { ...cors, "Content-Type": "application/x-amz-json-1.1" });
       res.end(JSON.stringify(x));

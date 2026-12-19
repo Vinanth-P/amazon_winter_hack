@@ -877,6 +877,9 @@ function storyBoard(steps = 6) {
     op("InitiateAuth", { AuthFlow: "REFRESH_TOKEN_AUTH", AuthParameters: { REFRESH_TOKEN } });
   const fault = (r: { status: number; body: any }) => [r.status, r.body.__type];
   const mailbox = async (): Promise<Mail[]> => (await fetch(base + "mailbox")).json();
+  const foreign = await fetch(base + "mailbox", { headers: { Origin: "https://example.com" } });
+  assert.equal(foreign.status, 403);
+  assert.equal(foreign.headers.get("access-control-allow-origin"), null);
   const last = async (to: string, kind: Mail["kind"]) =>
     (await mailbox()).filter((m) => m.to === to && m.kind === kind).at(-1)!.code;
   const verifier = createVerifier(cfg);
@@ -908,12 +911,16 @@ function storyBoard(steps = 6) {
   assert.deepEqual(fault(await join("Priya", "warm-hands")), [400, "UsernameExistsException"]);
   assert.deepEqual(fault(await signIn("priya@example.com", "warm-hands")), [400, "UserNotConfirmedException"]);
   const code = await last("priya@example.com", "signup");
+  assert.equal(r.body.DemoCode, code);
   assert.match(code, /^\d{6}$/);
   const wrong = code === "000000" ? "111111" : "000000";
   assert.deepEqual(fault(await op("ConfirmSignUp", { Username: "priya@example.com", ConfirmationCode: wrong })), [400, "CodeMismatchException"]);
   r = await op("ResendConfirmationCode", { Username: "priya@example.com" });
   assert.equal(r.body.CodeDeliveryDetails.DeliveryMedium, "EMAIL");
   const resent = await last("priya@example.com", "signup");
+  assert.equal(r.body.DemoCode, resent);
+  assert.notEqual(resent, code);
+  assert.equal((await op("ConfirmSignUp", { Username: "priya@example.com", ConfirmationCode: code })).status, 400);
   assert.equal((await op("ConfirmSignUp", { Username: "priya@example.com", ConfirmationCode: resent })).status, 200);
   assert.deepEqual(await who(await signIn("priya@example.com", "warm-hands")), {
     sub: subOf("priya@example.com"),
@@ -921,11 +928,12 @@ function storyBoard(steps = 6) {
     verified: true,
     name: "Priya",
   });
-  console.log("PASS local sign-up mails a 6-digit code to /mailbox, confirms it and signs the new user in");
+  console.log("PASS local demo shows one code, invalidates the old code after resend and blocks foreign mailbox reads");
 
   assert.equal((await op("ForgotPassword", { Username: "nobody@example.com" })).status, 200);
-  await op("ForgotPassword", { Username: "priya@example.com" });
+  const resetResult = await op("ForgotPassword", { Username: "priya@example.com" });
   const reset = await last("priya@example.com", "reset");
+  assert.equal(resetResult.body.DemoCode, reset);
   const confirm = (Password: string, ConfirmationCode = reset) =>
     op("ConfirmForgotPassword", { Username: "priya@example.com", ConfirmationCode, Password });
   assert.deepEqual(fault(await confirm("new-mittens", wrong === reset ? code : wrong)), [400, "CodeMismatchException"]);

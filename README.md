@@ -126,7 +126,10 @@ Confirm the Amazon SNS email subscription so Lambda error alarms reach your inbo
 
 ## How sign-in works
 
-- Anyone can register with an email address and a 6-digit confirmation code. In local mode (`npm start` or `npm run dev:local`), the local Cognito stand-in handles registration and shows codes at `/mailbox`.
+- **Demo signup** with `npm start` or `npm run dev:local` uses test accounts. It displays the six-digit code directly in the dialog and sends no email. Use fictional details. The sign-in simulator forgets its test accounts when it restarts.
+- **Real email on localhost** uses `npm run start:email`. Stop the demo server first since both use port 5188. On a new machine, an authorized AWS operator can run `npm run auth:setup -- --local-email` once to create or reuse the Cognito signup pool and public browser client. This can incur AWS charges. The IDs are saved in the ignored file `.env.cognito-preview.json`. No invitations are sent by this setup step. Cognito stores real accounts and sends signup and reset codes. The app, a separate initially empty board, and membership approvals stay local.
+- To enable approvals on that board, list a designated coordinator's email in the ignored `coordinators.txt` before starting the server. They must sign up and verify their email. With no coordinator configured, ordinary applicants remain pending. A coordinator can assign shelter access. Donors and street reporters do not need accounts.
+- **Notifications** appear inside the open app. The coordinator sees an application in the bell and can select **Review in People**. Pending members see their approved role while signed in and can check it later in the bell. These notices do not send email or background push notifications.
 - New users stay pending until a coordinator approves them on **People**. Unapproved users cannot claim pickups or request paid route estimates.
 - The browser signs in with Cognito directly, keeps tokens in `sessionStorage` for that tab, and renews them before expiry (surviving brief offline drops).
 - The API verifies the Cognito ID token on every write and private read, and resolves the current role from the group membership record.

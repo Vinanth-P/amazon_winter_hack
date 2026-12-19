@@ -391,7 +391,7 @@ const { chromium } = require("playwright-core"),
   await btn(receipt, "Copy link").waitFor();
   await shot(c, "receipt");
   await btn(receipt, "Close").click();
-  // Anyone can sign up with an emailed code, then waits for a coordinator.
+  // Use the same demo code and notifications a local tester sees.
   const email = "new" + Date.now() + "@example.com";
   const joiner = await browser.newPage({ viewport: { width: 390, height: 844 } });
   joiner.on("pageerror", (e) => errors.push(e.message));
@@ -402,25 +402,41 @@ const { chromium } = require("playwright-core"),
   await joiner.goto(base + "/?signin");
   await btn(joiner.getByRole("dialog"), "New here? Create account").click();
   const create = joiner.getByRole("dialog", { name: "Create account" });
+  await create.getByText("Apply as a volunteer.").waitFor();
+  await create.getByText(/No email is sent/).waitFor();
   await create.getByLabel("Name").fill("Nisha");
   await create.getByLabel("Email").fill(email);
   await create.getByLabel("Password", { exact: true }).fill("warm-hands");
   await btn(create, "Create account").click();
   const confirmEmail = joiner.getByRole("dialog", { name: "Confirm email" });
   await confirmEmail.getByText(email, { exact: false }).waitFor();
-  const mail = await (await fetch(idp + "mailbox")).json();
-  await confirmEmail
-    .getByLabel("6-digit code")
-    .fill(mail.filter((x) => x.to === email).at(-1).code);
+  const demoCode = confirmEmail.locator(".demoCode code");
+  const firstCode = await demoCode.innerText();
+  assert.match(firstCode, /^\d{6}$/);
+  await btn(confirmEmail, "Resend code").click();
+  await joiner.waitForFunction(old => document.querySelector(".demoCode code")?.textContent !== old, firstCode);
+  const latest = await demoCode.innerText();
+  assert.match(latest, /^\d{6}$/);
+  assert.notEqual(firstCode, latest);
+  await confirmEmail.getByLabel("6-digit code").fill(latest);
+  const submitted = Date.now();
   await btn(confirmEmail, "Confirm email").click();
   await joiner.getByText("Waiting for a coordinator to approve you").waitFor();
   assert.equal(await joiner.getByText("Claim pickup").count(), 0);
-  await m.getByRole("button", { name: /^People/ }).click();
+  await m.locator(".toast").filter({ hasText: "New application" }).waitFor();
+  console.log("Coordinator application alert in", Date.now() - submitted, "ms");
+  await m.getByRole("button", { name: /^Needs attention,/ }).click();
+  await m.locator(".attention button").filter({ hasText: "Review in People" }).click();
   assert.equal(routes, 0, "No road requests before approval");
+  const approvedAt = Date.now();
   await btn(m.locator(".person").filter({ hasText: email }), "Approve").click();
+  await joiner.locator(".notice.membership").filter({ hasText: "Approved as Volunteer" }).waitFor();
+  console.log("Applicant approval notice in", Date.now() - approvedAt, "ms");
   await joiner.getByText("Claim pickup").first().waitFor({ timeout: 5000 });
+  await joiner.getByRole("button", { name: /^Needs attention,/ }).click();
+  await joiner.locator(".attention").getByText("Approved as Volunteer").waitFor();
   await joiner.close();
-  console.log("PASS sign-up with an emailed code waits for approval, then can claim");
+  console.log("PASS demo code, resend, coordinator bell and applicant approval before pickup");
   // A session the API no longer accepts sends the person back to sign in.
   await w.evaluate(() => {
     const s = JSON.parse(sessionStorage.getItem("blanket-session"));

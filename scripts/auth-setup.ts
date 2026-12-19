@@ -100,6 +100,8 @@ export const inviteInput = (UserPoolId: string, email: string) => ({
 });
 
 function main() {
+  const preview = process.argv.includes("--local-email");
+  const output = preview ? ".env.cognito-preview.json" : "cognito.json";
   const region = process.env.AUTH_REGION || "ap-south-1";
   const scratch = mkdtempSync(join(tmpdir(), "blanket-auth-"));
   const aws = (...args: string[]) =>
@@ -120,17 +122,25 @@ function main() {
       ["list-user-pools", "--max-results", "60"],
       `UserPools[?Name=='${poolName}'].Id | [0]`,
     );
-    if (userPoolId) awsJson("update-user-pool", poolUpdate(userPoolId));
+    if (userPoolId && preview) {
+      const pool = awsJson("describe-user-pool", { UserPoolId: userPoolId }).UserPool;
+      if (pool.AdminCreateUserConfig?.AllowAdminCreateUserOnly || !pool.AutoVerifiedAttributes?.includes("email"))
+        throw Error("This pool does not support self-service email signup.");
+    } else if (userPoolId) awsJson("update-user-pool", poolUpdate(userPoolId));
     else userPoolId = awsJson("create-user-pool", poolInput()).UserPool.Id as string;
 
     let clientId = query(
       ["list-user-pool-clients", "--user-pool-id", userPoolId, "--max-results", "60"],
       `UserPoolClients[?ClientName=='${clientName}'].ClientId | [0]`,
     );
-    if (clientId) awsJson("update-user-pool-client", clientUpdate(userPoolId, clientId));
+    if (clientId && preview) {
+      const client = awsJson("describe-user-pool-client", { UserPoolId: userPoolId, ClientId: clientId }).UserPoolClient;
+      if (client.ClientSecret || !client.ExplicitAuthFlows?.includes("ALLOW_USER_PASSWORD_AUTH"))
+        throw Error("Preview requires a public browser client with password login.");
+    } else if (clientId) awsJson("update-user-pool-client", clientUpdate(userPoolId, clientId));
     else clientId = awsJson("create-user-pool-client", clientInput(userPoolId)).UserPoolClient.ClientId as string;
 
-    const leads = emails(
+    const leads = preview ? [] : emails(
       process.env.COORDINATORS ??
         (existsSync("coordinators.txt") ? readFileSync("coordinators.txt", "utf8") : ""),
     );
@@ -143,12 +153,12 @@ function main() {
       }
 
     writeFileSync(
-      "cognito.json",
+      output,
       JSON.stringify({ region, userPoolId, clientId }, null, 2) + "\n",
     );
     console.log(
       "Pool " + userPoolId + " · client " + clientId + " · " + leads.length +
-        " coordinators · wrote cognito.json",
+        " coordinators · wrote " + output,
     );
   } finally {
     rmSync(scratch, { recursive: true, force: true });

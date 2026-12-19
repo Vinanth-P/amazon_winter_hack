@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "start": "tsx scripts/start.ts",
+    "start:email": "tsx scripts/start.ts --real-email",
     "test": "tsx unit-test.ts && tsx test.ts && tsx deploy-test.ts",
     "dev": "tsx dev.ts",
     "dev:local": "tsx scripts/dev-local.ts",

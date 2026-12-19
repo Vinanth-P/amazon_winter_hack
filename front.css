@@ -114,6 +114,10 @@
 .signIn .heading h2 {font-size:26px}
 .signIn .content {padding:10px 26px 26px}
 .roleIntro {margin-bottom:20px;max-width:40ch}
+.signupRoles,.demoCode {display:grid;gap:8px;margin-bottom:18px;line-height:1.45;overflow-wrap:anywhere}
+.signupRoles p + p {font-size:14px;color:var(--muted)}
+.demoCode {padding:14px 16px;background:var(--selected);border-radius:12px}
+.demoCode code {display:inline-block;color:var(--accent);font-size:21px;letter-spacing:.1em;user-select:all}
 .signIn .segmented {margin-bottom:20px}
 .signIn .segmented button {flex-direction:column;gap:6px;min-height:70px}
 .signIn .segmented button[aria-pressed=true] {color:var(--accent);background:var(--selected)}

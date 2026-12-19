@@ -13,12 +13,15 @@ export type Session = {
 export type NewPassword = { email: string; name: string; session: string };
 export type Field = "name" | "email" | "password" | "code";
 
-const key = "blanket-session";
+const signupClient = import.meta.env?.VITE_SIGNUP_CLIENT_ID;
+const key = signupClient ? "blanket-session-" + signupClient : "blanket-session";
 
 // Tests point the browser at a local stand-in; everyone else uses Cognito.
+export const localSignIn = Boolean(import.meta.env?.VITE_COGNITO_ENDPOINT);
+export type CodeDelivery = { kind: "demo"; code: string } | { kind: "email" };
 const endpoint = () =>
   import.meta.env?.VITE_COGNITO_ENDPOINT ||
-  "https://cognito-idp." + config.region + ".amazonaws.com/";
+  "https://cognito-idp." + (import.meta.env?.VITE_SIGNUP_REGION || config.region) + ".amazonaws.com/";
 
 /** True when less than a minute of the ID token is left. */
 export const needsRenewal = (expires: number, now: number) =>
@@ -39,10 +42,10 @@ const busy = "Too many tries. Wait a few minutes and try again.";
 const refusals: Record<string, [string, Field?]> = {
   NotAuthorizedException: ["Wrong email or password", "password"],
   UserNotFoundException: ["Wrong email or password", "password"],
-  UserNotConfirmedException: ["Confirm your email first. Enter the 6-digit code we emailed.", "code"],
+  UserNotConfirmedException: ["Confirm your email first.", "code"],
   UsernameExistsException: ["An account with this email already exists. Sign in instead.", "email"],
   InvalidPasswordException: ["Use at least 8 characters.", "password"],
-  CodeMismatchException: ["That code doesn't match. Check the email and try again.", "code"],
+  CodeMismatchException: ["That code doesn't match. Try the latest code.", "code"],
   ExpiredCodeException: ["That code has expired. Tap Resend code for a new one.", "code"],
   InvalidParameterException: ["Check the email address.", "email"],
   CodeDeliveryFailureException: ["We couldn't send the email. Check the address.", "email"],
@@ -60,7 +63,7 @@ async function call(op: string, body: object): Promise<any> {
         "Content-Type": "application/x-amz-json-1.1",
         "X-Amz-Target": "AWSCognitoIdentityProviderService." + op,
       },
-      body: JSON.stringify({ ClientId: config.clientId, ...body }),
+      body: JSON.stringify({ ClientId: signupClient || config.clientId, ...body }),
       signal: AbortSignal.timeout(10000),
     });
   } catch {
@@ -113,8 +116,19 @@ export async function newPassword(c: NewPassword, password: string, name: string
   });
   return session(c.email, out.AuthenticationResult);
 }
+async function requestCode(op: string, body: object): Promise<CodeDelivery> {
+  const out = await call(op, body);
+  if (localSignIn) {
+    if (typeof out?.DemoCode !== "string" || !/^\d{6}$/.test(out.DemoCode))
+      throw new Error("No demo code available. Check the test address or sign in with your invitation.");
+    return { kind: "demo", code: out.DemoCode };
+  }
+  if (out?.CodeDeliveryDetails?.DeliveryMedium !== "EMAIL")
+    throw new Error("We couldn't confirm email delivery. Try again.");
+  return { kind: "email" };
+}
 export const signUp = (name: string, user: string, password: string) =>
-  call("SignUp", {
+  requestCode("SignUp", {
     Username: email(user),
     Password: password,
     UserAttributes: [
@@ -125,9 +139,9 @@ export const signUp = (name: string, user: string, password: string) =>
 export const confirmSignUp = (user: string, code: string) =>
   call("ConfirmSignUp", { Username: email(user), ConfirmationCode: code.trim() });
 export const resendCode = (user: string) =>
-  call("ResendConfirmationCode", { Username: email(user) });
+  requestCode("ResendConfirmationCode", { Username: email(user) });
 export const forgotPassword = (user: string) =>
-  call("ForgotPassword", { Username: email(user) });
+  requestCode("ForgotPassword", { Username: email(user) });
 export const resetPassword = (user: string, code: string, password: string) =>
   call("ConfirmForgotPassword", {
     Username: email(user),
