@@ -5,7 +5,7 @@ import type { Member, Place } from "./model";
 import type { Review } from "./people";
 import "./places.css";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api } from "./scope";
 const kinds = {
   point: {
     title: "Collection points",

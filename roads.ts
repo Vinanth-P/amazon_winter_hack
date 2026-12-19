@@ -1,6 +1,7 @@
 import { droppedAt, get, type Board, type Place, type Run } from "./model";
 import type { Mode, Point, Route } from "./location";
 import { idToken } from "./session";
+import { api } from "./scope";
 
 export function companions(s: Board, r: Run, crew: string[]) {
   const sites = (trip: Run) =>
@@ -77,7 +78,7 @@ export async function roadPlan(
   if (keepOrder) query.set("keep", "1");
   const token = await idToken();
   const res = await fetch(
-    (import.meta.env?.VITE_API || "/api") + "/route?" + query,
+    api + "/route?" + query,
     {
       headers: token ? { Authorization: "Bearer " + token } : {},
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(9000)]) : AbortSignal.timeout(9000),

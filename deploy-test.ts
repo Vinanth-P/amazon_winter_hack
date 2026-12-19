@@ -107,11 +107,13 @@ const referers = (domain: string) => [
   "http://localhost:*",
   "http://127.0.0.1:*",
 ];
-const routeKeys = ["ANY /{proxy+}", "GET /places/{proxy+}", "GET /route"];
 const routeSettings = {
   "GET /places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
   "GET /route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+  "GET /g/{group}/places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
+  "GET /g/{group}/route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
 };
+const routeKeys = ["ANY /{proxy+}", ...Object.keys(routeSettings)];
 const variables = {
   TABLE: name,
   COGNITO_USER_POOL_ID: "ap-south-1_Test",
@@ -309,6 +311,7 @@ const deployed = {
       ThrottlingRateLimit: 100.0,
     },
     RouteSettings: {
+      ...routeSettings,
       "GET /places/{proxy+}": {
         DetailedMetricsEnabled: false,
         ThrottlingBurstLimit: 10,
@@ -580,9 +583,7 @@ assert.deepEqual(r.writes, [
   "lambda create-function",
   "apigatewayv2 create-api",
   "apigatewayv2 create-integration",
-  "apigatewayv2 create-route",
-  "apigatewayv2 create-route",
-  "apigatewayv2 create-route",
+  ...routeKeys.map(() => "apigatewayv2 create-route"),
   "apigatewayv2 create-stage",
   "lambda add-permission",
   "amplify create-app",
@@ -821,8 +822,7 @@ assert.match(r.lines[3], /\(routes, stage\)/);
 assert.deepEqual(r.writes, [
   "lambda update-function-configuration",
   "lambda update-function-code",
-  "apigatewayv2 create-route",
-  "apigatewayv2 create-route",
+  ...routeKeys.slice(1).map(() => "apigatewayv2 create-route"),
   "apigatewayv2 update-stage",
   "amplify create-deployment",
   "amplify start-deployment",

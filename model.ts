@@ -20,12 +20,14 @@ export type Person = {
   name: string;
   email: string;
   role: Role;
-  status: "pending" | "approved" | "suspended";
+  status: "pending" | "approved" | "suspended" | "rejected";
+  owner?: boolean;
+  requestedShelter?: string;
   site?: string;
   v: number;
 };
 export type People = Record<string, Person>;
-export type Member = Person & { sub: string };
+export type Member = Person & { sub: string; groupName?: string };
 type Profile = Pick<Person, "name" | "email" | "role" | "site">;
 /** The name the engine checks: a shelter's site id, anyone else's display name. */
 export const whoOf = (p: Omit<Profile, "email">) =>

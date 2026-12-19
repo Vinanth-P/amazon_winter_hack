@@ -1,5 +1,5 @@
 // Small pieces shared by the landing page, the tracker and the app.
-import { useEffect, useReducer, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Emblem } from "./art";
 import { journey, trackingCode } from "./journey";
@@ -7,8 +7,38 @@ import type { Board, Bundle, Report } from "./model";
 import type { Position } from "./positions";
 import { idToken } from "./session";
 
-export const demoBoard = !!import.meta.env.VITE_COGNITO_ENDPOINT && import.meta.env.VITE_EMPTY_BOARD !== "1";
+import { api, groupId, groupUrl } from "./scope";
+export const demoBoard = !groupId && !!import.meta.env.VITE_COGNITO_ENDPOINT && import.meta.env.VITE_EMPTY_BOARD !== "1";
 export const sampleCode = trackingCode("b0");
+
+export function GuestUpdates({ state }: { state: string }) {
+  const [enabled, setEnabled] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const previous = useRef(state);
+  const [message, show] = useState("");
+  useEffect(() => {
+    const changed = previous.current && previous.current !== state;
+    previous.current = state;
+    if (!changed || !state) return;
+    show("Donation update · " + state);
+    if (!enabled || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+    try {
+      const notification = new Notification("Blanket Run", { body: "Your donation status has changed." });
+      notification.onclick = () => { window.focus(); notification.close(); };
+    } catch { setBlocked(true); setEnabled(false); }
+  }, [state, enabled]);
+  return <div className="guestUpdates">
+    <div role="status">{message}</div>
+    {"Notification" in window && !blocked && <button className="link" aria-pressed={enabled} onClick={async () => {
+      if (enabled) return setEnabled(false);
+      try {
+        if (await Notification.requestPermission() === "granted") return setEnabled(true);
+      } catch {}
+      setBlocked(true);
+    }}>{enabled ? "Stop desktop alerts" : "Get desktop alerts while this tab is open"}</button>}
+    {blocked && <small>Desktop alerts unavailable. Keep this page open for updates.</small>}
+  </div>;
+}
 
 export function useReports(enabled: boolean, recheck: () => void) {
   const [list, setList] = useState<Report[]>([]);
@@ -23,7 +53,7 @@ export function useReports(enabled: boolean, recheck: () => void) {
         const token = await idToken();
         if (!token || controller.signal.aborted) return;
         const q = version === undefined ? "" : "?v=" + version;
-        const res = await fetch((import.meta.env.VITE_API || "/api") + "/reports" + q, {
+        const res = await fetch(api + "/reports" + q, {
           headers: { Authorization: "Bearer " + token },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         });
@@ -67,7 +97,7 @@ export function usePositions(enabled: boolean) {
       try {
         const token = await idToken();
         if (!token || controller.signal.aborted) return;
-        const res = await fetch((import.meta.env.VITE_API || "/api") + "/positions", {
+        const res = await fetch(api + "/positions", {
           headers: { Authorization: "Bearer " + token },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         });
@@ -127,7 +157,7 @@ export function useThemeButton() {
 
 export function Brand() {
   return (
-    <a className="landBrand" href="./">
+    <a className="landBrand" href={groupUrl(groupId)}>
       <Emblem />
       Blanket Run
     </a>
@@ -145,7 +175,7 @@ export function TrackForm({
   function go(e: FormEvent) {
     e.preventDefault();
     if (code.trim())
-      location.href = "?track=" + encodeURIComponent(code.trim());
+      location.href = groupUrl(groupId, "track=" + encodeURIComponent(code.trim()));
   }
   return (
     <form className="track" id="track" onSubmit={go}>

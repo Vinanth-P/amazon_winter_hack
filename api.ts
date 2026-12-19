@@ -38,9 +38,12 @@ import {
   identity,
   lead,
   review,
+  transfer,
+  Refused,
   type Identity,
 } from "./auth";
 import { point, reverse, route, storedPosition, suggest, type Point } from "./location";
+import { scope, key as dbKey, groupStore } from "./group-store";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
 const client = new DynamoDBClient(
@@ -53,6 +56,7 @@ const client = new DynamoDBClient(
     : {},
 );
 const db = DynamoDBDocumentClient.from(client);
+const groups = groupStore(db, TableName);
 export async function init() {
   try {
     await client.send(
@@ -71,11 +75,11 @@ export async function init() {
 export const read = async (pk: string) =>
   (
     await db.send(
-      new GetCommand({ TableName, Key: { pk }, ConsistentRead: true }),
+      new GetCommand({ TableName, Key: dbKey(pk), ConsistentRead: true }),
     )
   ).Item;
 function initialBoard(): Board {
-  if (process.env.SEED === "empty")
+  if (scope.getStore() || process.env.SEED === "empty")
     return { points: [], sites: [], bundles: [], needs: [], runs: [], events: [], rev: 0 };
   const s = seed();
   return process.env.SEED === "places"
@@ -90,7 +94,7 @@ function publicBoard(s: Board, tracking = false): Board {
     ...s,
     sites: s.sites.filter((p) => !hidden.has(p.id)),
     needs: s.needs.filter((n) => !needs.has(n.id)),
-    events: s.events.filter((e) => !e.private).map((e) =>
+    events: scope.getStore() ? [] : s.events.filter((e) => !e.private).map((e) =>
       named.includes(e.title) ? { ...e, detail: e.detail.replace(/^.*?(?= · |$)/, "A volunteer") } : e,
     ),
     runs: s.runs.map(({ team, ...r }) => {
@@ -174,7 +178,7 @@ export function archive(s: Board, time: number, afterMin = 120) {
       (s.archived ??= {})[f.root.item] =
         (s.archived[f.root.item] ?? 0) + delivered;
     return {
-      pk: "track#" + trackingCode(f.root.id).replace("-", ""),
+      ...dbKey("track#" + trackingCode(f.root.id).replace("-", "")),
       data: familySlice(s, f),
       archivedAt: time,
     };
@@ -215,7 +219,7 @@ export async function dispatch(
         await db.send(
           new PutCommand({
             TableName,
-            Item: { pk: "board", data: initialBoard() },
+            Item: { ...dbKey("board"), data: initialBoard() },
             ConditionExpression: "attribute_not_exists(pk)",
           }),
         );
@@ -239,7 +243,7 @@ export async function dispatch(
     if (!cleanup && board) return s;
     if (!cleanup) {
       if (path === "/reset") {
-        check(local && process.env.SEED !== "empty" && x.role === "Coordinator");
+        check(!scope.getStore() && local && process.env.SEED !== "empty" && x.role === "Coordinator");
         s = seed();
       } else if (reportId) {
         check(pending?.data && pending.data.until > time, gone);
@@ -284,7 +288,7 @@ export async function dispatch(
             {
               Put: {
                 TableName,
-                Item: { pk: "board", data: s },
+                Item: { ...dbKey("board"), data: s },
                 ConditionExpression: "#d.rev = :r",
                 ExpressionAttributeNames: { "#d": "data" },
                 ExpressionAttributeValues: { ":r": rev },
@@ -294,17 +298,18 @@ export async function dispatch(
               Put: {
                 TableName,
                 Item: cleanup
-                  ? { pk: "expiry#" + s.rev, event: s.events[0], expiresAt }
-                  : { pk: key, signature, result, expiresAt },
+                  ? { ...dbKey("expiry#" + s.rev), event: s.events[0], expiresAt }
+                  : { ...dbKey(key), signature, result, expiresAt },
                 ConditionExpression: "attribute_not_exists(pk)",
               },
             },
             ...(cleanup
               ? []
               : path === "/reset"
-                ? [{ Put: { TableName, Item: { pk: "reports", v: time, open: {} } } }]
+                ? [{ Put: { TableName, Item: { ...dbKey("reports"), v: time, open: {} } } }]
                 : reportId ? close(reportId, time) : []),
             ...archived.map((Item) => ({ Put: { TableName, Item } })),
+            ...groups.membershipCheck(),
           ],
         }),
       );
@@ -318,6 +323,8 @@ export async function dispatch(
       return result;
     } catch (e: any) {
       if (e.name !== "TransactionCanceledException") throw e;
+      if (scope.getStore()?.peopleVersion !== undefined && e.CancellationReasons?.at(-1)?.Code === "ConditionalCheckFailed")
+        throw Error("Membership changed. Refresh and try again.");
       if (!cleanup && reportId && e.CancellationReasons?.[2]?.Code === "ConditionalCheckFailed"
           && e.CancellationReasons?.[1]?.Code !== "ConditionalCheckFailed")
         throw Error(gone);
@@ -361,14 +368,14 @@ async function report(x: any, ip: string) {
             {
               Put: {
                 TableName,
-                Item: { pk, signature, data: r, expiresAt: r.until / 1000 },
+                Item: { ...dbKey(pk), signature, data: r, expiresAt: r.until / 1000 },
                 ConditionExpression: "attribute_not_exists(pk)",
               },
             },
             {
               Update: {
                 TableName,
-                Key: { pk: "rate#" + hash + "#" + hour },
+                Key: dbKey("rate#" + hash + "#" + hour),
                 UpdateExpression: "SET expiresAt = :exp ADD n :one",
                 ConditionExpression: "attribute_not_exists(n) OR n < :max",
                 ExpressionAttributeValues: { ":one": 1, ":max": 3, ":exp": (hour + 2) * 3600 },
@@ -377,7 +384,7 @@ async function report(x: any, ip: string) {
             {
               Put: {
                 TableName,
-                Item: { pk: "reports", v: v + 1, open: { ...open, [r.id]: r.until } },
+                Item: { ...dbKey("reports"), v: v + 1, open: { ...open, [r.id]: r.until } },
                 ...(row
                   ? {
                       ConditionExpression: "#v = :v",
@@ -414,7 +421,7 @@ const close = (
   {
     Update: {
       TableName,
-      Key: { pk: "reports" },
+      Key: dbKey("reports"),
       UpdateExpression: "REMOVE #o.#id ADD v :one",
       ConditionExpression: "#o.#id > :now",
       ExpressionAttributeNames: { "#o": "open", "#id": id },
@@ -424,7 +431,7 @@ const close = (
   {
     Update: {
       TableName,
-      Key: { pk: "report#" + id },
+      Key: dbKey("report#" + id),
       ConditionExpression: "attribute_exists(#d)",
       UpdateExpression: dismissOp ? "SET dismissed = :op REMOVE #d" : "REMOVE #d",
       ExpressionAttributeNames: { "#d": "data" },
@@ -440,7 +447,7 @@ async function openReports(v?: string) {
   const open = Object.entries<number>(row?.open ?? {});
   let keys = open
     .filter(([, until]) => until > time)
-    .map(([id]) => ({ pk: "report#" + id }));
+    .map(([id]) => dbKey("report#" + id));
   if (v === String(version) && keys.length === open.length) return { v: version, same: true };
   const found: Report[] = [];
   for (let i = 0; keys.length && i < 5; i++) {
@@ -454,7 +461,6 @@ async function openReports(v?: string) {
   check(!keys.length, "Busy. Retry shortly.");
   return { v: version, reports: found.sort((a, b) => a.time - b.time) };
 }
-let cache: { data: People; v: number; at: number } | undefined;
 /**
  * Applies `change` to the one `people` item, conditional on its version and
  * retried on a concurrent write. `change` returns null when nothing changes.
@@ -465,10 +471,10 @@ export async function updatePeople(change: (p: People) => People | null, boardRe
       v: number = row?.v ?? 0,
       data: People = row?.data ?? {},
       next = change(data);
-    if (!next) return (cache = { data, v, at: Date.now() });
+    if (!next) return { data, v };
     const put = {
       TableName,
-      Item: { pk: "people", v: v + 1, data: next },
+      Item: { ...dbKey("people"), v: v + 1, data: next },
       ...(v
         ? {
             ConditionExpression: "#v = :v",
@@ -487,7 +493,7 @@ export async function updatePeople(change: (p: People) => People | null, boardRe
               {
                 ConditionCheck: {
                   TableName,
-                  Key: { pk: "board" },
+                  Key: dbKey("board"),
                   ConditionExpression: "#d.rev = :r",
                   ExpressionAttributeNames: { "#d": "data" },
                   ExpressionAttributeValues: { ":r": boardRev },
@@ -496,7 +502,7 @@ export async function updatePeople(change: (p: People) => People | null, boardRe
             ],
           }),
         );
-      return (cache = { data: next, v: v + 1, at: Date.now() });
+      return { data: next, v: v + 1 };
     } catch (e: any) {
       if (e.name === "TransactionCanceledException")
         throw Error("This changed. Refresh and try again.");
@@ -506,20 +512,15 @@ export async function updatePeople(change: (p: People) => People | null, boardRe
   }
   throw Error("Busy. Retry shortly.");
 }
-/**
- * The signed-in person, created on their first visit. An approved person may
- * come from a list up to 30 s old. Anyone else is read fresh, so an approval
- * counts on their next request.
- */
-async function signedIn(headers?: Record<string, string | undefined>, fresh = false) {
+async function signedIn(headers?: Record<string, string | undefined>) {
   const c = await authenticate(headers);
-  const known = !fresh && cache && Date.now() - cache.at < 30000 ? cache : undefined;
-  const people =
-    known?.data[c.sub]?.status === "approved"
-      ? known
-      : await updatePeople((p) =>
-          enroll(p, c, emails(process.env.COORDINATORS ?? "")),
-        );
+  const group = scope.getStore();
+  if (group && !c.verified) throw new Refused("Verify your email first");
+  const people = await updatePeople((p) =>
+    group ? null : enroll(p, c, emails(process.env.COORDINATORS ?? "")),
+  );
+  if (!people.data[c.sub]) throw new Refused("Join this group with an invitation");
+  if (group) group.peopleVersion = people.v;
   return { sub: c.sub, me: people.data[c.sub], people };
 }
 /** An approved person's engine identity, with the names the engine accepts as volunteers. */
@@ -553,12 +554,12 @@ async function clearRunTracking(ids: string[]) {
       const indexPk = "runshare#" + id;
       const share = await read(indexPk);
       const deletes = [
-        db.send(new DeleteCommand({ TableName, Key: { pk: "pos#" + id } })),
-        db.send(new DeleteCommand({ TableName, Key: { pk: indexPk } })),
+        db.send(new DeleteCommand({ TableName, Key: dbKey("pos#" + id) })),
+        db.send(new DeleteCommand({ TableName, Key: dbKey(indexPk) })),
       ];
       if (share?.token)
         deletes.push(
-          db.send(new DeleteCommand({ TableName, Key: { pk: "share#" + share.token } })),
+          db.send(new DeleteCommand({ TableName, Key: dbKey("share#" + share.token) })),
         );
       await Promise.all(deletes);
     }),
@@ -581,6 +582,16 @@ function nextStop(s: Board, r: Run, preferred?: string) {
   const site = nid ? get(s.sites, get(s.needs, nid).site) : undefined;
   return { nid, site };
 }
+async function writeTracking(items: NonNullable<TransactWriteCommandInput["TransactItems"]>) {
+  try {
+    await db.send(new TransactWriteCommand({
+      TransactItems: [...items, ...groups.membershipCheck()],
+    }));
+  } catch (e: any) {
+    if (e.name !== "TransactionCanceledException") throw e;
+    throw Error("This changed. Refresh and try again.");
+  }
+}
 async function postPosition(id: string, x: any, me: Identity) {
   const s: Board = await dispatch("/board");
   const r = get(s.runs, id);
@@ -591,7 +602,7 @@ async function postPosition(id: string, x: any, me: Identity) {
   );
   const pk = "pos#" + id;
   if (x.stop === true) {
-    await db.send(new DeleteCommand({ TableName, Key: { pk } }));
+    await writeTracking([{ Delete: { TableName, Key: dbKey(pk) } }]);
     return { ok: true };
   }
   check(r.left > 0 && b.state === "In transit", "Run is not in transit");
@@ -641,11 +652,11 @@ async function postPosition(id: string, x: any, me: Identity) {
       : fallback?.pct;
   const stopName = site ? (site.kind === "street" ? "Street spot" : site.name) : undefined;
   const expiresAt = Math.floor(now / 1000) + 600;
-  await db.send(
-    new PutCommand({
+  await writeTracking([{
+    Put: {
       TableName,
       Item: {
-        pk,
+        ...dbKey(pk),
         runId: id,
         lat: x.lat,
         lng: x.lng,
@@ -659,8 +670,8 @@ async function postPosition(id: string, x: any, me: Identity) {
         ...(stopName && { stopName }),
         expiresAt,
       },
-    }),
-  );
+    },
+  }]);
   return { ok: true, at, minutes, km, pct };
 }
 async function readPositions(me: Identity) {
@@ -732,11 +743,14 @@ async function shareRun(id: string, x: any, me: Identity) {
   const indexPk = "runshare#" + id;
   if (x.revoke === true) {
     const prev = await read(indexPk);
-    await Promise.all([
-      db.send(new DeleteCommand({ TableName, Key: { pk: indexPk } })),
-      ...(prev?.token
-        ? [db.send(new DeleteCommand({ TableName, Key: { pk: "share#" + prev.token } }))]
-        : []),
+    if (prev?.token) await writeTracking([
+      { Delete: {
+        TableName, Key: dbKey(indexPk),
+        ConditionExpression: "#token = :token",
+        ExpressionAttributeNames: { "#token": "token" },
+        ExpressionAttributeValues: { ":token": prev.token },
+      } },
+      { Delete: { TableName, Key: dbKey("share#" + prev.token) } },
     ]);
     return { ok: true, revoked: true };
   }
@@ -748,19 +762,14 @@ async function shareRun(id: string, x: any, me: Identity) {
     return { token: existing.token, runId: id, expiresAt: existing.expiresAt };
   const token = randomBytes(18).toString("base64url");
   const expiresAt = nowSec + 1800;
-  await Promise.all([
-    db.send(
-      new PutCommand({
-        TableName,
-        Item: { pk: "share#" + token, runId: id, token, createdAt: now, expiresAt },
-      }),
-    ),
-    db.send(
-      new PutCommand({
-        TableName,
-        Item: { pk: indexPk, runId: id, token, createdAt: now, expiresAt },
-      }),
-    ),
+  const share = { runId: id, token, createdAt: now, expiresAt };
+  await writeTracking([
+    { Put: { TableName, Item: { ...dbKey("share#" + token), ...share } } },
+    { Put: {
+      TableName, Item: { ...dbKey(indexPk), ...share },
+      ConditionExpression: "attribute_not_exists(pk) OR expiresAt <= :now",
+      ExpressionAttributeValues: { ":now": nowSec },
+    } },
   ]);
   return { token, runId: id, expiresAt };
 }
@@ -774,8 +783,8 @@ async function followTrip(token: string) {
   const r = s.runs.find((x) => x.id === row.runId);
   if (!r || !r.left || get(s.bundles, r.b).state !== "In transit") {
     await Promise.all([
-      db.send(new DeleteCommand({ TableName, Key: { pk: "share#" + token } })),
-      db.send(new DeleteCommand({ TableName, Key: { pk: "runshare#" + row.runId } })),
+      db.send(new DeleteCommand({ TableName, Key: dbKey("share#" + token) })),
+      db.send(new DeleteCommand({ TableName, Key: dbKey("runshare#" + row.runId) })),
     ]);
     return null;
   }
@@ -786,7 +795,7 @@ async function followTrip(token: string) {
   const freshPos = pos && isFresh(pos.at, now) && pos.expiresAt > nowSec ? pos : undefined;
   return {
     runId: r.id,
-    who: r.who,
+    who: scope.getStore() ? "A volunteer" : r.who,
     item: b.item,
     q: r.left,
     point: { name: origin.name, lat: origin.lat, lng: origin.lng },
@@ -812,7 +821,13 @@ async function followTrip(token: string) {
 }
 export async function handler(event: any) {
   const rawPath = event.path ?? event.rawPath ?? "",
-    path = rawPath.startsWith("/api/") ? rawPath.slice(4) : rawPath,
+    path = rawPath.startsWith("/api/") ? rawPath.slice(4) : rawPath;
+  const match = /^\/g\/([a-f0-9]{32})(\/.*)$/.exec(path);
+  return scope.run(match ? { id: match[1] } : undefined, () => request(event, match?.[2] ?? path));
+}
+
+async function request(event: any, path: string) {
+  const group = scope.getStore(),
     method = event.httpMethod ?? event.requestContext?.http?.method,
     query = event.queryStringParameters ?? {};
   const headers = {
@@ -855,8 +870,13 @@ export async function handler(event: any) {
     return { headers: { ...headers, ...extra }, statusCode, body: json };
   };
   try {
+    const directory = !group && (
+      (path === "/groups" && ["GET", "POST"].includes(method)) ||
+      (path === "/groups/join" && method === "POST")
+    );
+    const manage = group && method === "POST" && ["/invites", "/invites/revoke", "/transfer"].includes(path);
     check(
-      method === "GET"
+      directory || manage || (method === "GET"
         ? path === "/board" ||
           path === "/me" ||
           path === "/people" ||
@@ -871,7 +891,7 @@ export async function handler(event: any) {
           : method === "POST" &&
             /^\/(reset|people\/[\w-]+|places(\/[\w-]+\/(edit|retire))?|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|reports|reports\/[\w-]+\/(verify|dismiss)|positions\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|nobody|team|share))$/.test(
               path,
-            ),
+            )),
       "Invalid route",
     );
     check(!event.body || event.body.length <= 4096, "Request too large");
@@ -883,9 +903,27 @@ export async function handler(event: any) {
     }
     check(x && typeof x === "object" && !Array.isArray(x), "Invalid request");
     const ok = (value: unknown) => respond(200, value);
+    if (directory) {
+      const c = await authenticate(event.headers);
+      if (!c.verified) throw new Refused("Verify your email first");
+      if (method === "GET") return ok(await groups.list(c.sub));
+      return ok(await (path === "/groups" ? groups.create(c, x) : groups.join(c, x)));
+    }
+    const meta = group ? await read("meta") : undefined;
+    if (group && !meta) return respond(404, { error: "Group not found" });
+    if (group && path === "/reset") throw new Refused("Reset is only available in the demo");
+    if (manage) {
+      const { sub, me } = await signedIn(event.headers);
+      lead(me);
+      if (path === "/transfer") {
+        await updatePeople(p => transfer(p, sub, x.sub));
+        return ok({ ok: true });
+      }
+      return ok(await groups.invites(meta!.generation, path === "/invites/revoke", x.hours));
+    }
     if (path === "/me") {
       const { sub, me } = await signedIn(event.headers);
-      return ok({ sub, ...me });
+      return ok({ sub, ...me, ...(meta && { groupName: meta.name }) });
     }
     if (path.startsWith("/people")) {
       const { sub, me } = await signedIn(event.headers);
@@ -893,6 +931,7 @@ export async function handler(event: any) {
       const board: Board | undefined =
         method === "POST" && x.role === "Shelter" ? await dispatch("/board") : undefined;
       const { data, v } = await updatePeople((p) => {
+        lead(p[sub]);
         if (method === "GET") return null;
         const target = path.slice(8),
           sites = board?.sites.filter((s) => !s.retired && s.kind !== "street").map((s) => s.id) ?? [],
@@ -960,7 +999,7 @@ export async function handler(event: any) {
         const peer = event.requestContext?.http?.sourceIp || event.requestContext?.identity?.sourceIp;
         return ok(await report(x, peer || "unknown"));
       }
-      const { me, people } = await signedIn(event.headers, true);
+      const { me, people } = await signedIn(event.headers);
       admit(me);
       if (method === "GET") return ok(await openReports(query.v));
       const id = path.split("/")[2];
@@ -969,7 +1008,7 @@ export async function handler(event: any) {
         lead(me);
         check(typeof x.op === "string" && uuid.test(x.op), "Missing operation ID");
         try {
-          await db.send(new TransactWriteCommand({ TransactItems: close(id, Date.now(), x.op) }));
+          await db.send(new TransactWriteCommand({ TransactItems: [...close(id, Date.now(), x.op), ...groups.membershipCheck()] }));
         } catch (e: any) {
           if (e.name !== "TransactionCanceledException") throw e;
           const old = await read("report#" + id);
@@ -1063,12 +1102,15 @@ export async function handler(event: any) {
     if (method === "GET") {
       const s: Board = await dispatch("/board");
       const reader = bearer(event.headers)
-        ? await signedIn(event.headers, s.sites.some((p) => p.kind === "street"))
+        ? await signedIn(event.headers).catch(e => {
+            if (group && e instanceof Refused) return undefined;
+            throw e;
+          })
         : undefined;
       if (path === "/board")
         return ok(
           query.rev !== undefined && String(query.rev) === String(s.rev) &&
-            (!reader || reader.me.status === "approved")
+            ((!reader && !(group && bearer(event.headers))) || reader?.me.status === "approved")
             ? { rev: s.rev, same: true }
             : reader?.me.status === "approved"
               ? boardFor(s, identity(reader.me), crew(reader.people.data))

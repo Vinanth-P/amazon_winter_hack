@@ -7,7 +7,7 @@ import { directions } from "./roads";
 import { Address } from "./places";
 import { hindi } from "./volunteer";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId, groupUrl } from "./scope";
 const round = (x: number) => Math.round(x * 1000) / 1000;
 const clock = (t: number) =>
   new Date(t).toLocaleTimeString("en-IN", {
@@ -104,7 +104,7 @@ export default function ReportForm() {
             </p>
             <div className="actions">
               <button className="primary" onClick={() => done(undefined)}>Report someone else</button>
-              <a className="secondary link" href="./">Back to Blanket Run</a>
+              <a className="secondary link" href={groupUrl(groupId)}>Back to Blanket Run</a>
             </div>
           </section>
         ) : (

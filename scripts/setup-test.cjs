@@ -75,7 +75,7 @@ async function street(c, v, count, returned) {
   await guest.context().grantPermissions(["geolocation"]);
   await guest.context().setGeolocation({ latitude: 28.64283, longitude: 77.21934, accuracy: 10 });
   await guest.goto(base);
-  await guest.locator("a[href='?report']").first().click();
+  await guest.getByRole("link", { name: "Report people in the cold" }).click();
   await guest.getByTestId("report-locate").click();
   await guest.locator("[name=people]").fill(String(count));
   const note = "Station gate by the yellow sign";

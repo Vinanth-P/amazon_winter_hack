@@ -81,6 +81,7 @@ export function enroll(people: People, c: Claims, leads: string[]): People | nul
 }
 
 const refusals = {
+  rejected: "Your application was declined. You can apply again with an invitation.",
   pending: "Waiting for a coordinator to approve you",
   suspended: "Your access is turned off. Ask your coordinator.",
 };
@@ -113,6 +114,12 @@ export function review(people: People, by: string, sub: string, x: any, sites: s
   const p = people[sub];
   if (!p) throw Error("This person is no longer on the list");
   if (sub === by) throw Error("You can't change your own access");
+  if (p.owner) throw new Refused("Transfer ownership before changing the owner's access");
+  if (x.status === "rejected") {
+    if (p.status === "rejected") return null;
+    if (p.status !== "pending" || p.v !== x.v) throw Error("This changed. Refresh and try again.");
+    return { ...people, [sub]: { ...p, status: "rejected" as const, v: p.v + 1 } };
+  }
   if (!["approved", "suspended"].includes(x.status) || !roles.includes(x.role))
     throw Error("Choose a status and a role");
   if (x.role === "Shelter" && !sites.includes(x.site)) throw Error("Choose a shelter");
@@ -122,6 +129,19 @@ export function review(people: People, by: string, sub: string, x: any, sites: s
   const next: Person = { name: p.name, email: p.email, role: x.role, status: x.status, v: p.v + 1 };
   if (site) next.site = site;
   return { ...people, [sub]: next };
+}
+
+export function transfer(people: People, by: string, sub: string): People {
+  const owner = people[by], next = people[sub];
+  if (!owner.owner) throw new Refused("Only the group owner can transfer ownership");
+  if (typeof sub !== "string" || by === sub || next?.role !== "Coordinator" || next.status !== "approved")
+    throw Error("Choose another approved coordinator");
+  const { owner: _, ...previous } = owner;
+  return {
+    ...people,
+    [by]: { ...previous, v: owner.v + 1 },
+    [sub]: { ...next, owner: true, v: next.v + 1 },
+  };
 }
 
 export function createVerifier(cfg: { userPoolId: string; clientId: string }) {

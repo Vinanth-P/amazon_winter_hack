@@ -5,7 +5,8 @@ import { Check, House, ShieldCheck, UserCheck, UserX } from "lucide-react";
 import { type Member, type Place } from "./model";
 import { idToken } from "./session";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId } from "./scope";
+import { GroupAdmin } from "./groups";
 type List = { v: number; people: Member[] };
 type Change = Pick<Member, "status" | "role" | "site">;
 
@@ -95,7 +96,8 @@ export function People({
     setBusy("");
   }
   if (!list) return <p role="status">Loading people…</p>;
-  const site = (p: Member) => sites.find((s) => s.id === (shelters[p.sub] ?? p.site))?.id ?? sites[0]?.id;
+  const site = (p: Member) => sites.find((s) => s.id === (shelters[p.sub] ?? p.site))?.id
+    ?? (p.requestedShelter ? sites.find(s => s.name.toLowerCase() === p.requestedShelter?.toLowerCase())?.id ?? "" : sites[0]?.id);
   const access = (p: Member) =>
     p.role === "Shelter" && !sites.some((s) => s.id === p.site)
       ? { role: "Volunteer" as const }
@@ -112,7 +114,8 @@ export function People({
         <span>
           <b>{p.name}</b>
           <small>{p.email}</small>
-          {p.status !== "pending" && <small>{role(p)}</small>}
+          {p.status !== "pending" && <small>{p.owner ? "Owner · " : ""}{role(p)}</small>}
+          {p.status === "pending" && groupId && <small>{p.role === "Shelter" ? "Shelter staff · " + p.requestedShelter : "Volunteer"}</small>}
         </span>
       </div>
       <fieldset className="actions" disabled={busy === p.sub} aria-label={"Access for " + p.name}>
@@ -129,10 +132,11 @@ export function People({
     off = group("suspended");
   return (
     <div className="people">
+      {groupId && <GroupAdmin me={me} members={list} />}
       <section className="panel">
         <div className="heading">
           <h2>
-            New volunteers <span className="count">{waiting.length}</span>
+            {groupId ? "Membership requests" : "New volunteers"} <span className="count">{waiting.length}</span>
           </h2>
         </div>
         {!waiting.length && <p className="empty">No one is waiting for approval.</p>}
@@ -141,7 +145,7 @@ export function People({
             p,
             <>
               <button className="primary" onClick={() => change(p, { status: "approved", role: "Volunteer" })}>
-                <Check /> Approve
+                <Check /> {p.role === "Shelter" ? "Approve as volunteer" : "Approve"}
               </button>
               {sites.length > 0 && (
                 <>
@@ -151,6 +155,7 @@ export function People({
                       value={site(p)}
                       onChange={(e) => setShelters((old) => ({ ...old, [p.sub]: e.target.value }))}
                     >
+                      {p.requestedShelter && <option disabled value="">Choose a shelter</option>}
                       {sites.map((s) => (
                         <option key={s.id} value={s.id}>{s.name}</option>
                       ))}
@@ -158,14 +163,16 @@ export function People({
                   </label>
                   <button
                     className="secondary"
+                    disabled={!site(p)}
                     onClick={() => change(p, { status: "approved", role: "Shelter", site: site(p) })}
                   >
                     <House /> Approve as shelter staff
                   </button>
                 </>
               )}
-              <button onClick={() => change(p, { status: "suspended", role: p.role })}>
-                <UserX /> Decline
+              {p.role === "Shelter" && !sites.length && <small>Add a shelter in Places before approving staff.</small>}
+              <button onClick={() => change(p, { status: groupId ? "rejected" : "suspended", role: p.role })}>
+                <UserX /> {groupId ? "Reject" : "Decline"}
               </button>
             </>,
           ),
@@ -180,8 +187,8 @@ export function People({
         {group("approved").map((p) =>
           row(
             p,
-            p.sub === me.sub ? (
-              <small>You</small>
+            p.sub === me.sub || p.owner ? (
+              <small>{p.sub === me.sub ? "You" : "Group owner"}</small>
             ) : (
               <>
                 {p.role !== "Coordinator" && (

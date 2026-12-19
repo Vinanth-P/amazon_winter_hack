@@ -10,7 +10,7 @@ import { arrived, fresh, left, meters, reroute, track, type Fix, type Guide, typ
 import { progressAlong } from "./positions";
 import { idToken } from "./session";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api } from "./scope";
 
 async function postLivePosition(runId: string, body: object, signal?: AbortSignal) {
   const token = await idToken();

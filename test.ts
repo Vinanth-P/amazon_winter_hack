@@ -1062,4 +1062,5 @@ console.log(
 }
 
 useVerifier(null);
+await import("./group-test");
 console.log("PASS signed-in identity overrides the request body");

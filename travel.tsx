@@ -10,7 +10,7 @@ import { quantityText } from "./journey";
 import { hindiEvent } from "./volunteer";
 import { idToken } from "./session";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId, groupUrl } from "./scope";
 
 export function Team({
   r,
@@ -185,7 +185,7 @@ export function Share({ id, hi, gpsOn }: { id: string; hi: boolean; gpsOn?: bool
   const [token, setToken] = useState(""),
     [busy, setBusy] = useState(false),
     [note, tell] = useState<keyof typeof words | "">("");
-  const link = token ? location.origin + location.pathname + "?follow=" + token : "";
+  const link = token ? groupUrl(groupId, "follow=" + token) : "";
   const t = (en: string, hindiText: string) => (hi ? hindiText : en);
 
   async function start() {
@@ -206,7 +206,7 @@ export function Share({ id, hi, gpsOn }: { id: string; hi: boolean; gpsOn?: bool
       if (!res.ok) throw Error();
       const data = await res.json();
       setToken(data.token);
-      const url = location.origin + location.pathname + "?follow=" + data.token;
+      const url = groupUrl(groupId, "follow=" + data.token);
       if (typeof navigator.share === "function") {
         navigator
           .share({

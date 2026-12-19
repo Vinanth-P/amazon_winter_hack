@@ -113,7 +113,10 @@ const Share = lazy(() => import("./travel").then((m) => ({ default: m.Share })))
 const Team = lazy(() => import("./travel").then((m) => ({ default: m.Team })));
 const DonationReceipt = lazy(() => import("./track").then((m) => ({ default: m.DonationReceipt })));
 const Tracker = lazy(() => import("./track").then((m) => ({ default: m.Tracker })));
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId, groupUrl, invalidGroup } from "./scope";
+import { useNotifications, NotificationCenter } from "./notifications";
+import "./notifications.css";
+const GroupPicker = lazy(() => import("./groups").then(m => ({default: m.GroupPicker})));
 const pages = ["Dispatch", "Inventory", "Runs", "Shelters"],
   icons = [LayoutDashboard, Package, Truck, HeartHandshake];
 const roles = ["Coordinator", "Volunteer", "Shelter"];
@@ -312,6 +315,7 @@ function App({
   const { reports, reload, unavailable } = useReports(!!me && approved && (coord || vol), recheck);
   const positions = usePositions(!practice && !!me && approved && (coord || sh));
   const hi = vol && language === "hi";
+  const notices = useNotifications({ me, board: ready && !practice ? s : null, members, positions, now: latest, hi });
   const t = (text: string) => hi ? hindi(text) : text;
   const modeButton = themeControl(hi);
   const languageButton = vol && (
@@ -589,11 +593,11 @@ function App({
     (r) => free(r) > 0 && (!vol || r.who === who) && !sh,
   );
   const urgent = needs.filter((n) => n.urgent && n.q > incoming(s, n.id));
-  const alerts = custody.length + urgent.length + waiting + Number(showApproval);
+  const alerts = notices.unread || custody.length + urgent.length + waiting + Number(showApproval);
   const alertButton = (
     <button
       className="alerts"
-      aria-label={t("Needs attention") + ", " + alerts}
+      aria-label={t("Needs attention") + ", " + alerts + (notices.unread ? (hi ? " अपठित" : " unread") : "")}
       title={t("Needs attention")}
       onClick={() => open("Needs attention")}
     >
@@ -1269,6 +1273,11 @@ function App({
         {connectionNotice && (
           <div className="notice" role="status">{connectionNotice}</div>
         )}
+        {groupId && me && <div className="actions mb-4 groupContext">
+          <a className="link" href="?groups">{hi ? "मेरे समूह" : "My groups"}</a>
+          <strong>{me.groupName}</strong>
+          {setup && page !== 4 && <button className="secondary" disabled={busy} onClick={() => go(4)}>People</button>}
+        </div>}
         {showApproval && (
           <div className="notice membership mb-4 flex items-center justify-between gap-3" role="status">
             <b>{approval}</b>
@@ -1278,11 +1287,14 @@ function App({
         {!approved && (
           <div className="notice waiting mb-4" role="status">
             <b>
-              {me.status === "pending"
+              {me.status === "rejected"
+                ? (hi ? "आपका आवेदन अस्वीकार हुआ।" : "Application declined. Contact the coordinator to reapply.")
+                : me.status === "pending"
                 ? t("Waiting for a coordinator to approve you")
                 : t("Your access is turned off. Ask your coordinator.")}
             </b>
-            {me.status === "pending" && (
+            {me.status === "pending" && me.requestedShelter && <p>Requested shelter access · {me.requestedShelter}</p>}
+            {me.status === "pending" && !me.requestedShelter && (
               <p>{t("You signed up as a volunteer. You can browse pickups while you wait. If you work at a shelter, ask the coordinator to assign you to it.")}</p>
             )}
           </div>
@@ -1706,7 +1718,8 @@ function App({
                       {t("Sign out")}
                     </button>
                   </div>
-                  <SessionLinks href="./?signin" hi={hi} />
+                  <a className="link block mb-4" href="?groups">{hi ? "मेरे समूह" : "My groups"}</a>
+                  <SessionLinks href={groupUrl(groupId, "signin")} hi={hi} />
                   {coord && demoBoard && (
                     <button
                       onClick={() => {
@@ -1764,6 +1777,16 @@ function App({
                 </Suspense>
               ) : modal === "Needs attention" ? (
                 <div className="attention">
+                  <NotificationCenter notices={notices} onOpen={(target, id) => {
+                    M("");
+                    if (target === "people" && coord) go(4);
+                    else if (target === "place" && sites.some(p => p.id === id)) open("Place details", id);
+                    else if ((target === "run" || target === "chat") && s.runs.some(r => r.id === id)) {
+                      if (vol) { setFocusRun(id); runSet("All"); go(2); }
+                      else open("Run details", id);
+                    } else go(sh ? 3 : 0);
+                    scrollHome();
+                  }} />
                   {waiting > 0 && (
                     <button onClick={() => { M(""); go(4); scrollHome(); }}>
                       <Users />
@@ -1824,7 +1847,7 @@ function App({
                       {!practice && (
                         <a
                           className="link"
-                          href={"?track=" + trackingCode(selectedRun.b)}
+                          href={groupUrl(groupId, "track=" + trackingCode(selectedRun.b))}
                           target="_blank"
                           rel="noopener"
                         >
@@ -1925,6 +1948,9 @@ function Workspace() {
   const [check, recheck] = useReducer((n: number) => n + 1, 0);
   const firstBoard = useRef<Promise<Response> | undefined>(undefined);
   const params = new URLSearchParams(location.search);
+  const picker = !groupId && (!import.meta.env.VITE_COGNITO_ENDPOINT ||
+    ["groups","invite","join","createGroup"].some(k => params.has(k)));
+  const [denied, setDenied] = useState(false);
   const elsewhere =
     comparison || practice || ["give", "follow", "track", "report"].some((k) => params.has(k));
   function signOut(why?: string) {
@@ -1936,7 +1962,7 @@ function Workspace() {
   }
   // Poll quickly while waiting for access. Recheck settled accounts less often.
   useEffect(() => {
-    if (!session || elsewhere) return;
+    if (!session || elsewhere || picker || invalidGroup) return;
     warmMap();
     let connecting = !me,
       live = true,
@@ -1970,6 +1996,7 @@ function Workspace() {
           }));
         if (!live) return;
         if (res.status === 401) return signOut(sessionEnded);
+        if (groupId && res.status === 403) { setDenied(true); return; }
         if (!res.ok) throw Error();
         const next: Member = await res.json();
         if (!live) return;
@@ -2003,6 +2030,7 @@ function Workspace() {
       clearTimeout(timer);
     };
   }, [session, check]);
+  if (invalidGroup) return <p className="p-5">Invalid group link. <a href="?groups">My groups</a></p>;
   if (comparison) return <Compare />;
   if (practice)
     return started ? (
@@ -2010,6 +2038,14 @@ function Workspace() {
     ) : (
       <PracticeStart start={() => begin(true)} />
     );
+  if (!groupId && !import.meta.env.VITE_COGNITO_ENDPOINT && (params.get("give") === "" || params.has("report"))) {
+    const giving = params.has("give");
+    return <main className="panel p-5">
+      <h1>{giving ? "Offer a donation" : "Report a need"}</h1>
+      <p>Ask the coordinator for the group’s {giving ? "donation" : "report"} link. Open it to send your details straight to that team without an account.</p>
+      <a className="secondary" href="?groups">My groups</a> <a href="./">Home</a>
+    </main>;
+  }
   if (params.has("give")) return <Suspense fallback={null}><Give id={params.get("give")!} /></Suspense>;
   if (params.has("report")) return <Suspense fallback={<p role="status" className="p-5">Loading the report form…</p>}><ReportForm /></Suspense>;
   if (params.has("follow")) return <Suspense fallback={null}><Follow token={params.get("follow")!} /></Suspense>;
@@ -2022,12 +2058,20 @@ function Workspace() {
           notice={notice}
           onSignedIn={(s) => {
             saveSession(s);
+            if (groupId && !new URLSearchParams(location.search).has("group")) {
+              location.reload();
+              return;
+            }
             setNotice("");
             setSession(s);
           }}
         />
       </Suspense>
     );
+  if (picker || denied) return <Suspense fallback={<p role="status" className="p-5">Loading groups…</p>}>
+    {denied && <p className="notice">You need an invitation to join this group.</p>}
+    <GroupPicker signOut={() => { setDenied(false); signOut(); }} />
+  </Suspense>;
   if (!me)
     return (
       <div className="p-12" role="status">

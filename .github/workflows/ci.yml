@@ -37,6 +37,7 @@ jobs:
             curl -sf http://127.0.0.1:5178/api/board > /dev/null && break
             sleep 1
           done
+          npm run test:groups
           npm run test:field
           npm run test:gps
           npm run test:b4

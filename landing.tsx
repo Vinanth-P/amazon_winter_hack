@@ -31,7 +31,8 @@ import {
   type Session,
 } from "./session";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId, groupUrl } from "./scope";
+import { groupChoice, GroupChoices } from "./groups";
 const roles: Role[] = ["Coordinator", "Volunteer", "Shelter"];
 
 // The 10 → 4 + 6 story, worked out by the same engine the server runs.
@@ -75,7 +76,7 @@ export function Landing({
   const [throttled, setThrottled] = useState(false);
   const lastRev = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(
-    () => !!notice || new URLSearchParams(location.search).has("signin"),
+    () => !!notice || !!groupChoice() || ["signin", "groups"].some(key => new URLSearchParams(location.search).has(key)),
   );
   useEffect(() => {
     if (location.hash === "#track" && !open) {
@@ -157,13 +158,14 @@ export function Landing({
               losing track of a single item.
             </p>
             <div className="heroActions">
-              <a className="primary link" href="?give"><HandHeart/>Offer a donation</a>
-              <a className="secondary" href="?report"><MapPin /> Report people in the cold</a>
+              <a className="primary link" href={groupUrl(groupId, "give")}><HandHeart/>Offer a donation</a>
+              <a className="secondary" href={groupUrl(groupId, "report")}><MapPin /> Report people in the cold</a>
               <button className="secondary" type="button" onClick={() => setOpen(true)}>
                 Sign in to the live board <ArrowRight />
               </button>
               <a className="secondary" href="?practice"><CirclePlay /> Try a practice run</a>
             </div>
+            <a className="groupEntry" href="?groups">Start or join a relief group <ArrowRight /></a>
             <a className="donorLink" href="#track"><Search /> Track a donation</a>
           </div>
           <Delivery />
@@ -375,6 +377,7 @@ function SignIn({
   onSignedIn: (s: Session) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "signIn" });
+  const [choice, setChoice] = useState(groupChoice);
   const [group, setGroup] = useState<Role>("Coordinator");
   const [pick, setPick] = useState(accounts[0]);
   const [email, setEmail] = useState(localSignIn ? accounts[0].email : "");
@@ -574,6 +577,11 @@ function SignIn({
           )}
           {step.kind === "signIn" && (
             <>
+              {(choice || new URLSearchParams(location.search).has("groups")) && (
+                <p className="roleIntro">{choice === "createGroup" ? "Sign in or create an account to start your relief group."
+                  : choice ? "Sign in or create an account to request volunteer or shelter access."
+                  : "Sign in or create an account to start or join a relief group."}</p>
+              )}
               {localSignIn && (
                 <>
                   <p className="roleIntro">Local demo. Choose a sample role or sign in with a test email. Use test data only.</p>
@@ -635,9 +643,18 @@ function SignIn({
           {step.kind === "create" && (
             <>
               <div className="signupRoles">
-                <p><strong>Apply as a volunteer.</strong> A coordinator must approve you before you can claim pickups.</p>
-                <p>Shelter staff can ask a coordinator to assign their shelter after signup. Coordinators join by invitation only.</p>
-                <p>Donors and reporters can use Blanket Run without an account.</p>
+                <GroupChoices value={choice} onChange={next => {
+                  const query = new URLSearchParams(next);
+                  const invite = new URLSearchParams(location.search).get("invite");
+                  if (invite) query.set("invite", invite);
+                  history.replaceState(null, "", groupUrl("", query.toString()));
+                  setChoice(next);
+                }} />
+                {choice === "createGroup" ? <p>You’ll own your new group after you verify your account and name the group.</p>
+                  : choice ? <p>After verification, use your invitation code to request coordinator approval.</p>
+                  : localSignIn && !new URLSearchParams(location.search).has("groups") ? <p><strong>Apply as a volunteer.</strong> Leave the options above blank to join the demo board.</p>
+                  : <p>You can also choose a group after verifying your email.</p>}
+                <p className="guestChoices"><a href={groupUrl(groupId, "give")}>Donate</a> or <a href={groupUrl(groupId, "report")}>report a need</a> without an account.</p>
               </div>
               {localSignIn && <p className="notice mb-5">Local demo. Use test data only. No email is sent. Your code appears here after signup.</p>}
               {nameField()}

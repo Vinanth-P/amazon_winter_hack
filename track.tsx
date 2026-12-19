@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Copy, Heart, Warehouse } from "lucide-react";
 import {
   Brand,
+  GuestUpdates,
   Journey,
   sampleCode,
   TrackForm,
@@ -14,10 +15,10 @@ import { droppedAt, get, type Board, type Place } from "./model";
 import { MapView } from "./street";
 import type { Line, Pin } from "./map-view";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId, groupUrl } from "./scope";
 
 export const trackingLink = (code: string) =>
-  location.origin + location.pathname + "?track=" + code;
+  groupUrl(groupId, "track=" + code);
 
 /** Shown to the coordinator after a donation is logged. */
 export function DonationReceipt({ s, id }: { s: Board; id: string }) {
@@ -289,7 +290,7 @@ export function Tracker({ code }: { code: string }) {
         <Brand />
         <nav className="landNav" aria-label="Blanket Run">
           {theme}
-          <a className="primary" href="./?signin">
+          <a className="primary" href={groupUrl(groupId,"signin")}>
             Sign in
           </a>
         </nav>
@@ -324,6 +325,7 @@ export function Tracker({ code }: { code: string }) {
         ) : (
           <>
             <h1>{status(board!, bundle)}</h1>
+            <GuestUpdates state={info?.stages.filter(stage => stage.done).at(-1)?.label ?? "Donated"} />
             <p className="lede">
               {quantityText(bundle.q, bundle.item)} donated at{" "}
               {get(board!.points, bundle.point).name}

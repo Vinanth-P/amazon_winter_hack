@@ -14,7 +14,8 @@ import { directions } from "./roads";
 import { MiniMap } from "./street";
 import type { Spot } from "./location";
 
-const api = import.meta.env.VITE_API || "/api";
+import { api, groupId, groupUrl } from "./scope";
+import { GuestUpdates } from "./parts";
 const byDay = (o: Offer) =>
   new Date(o.due - 1).toLocaleDateString("en-IN", {
     weekday: "short",
@@ -266,7 +267,7 @@ export function Give({ id }: { id: string }) {
         tell(result.error);
         return;
       }
-      location.replace("?give=" + (id || result.op));
+      location.replace(groupUrl(groupId, "give=" + (id || result.op)));
     } catch {
       tell(
         "Couldn’t confirm. Retry with the same details to avoid a duplicate.",
@@ -295,10 +296,11 @@ export function Give({ id }: { id: string }) {
               </b>
               <div className="offerCode">{code(offer)}</div>
               <p>{guidance[offer.state]}</p>
+              <GuestUpdates state={offer.state} />
               {offer.bundle ? (
                 <a
                   className="primary link"
-                  href={"?track=" + trackingCode(offer.bundle)}
+                  href={groupUrl(groupId, "track=" + trackingCode(offer.bundle))}
                 >
                   Track my donation <ArrowUpRight />
                 </a>
@@ -334,7 +336,7 @@ export function Give({ id }: { id: string }) {
                   </div>
                 </>
               ) : null}
-              <a className="textLink" href="?give">
+              <a className="textLink" href={groupUrl(groupId,"give")}>
                 Make another offer
               </a>
             </div>
@@ -344,7 +346,7 @@ export function Give({ id }: { id: string }) {
             <section className="fieldStack" role="status">
               <h2><Warehouse /> No collection points yet</h2>
               <p>Once a coordinator adds a collection point, you can offer your items here and choose a drop-off day. This page updates automatically.</p>
-              <a className="textLink" href="./#track">Track an earlier donation <ArrowUpRight /></a>
+              <a className="textLink" href={groupUrl(groupId) + "#track"}>Track an earlier donation <ArrowUpRight /></a>
             </section>
           )}
           {!id && points.length > 0 && (

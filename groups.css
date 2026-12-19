@@ -1,0 +1,67 @@
+.groupContext strong { overflow-wrap:anywhere; min-width:0 }
+.groupPicker {
+  width: min(680px, 92vw);
+  margin: 0 auto;
+  padding: 20px 0 60px;
+}
+.groupPicker, .groupBox, .groupBox fieldset, .groupPicker form, .groupInvite > div {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.groupPicker .heading, .groupRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+}
+.groupPicker h1 { margin-top: 16px }
+.groupBox, .groupRow { padding: clamp(16px, 3vw, 26px); overflow-wrap: anywhere }
+.groupRow strong { font-size: 18px }
+.groupRow small { display: block; margin-top: 5px; text-transform: capitalize }
+.groupRow svg { flex-shrink: 0; color: var(--accent) }
+.groupRow:hover { border-color: var(--accent) }
+.groupChoices {
+  display: grid;
+  gap: 8px;
+}
+.groupChoices button {
+  justify-content: flex-start;
+  padding: 10px 14px;
+  border-radius: 10px;
+  gap: 10px;
+  min-height: 44px;
+  border: 1px solid var(--field);
+  text-align: left;
+}
+.groupChoices button:hover { border-color: var(--accent) }
+.groupBox button { gap: 7px }
+.groupBox button:not(.primary):not([aria-pressed]) { min-height: 44px; color: var(--accent) }
+.groupChoices button[aria-pressed=true] {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.groupEntry {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin: 18px 18px 0 0;
+  font-weight: 600;
+  color: var(--accent);
+}
+.groupEntry svg { width: 17px }
+.guestChoices a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.groupBox label {
+  display: grid;
+  margin: 0;
+  min-width: 0;
+  gap: 6px;
+}
+.groupBox :is(input,select) { min-width: 0; max-width: 100%; margin: 0; min-height: 44px }
+.groupActions, .groupInvite { display: flex; align-items: end; flex-wrap: wrap; gap: 12px }
+.groupActions button { min-height: 44px }
+.groupInvite { align-items: center; justify-content: center; gap: 20px }
+.groupInvite > div { flex: 1 1 260px; gap: 10px }
+.groupInvite img { border-radius: 12px; max-width: 100% }

@@ -108,9 +108,19 @@ The `/api/track/<code>` response sanitizes all volunteer fields. Volunteer names
 
 ## Coordinator handbook
 
+### Start or join a relief group
+
+1. Choose **Start or join a relief group**. Sign in or create an account and verify your email. You can use one account for multiple groups.
+2. Choose **Start a relief group**, enter its name and confirm. You become owner and coordinator of that group alone. Each group starts empty and unlisted. Add a collection point and shelter under **Places**.
+3. In **People**, create an expiring invitation. Share its link, QR code or code privately. **Revoke all invitations** invalidates outstanding codes. Existing members keep their access.
+4. Applicants choose **Join as a volunteer** or **Register a shelter**. A coordinator reviews requests in **People** and assigns shelter staff to a specific shelter. A code alone grants no staff access. Coordinators can reject applications, suspend access or promote approved members. Only the owner can transfer ownership to another approved coordinator.
+5. Use the guest links in **People** for donations and street reports. Share tracking links in full so they open the right group. Guest links are accessible to anyone who has them. There is no public directory or organization verification. A localhost QR code or link works only on the computer running the preview.
+
+### AWS operator setup
+
 Follow these steps to run Blanket Run for a real volunteer group on your own AWS account. Full resource details and flags are in [docs/aws.md](docs/aws.md).
 
-1. **List founding coordinators.** Create `coordinators.txt` in the repository root with one email address per line. Git ignores this file.
+1. **Optional legacy board access.** Only the original single board uses `coordinators.txt`. Leave it absent for self-service groups. Each listed address can receive an invitation when running the setup below.
 2. **Create or update the Cognito user pool.** Run `npm run auth:setup`. It configures the `blanket-run-accounts` pool, invites the emails in `coordinators.txt`, and writes pool IDs to `cognito.json`.
 3. **Preview the cloud resources.** Run `npm run deploy -- --plan` to inspect what will be created without changing AWS.
 4. **Deploy to AWS.** Set `ALARM_EMAIL` for error alerts and apply the deployment:
@@ -120,7 +130,7 @@ ALARM_EMAIL=you@example.org npm run deploy -- --yes
 ```
 
 Confirm the Amazon SNS email subscription so Lambda error alarms reach your inbox. Add `--budget` to create a $10 monthly AWS Budget alert, or `--lock` to add Amplify basic auth while testing.
-5. **Set up your first places.** The deployed board starts empty (`SEED=empty`). Sign in with a coordinator email, complete the setup screen by adding your first collection point and shelter using Amazon Places address search, and use **Places** later to add, edit, or retire stops and link shelter staff accounts.
+5. **Set up your first places.** Create your group as above and use **Places** to manage collection points and shelters.
 6. **Approve your team.** Volunteers and shelter staff sign up with their email and a 6-digit code. Open **People** to approve each person as a volunteer or shelter staff member, promote co-leads, or suspend access.
 7. **Estimate monthly AWS cost.** Under 2-second polling, [docs/aws.md](docs/aws.md) estimates about $11 per month without map tiles for a busy group (30 screens, 4 hours a night, 30 nights) or about $2 per month for a smaller group (10 screens, 3 hours, 20 nights). Amazon Location map tiles, routes, and place lookups are billed per request and protected by a 5-minute Lambda cache plus HTTP API throttles (2 requests/s for places, 5 requests/s for routes).
 
@@ -128,9 +138,8 @@ Confirm the Amazon SNS email subscription so Lambda error alarms reach your inbo
 
 - **Demo signup** with `npm start` or `npm run dev:local` uses test accounts. It displays the six-digit code directly in the dialog and sends no email. Use fictional details. The sign-in simulator forgets its test accounts when it restarts.
 - **Real email on localhost** uses `npm run start:email`. Stop the demo server first since both use port 5188. On a new machine, an authorized AWS operator can run `npm run auth:setup -- --local-email` once to create or reuse the Cognito signup pool and public browser client. This can incur AWS charges. The IDs are saved in the ignored file `.env.cognito-preview.json`. No invitations are sent by this setup step. Cognito stores real accounts and sends signup and reset codes. The app, a separate initially empty board, and membership approvals stay local.
-- To enable approvals on that board, list a designated coordinator's email in the ignored `coordinators.txt` before starting the server. They must sign up and verify their email. With no coordinator configured, ordinary applicants remain pending. A coordinator can assign shelter access. Donors and street reporters do not need accounts.
-- **Notifications** appear inside the open app. The coordinator sees an application in the bell and can select **Review in People**. Pending members see their approved role while signed in and can check it later in the bell. These notices do not send email or background push notifications.
-- New users stay pending until a coordinator approves them on **People**. Unapproved users cannot claim pickups or request paid route estimates.
+- **Notifications** in the bell include membership decisions, new offers, urgent requests, chat, collection deadlines and approaching volunteers. Choose English or Hindi, mute categories, open related actions or mark notices read. History and preferences live in this browser, scoped by group and account. The app detects updates while open. Optional browser alerts require permission and an open tab. There is no closed-browser push, offline event replay or operational email delivery.
+- Applicants stay pending until a coordinator approves them on **People**. Unapproved users cannot claim pickups or request paid route estimates.
 - The browser signs in with Cognito directly, keeps tokens in `sessionStorage` for that tab, and renews them before expiry (surviving brief offline drops).
 - The API verifies the Cognito ID token on every write and private read, and resolves the current role from the group membership record.
 - Anonymous reads omit volunteer names, unverified street reports, and street coordinates. Team chat is restricted to run participants and coordinators.
@@ -189,6 +198,7 @@ All automated suites run with blanked AWS credentials against DynamoDB Local, th
 - `npm run standalone` then `npm run test:practice` build and verify the offline `dist/practice.html` file with zero network requests.
 - `npm run test:setup` starts an isolated empty board, sets up places by address search, links shelter staff, and verifies anonymous street report submission, verification, delivery, and **Nobody here** return.
 - Against a running `npm run dev:local` server (disposable board, since browser tests reset sample data):
+  - `npm run test:groups` exercises mobile group creation, invitation signup, volunteer and shelter approval, rejection, notification history, revocation, ownership transfer and independent boards in the local simulator.
   - `npm run test:b4` verifies live coordinator moving dots, shelter "Arriving in X min" live map, donor 4-step progress and ETA with zero volunteer names or coordinates in `/api/track`, and revocable `?follow=<token>` share links returning 404 after delivery.
   - `npm run test:gps` simulates 20 GPS fixes along a route, checks filtering, smoothing, recenter, two-fix arrival prompt, and tab visibility pause and resume.
   - `npm run test:field` checks donor address search, guest donation intake, paired volunteer travel, chat, multi-stop routes, and mobile layouts.

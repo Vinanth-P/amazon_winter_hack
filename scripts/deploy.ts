@@ -371,6 +371,8 @@ const throttle = (s: any) => ({
 const limits: Record<string, ReturnType<typeof throttle>> = {
   "GET /places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
   "GET /route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+  "GET /g/{group}/places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
+  "GET /g/{group}/route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
 };
 
 async function api() {
