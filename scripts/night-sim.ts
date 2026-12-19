@@ -54,6 +54,7 @@ type Resp = {
   plainBytes: number;
   ms: number;
   gzipped: boolean;
+  cache?: string;
   data: any;
 };
 
@@ -100,6 +101,7 @@ function request(
               plainBytes: plain.byteLength,
               ms,
               gzipped,
+              cache: res.headers["x-cache"] as string | undefined,
               data: text ? JSON.parse(text) : null,
             });
           } catch (e) {
@@ -167,6 +169,9 @@ let quietWireBytes = 0;
 let quietPolls = 0;
 let inQuiet = false;
 let completedRuns = 0;
+let routeRequests = 0;
+const failures: string[] = [];
+let routeMisses = 0;
 const boardLatencies: number[] = [];
 const earlyCodes: { run: number; bundle: string; code: string; atSec: number }[] = [];
 const inFlightPolls = new Set<Promise<void>>();
@@ -179,12 +184,33 @@ async function call(
   totalRequests++;
   try {
     const r = await request(method, path, opts);
-    if (r.status < 200 || r.status >= 300) errorCount++;
+    if (r.status < 200 || r.status >= 300) {
+      errorCount++;
+      failures.push(method + " " + path.split("?")[0] + " " + r.status + " " + r.data?.error);
+    }
     return r;
   } catch (e) {
     errorCount++;
+    failures.push(method + " " + path.split("?")[0] + " " + e);
     throw e;
   }
+}
+
+async function routeView(
+  who: Account,
+  start: { lat: number; lng: number },
+  stop: { lat: number; lng: number },
+  mode: string,
+) {
+  const q = new URLSearchParams({
+    start: start.lat + "," + start.lng,
+    stops: stop.lat + "," + stop.lng,
+    mode,
+    keep: "1",
+  });
+  const r = await call("GET", "/api/route?" + q, { token: await token(who.username) });
+  routeRequests++;
+  if (r.cache === "miss") routeMisses++;
 }
 
 async function pollScreen(s: (typeof screens)[number]) {
@@ -201,6 +227,7 @@ async function pollScreen(s: (typeof screens)[number]) {
       });
       if (r.status < 200 || r.status >= 300) {
         errorCount++;
+        failures.push("GET /api/board " + r.status + " " + r.data?.error);
         return;
       }
       boardLatencies.push(r.ms);
@@ -209,8 +236,9 @@ async function pollScreen(s: (typeof screens)[number]) {
         quietPolls++;
       }
       if (typeof r.data?.rev === "number") s.lastRev = r.data.rev;
-    } catch {
+    } catch (e) {
       errorCount++;
+      failures.push("GET /api/board " + e);
     } finally {
       s.busy = false;
     }
@@ -299,6 +327,9 @@ for (let idx = 0; idx < targetRuns; idx++) {
           needId = existing.id;
         }
 
+        const hub = board.points.find((p) => p.id === point)!;
+        const site = board.sites.find((p) => p.id === shelter.who)!;
+        const mode = vIdx % 2 ? "scooter" : "car";
         const bundleId = randomUUID();
         const don = await call("POST", "/api/donations", {
           token: await token(coordinator.username),
@@ -307,12 +338,15 @@ for (let idx = 0; idx < targetRuns; idx++) {
         if (don.status !== 200) return;
         await sleep(stepPauseMs);
 
+        await routeView(volunteer, hub, site, mode);
         const runId = randomUUID();
         const claimed = await call("POST", "/api/bundles/" + bundleId + "/claim", {
           token: await token(volunteer.username),
           body: { op: runId, need: needId },
         });
         if (claimed.status !== 200) return;
+        await routeView(volunteer, hub, site, mode);
+        if (idx % 10 === 0) await routeView(coordinator, hub, site, "car");
         await sleep(stepPauseMs);
 
         const picked = await call("POST", "/api/runs/" + runId + "/pickup", {
@@ -320,6 +354,7 @@ for (let idx = 0; idx < targetRuns; idx++) {
           body: { op: randomUUID(), v: 1 },
         });
         if (picked.status !== 200) return;
+        await routeView(volunteer, hub, site, mode);
         await sleep(stepPauseMs);
 
         const delivered = await call("POST", "/api/runs/" + runId + "/deliver", {
@@ -407,7 +442,7 @@ console.log("=== Blanket Run Night Simulation ===");
 console.log("Duration (s):", totalSec.toFixed(1));
 console.log("Polling screens:", screens.length, "| rev query supported:", revSupported);
 console.log("Completed runs:", completedRuns, "/", targetRuns);
-console.log("Error / non-2xx count:", errorCount);
+console.log("Error / non-2xx count:", errorCount, failures.slice(0, 5));
 console.log("Final board size (bytes):", finalBoard.plainBytes);
 console.log(
   "Response body bytes / signed-in screen / min (unchanged):",
@@ -421,6 +456,14 @@ console.log(
   "/",
   percentile(0.95).toFixed(2),
 );
+console.log(
+  "Route requests:",
+  routeRequests,
+  "| Amazon route calls (cache misses):",
+  routeMisses,
+  "| per completed run:",
+  (routeMisses / Math.max(1, completedRuns)).toFixed(2),
+);
 console.log("Sample tracking code (min 0-2):", sampleCode);
 console.log(
   "Early tracking codes:",
@@ -431,4 +474,9 @@ console.log(
 );
 
 agent.destroy();
-if (completedRuns !== targetRuns || errorCount > 0) process.exit(1);
+if (
+  completedRuns !== targetRuns ||
+  errorCount > 0 ||
+  routeMisses / Math.max(1, completedRuns) > 6
+)
+  process.exit(1);
