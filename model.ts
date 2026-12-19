@@ -152,6 +152,7 @@ export type Board = {
   // Approved volunteers' names, sent only to approved members.
   crew?: string[];
   archived?: Record<string, number>;
+  tracking?: { pct: number; minutes?: number; at: number; stop?: string };
   points: Place[];
   sites: Place[];
   bundles: Bundle[];

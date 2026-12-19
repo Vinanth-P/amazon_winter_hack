@@ -1,47 +1,44 @@
-export type Fix = { lat: number; lng: number; accuracy: number; at: number };
-const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-export const makeSecret = () =>
-  encode(crypto.getRandomValues(new Uint8Array(32)));
-const key = (secret: string) =>
-  crypto.subtle.importKey("raw", decode(secret), "AES-GCM", false, [
-    "encrypt",
-    "decrypt",
-  ]);
-const utf = new TextEncoder();
-export async function seal(secret: string, id: string, fix: Fix) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const c = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: utf.encode(id) },
-    await key(secret),
-    utf.encode(JSON.stringify(fix)),
-  );
-  return encode(new Uint8Array([...iv, ...new Uint8Array(c)]));
-}
-export async function unseal(
-  secret: string,
-  id: string,
-  data: string,
-): Promise<Fix> {
-  const raw = decode(data);
-  const fix = JSON.parse(
-    new TextDecoder().decode(
-      await crypto.subtle.decrypt(
-        {
-          name: "AES-GCM",
-          iv: raw.slice(0, 12),
-          additionalData: utf.encode(id),
-        },
-        await key(secret),
-        raw.slice(12),
-      ),
-    ),
-  );
-  if (
-    ![fix.lat, fix.lng, fix.accuracy, fix.at].every(Number.isFinite) ||
-    Math.abs(fix.lat) > 90 ||
-    Math.abs(fix.lng) > 180
-  )
-    throw Error("Invalid position");
-  return fix;
+import { meters, type Point } from "./gps";
+
+export const MAX_POS_AGE_MS = 600_000;
+export const FADE_POS_AGE_MS = 60_000;
+
+export type Position = {
+  runId: string;
+  who?: string;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  heading?: number;
+  at: number;
+  minutes?: number;
+  km?: number;
+  pct?: number;
+  stopId?: string;
+  stopName?: string;
+};
+
+export type DonorTracking = {
+  pct: number;
+  minutes?: number;
+  at: number;
+  stop?: string;
+};
+
+export const isFresh = (at: number, now = Date.now()) =>
+  Number.isFinite(at) && now - at <= MAX_POS_AGE_MS;
+
+export const isStale = (at: number, now = Date.now()) =>
+  !Number.isFinite(at) || now - at > FADE_POS_AGE_MS;
+
+export function progressAlong(start: Point, stop: Point, pos: Point) {
+  const total = meters(start, stop);
+  const rem = meters(pos, stop);
+  const km = Math.round((rem / 1000) * 10) / 10;
+  const minutes = rem < 60 ? 0 : Math.max(1, Math.ceil(((rem / 1000) / 20) * 60));
+  const pct =
+    total <= 1
+      ? 100
+      : Math.max(0, Math.min(100, Math.round((1 - rem / total) * 100)));
+  return { pct, km, minutes };
 }

@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import "./priority-test";
 import "./dispatch-test";
 import { directions, companions } from "./roads";
-import { seal, unseal, makeSecret } from "./positions";
+import {
+  FADE_POS_AGE_MS,
+  MAX_POS_AGE_MS,
+  isFresh,
+  isStale,
+  progressAlong,
+} from "./positions";
 import { accept, arrived, fresh, left, reroute, smooth, track, type Fix, type Line } from "./gps";
 import { randomUUID } from "node:crypto";
 import {
@@ -305,15 +311,26 @@ const t0 = Date.now();
   );
   assert.equal(url.searchParams.get("destination"), "28.625,77.195");
   assert.equal(companions(s, s.runs[1], people)[0].name, "Kabir");
-  const key = makeSecret(),
-    fix = { lat: 28.651, lng: 77.19, accuracy: 10, at: t0 };
-  const data = await seal(key, "r1", fix);
-  assert(!data.includes("28.651"));
-  assert.deepEqual(await unseal(key, "r1", data), fix);
-  await assert.rejects(unseal(key, "r2", data));
-  await assert.rejects(unseal(makeSecret(), "r1", data));
+  assert.equal(isFresh(t0, t0), true);
+  assert.equal(isFresh(t0 - MAX_POS_AGE_MS, t0), true);
+  assert.equal(isFresh(t0 - MAX_POS_AGE_MS - 1, t0), false);
+  assert.equal(isStale(t0 - FADE_POS_AGE_MS, t0), false);
+  assert.equal(isStale(t0 - FADE_POS_AGE_MS - 1, t0), true);
+  const hub = s.points[0],
+    shelter = s.sites[0];
+  const atStart = progressAlong(hub, shelter, hub);
+  const atMid = progressAlong(hub, shelter, {
+    lat: (hub.lat + shelter.lat) / 2,
+    lng: (hub.lng + shelter.lng) / 2,
+  });
+  const atEnd = progressAlong(hub, shelter, shelter);
+  assert.equal(atStart.pct, 0);
+  assert(atStart.minutes > 0 && atStart.km > 0);
+  assert.equal(atMid.pct, 50);
+  assert(atMid.km < atStart.km && atMid.minutes <= atStart.minutes);
+  assert.deepEqual(atEnd, { pct: 100, km: 0, minutes: 0 });
   console.log(
-    "PASS directions, same-stop pairing and encrypted positions",
+    "PASS directions, same-stop pairing, position freshness and progress along route",
   );
 }
 {

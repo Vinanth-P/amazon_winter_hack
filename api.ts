@@ -12,7 +12,7 @@ import {
   PutCommand,
   DeleteCommand,
 } from "@aws-sdk/lib-dynamodb";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import {
   droppedAt,
@@ -23,7 +23,9 @@ import {
   type Bundle,
   type People,
   type Report,
+  type Run,
 } from "./model";
+import { isFresh, progressAlong, type DonorTracking, type Position } from "./positions";
 import { apply, expire, check, newReport } from "./engine";
 import { family, findByCode, normalizeCode, trackingCode } from "./journey";
 import {
@@ -225,6 +227,7 @@ export async function dispatch(
     let s: Board = snapshot.data,
       rev = s.rev,
       time = Date.now();
+    const activeBefore = s.runs.filter((r) => r.left > 0).map((r) => r.id);
     if (!board) {
       let old = await read(key);
       if (old) {
@@ -306,6 +309,11 @@ export async function dispatch(
         }),
       );
       console.log("DynamoDB transaction", s.rev, result.event?.title);
+      const ended =
+        !cleanup && path === "/reset"
+          ? activeBefore
+          : activeBefore.filter((id) => !s.runs.some((r) => r.id === id && r.left > 0));
+      if (ended.length) await clearRunTracking(ended);
       if (cleanup) continue;
       return result;
     } catch (e: any) {
@@ -539,39 +547,268 @@ function boardFor(s: Board, me?: Identity, names: string[] = []) {
     }),
   };
 }
-async function beacon(id: string, x?: any, me?: Identity) {
+async function clearRunTracking(ids: string[]) {
+  await Promise.all(
+    ids.map(async (id) => {
+      const indexPk = "runshare#" + id;
+      const share = await read(indexPk);
+      const deletes = [
+        db.send(new DeleteCommand({ TableName, Key: { pk: "pos#" + id } })),
+        db.send(new DeleteCommand({ TableName, Key: { pk: indexPk } })),
+      ];
+      if (share?.token)
+        deletes.push(
+          db.send(new DeleteCommand({ TableName, Key: { pk: "share#" + share.token } })),
+        );
+      await Promise.all(deletes);
+    }),
+  );
+}
+function runStart(s: Board, r: Run) {
+  const last = r.drops.at(-1)?.site;
+  return (
+    (last && s.sites.find((p) => p.id === last)) ||
+    get(s.points, get(s.bundles, r.b).point)
+  );
+}
+function nextStop(s: Board, r: Run, preferred?: string) {
+  const nid =
+    preferred && r.alloc[preferred]
+      ? preferred
+      : r.arrivedAtNeed && r.alloc[r.arrivedAtNeed]
+        ? r.arrivedAtNeed
+        : Object.keys(r.alloc)[0];
+  const site = nid ? get(s.sites, get(s.needs, nid).site) : undefined;
+  return { nid, site };
+}
+async function postPosition(id: string, x: any, me: Identity) {
   const s: Board = await dispatch("/board");
   const r = get(s.runs, id);
-  const live = r.left > 0 && get(s.bundles, r.b).state === "In transit";
-  const pk = "location#" + id,
-    now = Math.floor(Date.now() / 1000);
-  if (!x) {
-    const row = live && (await read(pk));
-    return row && row.expiresAt > now
-      ? { data: row.data, at: row.at }
-      : { data: null };
-  }
+  const b = get(s.bundles, r.b);
   check(
-    me?.role === "Volunteer" && me.who === r.who,
+    me.role === "Volunteer" && me.who === r.who,
     "Only the carrier can share location",
   );
-  if (x.data === null)
+  const pk = "pos#" + id;
+  if (x.stop === true) {
     await db.send(new DeleteCommand({ TableName, Key: { pk } }));
-  else {
-    check(
-      live &&
-        typeof x.data === "string" &&
-        /^[A-Za-z0-9+/]{80,384}={0,2}$/.test(x.data),
-      "Invalid location update",
-    );
-    await db.send(
+    return { ok: true };
+  }
+  check(r.left > 0 && b.state === "In transit", "Run is not in transit");
+  check(
+    typeof x.lat === "number" &&
+      Number.isFinite(x.lat) &&
+      Math.abs(x.lat) <= 90 &&
+      typeof x.lng === "number" &&
+      Number.isFinite(x.lng) &&
+      Math.abs(x.lng) <= 180 &&
+      typeof x.accuracy === "number" &&
+      Number.isFinite(x.accuracy) &&
+      x.accuracy >= 0 &&
+      x.accuracy <= 10000,
+    "Invalid position",
+  );
+  const now = Date.now();
+  if (x.at !== undefined)
+    check(typeof x.at === "number" && Number.isFinite(x.at) && x.at > 0, "Invalid position");
+  const at = x.at !== undefined ? Math.min(x.at, now) : now;
+  const heading =
+    typeof x.heading === "number" && Number.isFinite(x.heading)
+      ? ((x.heading % 360) + 360) % 360
+      : undefined;
+  const { nid, site } = nextStop(
+    s,
+    r,
+    typeof x.stopId === "string" ? x.stopId : undefined,
+  );
+  const fallback = site
+    ? progressAlong(runStart(s, r), site, { lat: x.lat, lng: x.lng })
+    : undefined;
+  const minutes =
+    typeof x.minutes === "number" && Number.isFinite(x.minutes) && x.minutes >= 0
+      ? Math.round(x.minutes)
+      : fallback?.minutes;
+  const km =
+    typeof x.km === "number" && Number.isFinite(x.km) && x.km >= 0
+      ? Math.round(x.km * 10) / 10
+      : fallback?.km;
+  const pct =
+    typeof x.pct === "number" &&
+    Number.isFinite(x.pct) &&
+    x.pct >= 0 &&
+    x.pct <= 100
+      ? Math.round(x.pct)
+      : fallback?.pct;
+  const stopName = site ? (site.kind === "street" ? "Street spot" : site.name) : undefined;
+  const expiresAt = Math.floor(now / 1000) + 600;
+  await db.send(
+    new PutCommand({
+      TableName,
+      Item: {
+        pk,
+        runId: id,
+        lat: x.lat,
+        lng: x.lng,
+        accuracy: x.accuracy,
+        ...(heading !== undefined && { heading }),
+        at,
+        ...(minutes !== undefined && { minutes }),
+        ...(km !== undefined && { km }),
+        ...(pct !== undefined && { pct }),
+        ...(nid && { stopId: nid }),
+        ...(stopName && { stopName }),
+        expiresAt,
+      },
+    }),
+  );
+  return { ok: true, at, minutes, km, pct };
+}
+async function readPositions(me: Identity) {
+  const s: Board = await dispatch("/board");
+  const now = Date.now(),
+    nowSec = Math.floor(now / 1000);
+  const live = s.runs.filter(
+    (r) => r.left > 0 && get(s.bundles, r.b).state === "In transit",
+  );
+  const visible =
+    me.role === "Coordinator"
+      ? live
+      : me.role === "Shelter"
+        ? live.filter((r) =>
+            Object.keys(r.alloc).some((nid) => get(s.needs, nid).site === me.who),
+          )
+        : live.filter((r) => r.who === me.who || r.team?.partner === me.who);
+  const rows = await Promise.all(visible.map((r) => read("pos#" + r.id)));
+  const positions: Position[] = [];
+  for (let i = 0; i < visible.length; i++) {
+    const r = visible[i],
+      row = rows[i];
+    if (!row || !isFresh(row.at, now) || !(row.expiresAt > nowSec)) continue;
+    let minutes: number | undefined = row.minutes,
+      km: number | undefined = row.km,
+      pct: number | undefined = row.pct,
+      stopId: string | undefined = row.stopId,
+      stopName: string | undefined = row.stopName;
+    if (me.role === "Shelter") {
+      const myNeed = Object.keys(r.alloc).find((nid) => get(s.needs, nid).site === me.who);
+      if (myNeed && row.stopId !== myNeed) {
+        const site = get(s.sites, me.who);
+        const calc = progressAlong(runStart(s, r), site, {
+          lat: Number(row.lat),
+          lng: Number(row.lng),
+        });
+        minutes = calc.minutes;
+        km = calc.km;
+        pct = calc.pct;
+        stopId = myNeed;
+        stopName = site.name;
+      }
+    }
+    positions.push({
+      runId: r.id,
+      who: r.who,
+      lat: row.lat,
+      lng: row.lng,
+      accuracy: row.accuracy,
+      ...(row.heading !== undefined && { heading: row.heading }),
+      at: row.at,
+      ...(minutes !== undefined && { minutes }),
+      ...(km !== undefined && { km }),
+      ...(pct !== undefined && { pct }),
+      ...(stopId && { stopId }),
+      ...(stopName && { stopName }),
+    });
+  }
+  return { positions };
+}
+async function shareRun(id: string, x: any, me: Identity) {
+  const s: Board = await dispatch("/board");
+  const r = get(s.runs, id);
+  const b = get(s.bundles, r.b);
+  check(
+    me.role === "Volunteer" && me.who === r.who,
+    "Only the carrier can share this trip",
+  );
+  const indexPk = "runshare#" + id;
+  if (x.revoke === true) {
+    const prev = await read(indexPk);
+    await Promise.all([
+      db.send(new DeleteCommand({ TableName, Key: { pk: indexPk } })),
+      ...(prev?.token
+        ? [db.send(new DeleteCommand({ TableName, Key: { pk: "share#" + prev.token } }))]
+        : []),
+    ]);
+    return { ok: true, revoked: true };
+  }
+  check(r.left > 0 && b.state === "In transit", "Run is not in transit");
+  const now = Date.now(),
+    nowSec = Math.floor(now / 1000);
+  const existing = await read(indexPk);
+  if (existing?.token && existing.expiresAt > nowSec)
+    return { token: existing.token, runId: id, expiresAt: existing.expiresAt };
+  const token = randomBytes(18).toString("base64url");
+  const expiresAt = nowSec + 1800;
+  await Promise.all([
+    db.send(
       new PutCommand({
         TableName,
-        Item: { pk, data: x.data, at: Date.now(), expiresAt: now + 75 },
+        Item: { pk: "share#" + token, runId: id, token, createdAt: now, expiresAt },
       }),
-    );
+    ),
+    db.send(
+      new PutCommand({
+        TableName,
+        Item: { pk: indexPk, runId: id, token, createdAt: now, expiresAt },
+      }),
+    ),
+  ]);
+  return { token, runId: id, expiresAt };
+}
+async function followTrip(token: string) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
+  const now = Date.now(),
+    nowSec = Math.floor(now / 1000);
+  const row = await read("share#" + token);
+  if (!row?.runId || !(row.expiresAt > nowSec)) return null;
+  const s: Board = await dispatch("/board");
+  const r = s.runs.find((x) => x.id === row.runId);
+  if (!r || !r.left || get(s.bundles, r.b).state !== "In transit") {
+    await Promise.all([
+      db.send(new DeleteCommand({ TableName, Key: { pk: "share#" + token } })),
+      db.send(new DeleteCommand({ TableName, Key: { pk: "runshare#" + row.runId } })),
+    ]);
+    return null;
   }
-  return { ok: true };
+  const b = get(s.bundles, r.b);
+  const origin = get(s.points, b.point);
+  const { site } = nextStop(s, r);
+  const pos = await read("pos#" + r.id);
+  const freshPos = pos && isFresh(pos.at, now) && pos.expiresAt > nowSec ? pos : undefined;
+  return {
+    runId: r.id,
+    who: r.who,
+    item: b.item,
+    q: r.left,
+    point: { name: origin.name, lat: origin.lat, lng: origin.lng },
+    destination: site
+      ? site.kind === "street"
+        ? { name: "Street spot" }
+        : { name: site.name, lat: site.lat, lng: site.lng }
+      : undefined,
+    position: freshPos
+      ? {
+          lat: freshPos.lat,
+          lng: freshPos.lng,
+          accuracy: freshPos.accuracy,
+          ...(freshPos.heading !== undefined && { heading: freshPos.heading }),
+          at: freshPos.at,
+        }
+      : null,
+    minutes: freshPos?.minutes,
+    km: freshPos?.km,
+    pct: freshPos?.pct,
+    at: freshPos?.at ?? null,
+  };
 }
 export async function handler(event: any) {
   const rawPath = event.path ?? event.rawPath ?? "",
@@ -623,15 +860,16 @@ export async function handler(event: any) {
         ? path === "/board" ||
           path === "/me" ||
           path === "/people" ||
+          path === "/positions" ||
           path === "/route" ||
           path === "/reports" ||
           /^\/places\/(suggest|reverse)$/.test(path) ||
-          /^\/(offers|beacons)\/[\w-]+$/.test(path) ||
+          /^\/(offers|follow)\/[\w-]+$/.test(path) ||
           (/^\/track\/[^/]*$/.test(path) && path.length <= 80)
         : method === "PATCH"
           ? /^\/requests\/[\w-]+$/.test(path)
           : method === "POST" &&
-            /^\/(reset|people\/[\w-]+|places(\/[\w-]+\/(edit|retire))?|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|reports|reports\/[\w-]+\/(verify|dismiss)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|nobody|team))$/.test(
+            /^\/(reset|people\/[\w-]+|places(\/[\w-]+\/(edit|retire))?|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|reports|reports\/[\w-]+\/(verify|dismiss)|positions\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|nobody|team|share))$/.test(
               path,
             ),
       "Invalid route",
@@ -742,13 +980,21 @@ export async function handler(event: any) {
       }
       return ok(await dispatch(path, { op: x.op, at: x.at, ...identity(me) }, crew(people.data)));
     }
-    if (path.startsWith("/beacons/")) {
+    if (path === "/positions") {
+      return ok(await readPositions(await member(event.headers)));
+    }
+    if (path.startsWith("/positions/")) {
       const id = path.split("/")[2];
-      return ok(
-        method === "GET"
-          ? await beacon(id)
-          : await beacon(id, x, await member(event.headers)),
-      );
+      return ok(await postPosition(id, x, await member(event.headers)));
+    }
+    if (method === "POST" && /^\/runs\/[\w-]+\/share$/.test(path)) {
+      const id = path.split("/")[2];
+      return ok(await shareRun(id, x, await member(event.headers)));
+    }
+    if (method === "GET" && path.startsWith("/follow/")) {
+      const data = await followTrip(path.split("/")[2]);
+      if (!data) return respond(404, { error: "This trip has ended" });
+      return ok(data);
     }
     if (method === "GET" && path.startsWith("/track/")) {
       let raw = path.slice(7);
@@ -761,12 +1007,49 @@ export async function handler(event: any) {
       if (code.length !== 8) return respond(404, { error: "No donation found" });
       const s: Board = await dispatch("/board");
       const live = findByCode(s, code);
-      if (live)
-        return ok(
-          query.rev !== undefined && String(query.rev) === String(s.rev)
-            ? { rev: s.rev, same: true }
-            : familySlice(s, live),
+      if (live) {
+        const fam = family(s, live);
+        const moving = fam.runs.find(
+          (r) => r.left > 0 && get(s.bundles, r.b).state === "In transit",
         );
+        let tracking: DonorTracking | undefined;
+        if (moving) {
+          const now = Date.now(),
+            nowSec = Math.floor(now / 1000);
+          const pos = await read("pos#" + moving.id);
+          if (pos && isFresh(pos.at, now) && pos.expiresAt > nowSec) {
+            const { site } = nextStop(s, moving, pos.stopId);
+            const fallback = site
+              ? progressAlong(runStart(s, moving), site, {
+                  lat: Number(pos.lat),
+                  lng: Number(pos.lng),
+                })
+              : undefined;
+            const pct = typeof pos.pct === "number" ? pos.pct : (fallback?.pct ?? 0);
+            const minutes =
+              typeof pos.minutes === "number" ? pos.minutes : fallback?.minutes;
+            const stop = site
+              ? site.kind === "street"
+                ? "Street spot"
+                : site.name
+              : pos.stopName;
+            tracking = {
+              pct,
+              ...(minutes !== undefined && { minutes }),
+              at: pos.at,
+              ...(stop && { stop }),
+            };
+          }
+        }
+        const posMatch = tracking
+          ? String(query.pos ?? "") === String(tracking.at)
+          : !query.pos;
+        return ok(
+          query.rev !== undefined && String(query.rev) === String(s.rev) && posMatch
+            ? { rev: s.rev, same: true }
+            : { ...familySlice(s, fam), ...(tracking && { tracking }) },
+        );
+      }
       const row = /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code)
         ? await read("track#" + code)
         : undefined;

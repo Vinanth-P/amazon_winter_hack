@@ -342,26 +342,114 @@ assert.equal(
 );
 assert.equal((await http(actions + "pickup", { v: 1 }, "meera")).status, 409);
 assert.equal((await http(actions + "pickup", { v: 1 }, "aarav")).status, 200);
-const beacon = "/beacons/" + newClaim;
-const encrypted = { data: "A".repeat(104) };
-assert.equal((await http(beacon, encrypted, "meera")).status, 409);
-assert.equal((await http(beacon, encrypted, "aarav")).status, 200);
-assert.equal((await view(beacon)).data, encrypted.data);
-assert.equal((await http(beacon, { data: null }, "aarav")).status, 200);
-assert.equal((await view(beacon)).data, null);
-await http(beacon, encrypted, "aarav");
+const posUrl = "/positions/" + newClaim;
+const liveFix = { lat: 28.6475, lng: 77.2035, accuracy: 12, heading: 112, at: Date.now() };
+assert.equal((await http(posUrl, liveFix)).status, 401);
+assert.equal((await http(posUrl, liveFix, "meera")).status, 409);
+assert.equal((await http(posUrl, liveFix, "ananya")).status, 409);
+assert.equal((await http(posUrl, liveFix, "paharganj")).status, 409);
+assert.equal((await http(posUrl, liveFix, "aarav")).status, 200);
+assert(!JSON.stringify(await readRow("board")).includes("28.6475"));
+const posItem = await readRow("pos#" + newClaim);
+assert(
+  posItem && Math.abs(posItem.expiresAt - (Math.floor(Date.now() / 1000) + 600)) < 20,
+  "pos# missing 10-minute TTL",
+);
+const yamunaClaim = (
+  await http(
+    "/donations",
+    { item: "Blankets", point: "p1", q: 6 },
+    "ananya",
+  )
+).body.op;
+const yamunaRun = (
+  await http("/bundles/" + yamunaClaim + "/claim", { need: "n1" }, "rahul")
+).body.op;
+assert.equal((await http("/runs/" + yamunaRun + "/pickup", { v: 1 }, "rahul")).status, 200);
+const yamunaFix = { lat: 28.604, lng: 77.236, accuracy: 10, at: Date.now() };
+assert.equal((await http("/positions/" + yamunaRun, yamunaFix, "rahul")).status, 200);
+assert.equal((await handler({ path: "/positions", httpMethod: "GET" })).statusCode, 401);
+const coordPos = (await view("/positions", "ananya")).positions;
+assert.deepEqual(
+  coordPos.map((p: any) => p.runId).sort(),
+  [newClaim, yamunaRun].sort(),
+);
+const paharganjPos = (await view("/positions", "paharganj")).positions;
+assert.deepEqual(
+  paharganjPos.map((p: any) => p.runId),
+  [newClaim],
+);
+const yamunaPos = (await view("/positions", "yamuna")).positions;
+assert.deepEqual(
+  yamunaPos.map((p: any) => p.runId),
+  [yamunaRun],
+);
+assert.deepEqual((await view("/positions", "mandir-marg")).positions, []);
+assert.deepEqual(
+  (await view("/positions", "aarav")).positions.map((p: any) => p.runId),
+  [newClaim],
+);
+const b0Track = await view("/track/" + trackingCode("b0"));
+assert(b0Track.tracking && typeof b0Track.tracking.pct === "number");
+assert(typeof b0Track.tracking.minutes === "number");
+assert.equal(b0Track.tracking.lat, undefined);
+assert.equal(b0Track.tracking.lng, undefined);
+assert(!JSON.stringify(b0Track).includes("28.6475"));
+assert(!JSON.stringify(b0Track).includes("77.2035"));
+assert(!JSON.stringify(b0Track).includes("Aarav"));
+const trackSame = await handler({
+  path: "/track/" + trackingCode("b0"),
+  httpMethod: "GET",
+  queryStringParameters: { rev: String(b0Track.rev), pos: String(b0Track.tracking.at) },
+});
+assert.deepEqual(JSON.parse(trackSame.body), { rev: b0Track.rev, same: true });
+assert.equal((await http(actions + "share", {}, "meera")).status, 409);
+const shared = await http(actions + "share", {}, "aarav");
+assert.equal(shared.status, 200);
+const shareToken: string = shared.body.token;
+assert(shareToken.length >= 16);
+const followRes = await view("/follow/" + shareToken);
+assert.equal(followRes.runId, newClaim);
+assert.equal(followRes.position.lat, 28.6475);
+assert.equal((await http(actions + "share", { revoke: true }, "aarav")).status, 200);
+assert.equal(
+  (await handler({ path: "/follow/" + shareToken, httpMethod: "GET" })).statusCode,
+  404,
+);
+const shareToken2 = (await http(actions + "share", {}, "aarav")).body.token;
+assert.equal((await view("/follow/" + shareToken2)).runId, newClaim);
+const oldPos = {
+  ...liveFix,
+  at: Date.now() - 601_000,
+};
+assert.equal((await http(posUrl, oldPos, "aarav")).status, 200);
+assert.deepEqual((await view("/positions", "paharganj")).positions, []);
+assert.equal((await view("/follow/" + shareToken2)).position, null);
+assert.equal((await view("/track/" + trackingCode("b0"))).tracking, undefined);
+assert.equal((await http(posUrl, liveFix, "aarav")).status, 200);
+assert.equal((await http(posUrl, { stop: true }, "aarav")).status, 200);
+assert.equal(await readRow("pos#" + newClaim), undefined);
+assert.equal((await http(posUrl, liveFix, "aarav")).status, 200);
 assert.equal(
   (await http(actions + "deliver", { need: "n0", v: 2 }, "paharganj")).status,
   200,
 );
-assert.equal((await view(beacon)).data, null);
+assert.equal(await readRow("pos#" + newClaim), undefined);
+assert.equal(
+  (await handler({ path: "/follow/" + shareToken2, httpMethod: "GET" })).statusCode,
+  404,
+);
+assert.equal(
+  (await http("/runs/" + yamunaRun + "/deliver", { need: "n1", v: 2 }, "yamuna")).status,
+  200,
+);
 assert.equal(
   (await crew("meera", "message", { text: "After close" })).status,
   409,
 );
 assert.equal((await read()).runs[0].team, undefined);
 console.log(
-  "PASS team consent, private chat, single carrier, location stop and handoff cutoff",
+  "PASS team consent, private chat, single carrier, authorized live positions, donor privacy, 10-min cutoff and share token lifecycle",
 );
 
 {
