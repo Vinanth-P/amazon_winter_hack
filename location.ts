@@ -271,8 +271,9 @@ export function suggest(text: string, bias?: Point) {
     const raw: SuggestResponse = await ask("suggest", {
       QueryText: text,
       MaxResults: 5,
-      ...(bias && { BiasPosition: at(bias) }),
-      Filter: { IncludeCountries: ["IND"] },
+      // Amazon needs a bias point or a box. Without a group area, search all of India.
+      ...(bias ? { BiasPosition: at(bias) } : {}),
+      Filter: { IncludeCountries: ["IND"], ...(!bias && { BoundingBox: [68, 6, 98, 38] }) },
       AdditionalFeatures: ["Core"],
       Language: "en",
     });

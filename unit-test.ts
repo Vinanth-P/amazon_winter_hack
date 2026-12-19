@@ -1283,8 +1283,10 @@ function storyBoard(steps = 6) {
   assert(spots.length > 0 && spots.every((x) => x.title && x.lat > 28.4 && x.lat < 28.9 && x.lng > 76.8 && x.lng < 77.4));
   assert.deepEqual(sent[0].input.Filter.IncludeCountries, ["IND"]);
   assert.equal(sent[0].input.BiasPosition, undefined);
+  assert.deepEqual(sent[0].input.Filter.BoundingBox, [68, 6, 98, 38]);
   assert.equal(suggest("Lajpat Nagar", hub)[1], false);
   assert.deepEqual(sent[1].input.BiasPosition, [hub.lng, hub.lat]);
+  assert.equal(sent[1].input.Filter.BoundingBox, undefined);
   assert.equal(suggest("Lajpat Nagar", hub)[1], true);
   const where = await reverse(paharganj)[0];
   assert.match(where!.address, /Delhi/);
