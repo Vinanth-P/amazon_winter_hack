@@ -20,6 +20,7 @@ const app = spawn(
       COORDINATORS: "",
       SEED: "empty",
       MAPS: "fixture",
+      NO_RELOAD: "1",
       LOCATION: "fixture",
     },
   },
@@ -68,6 +69,69 @@ async function board() {
   const response = await fetch(base + "/api/board");
   assert(response.ok);
   return response.json();
+}
+async function street(c, v, count, returned) {
+  const guest = await phone();
+  await guest.context().grantPermissions(["geolocation"]);
+  await guest.context().setGeolocation({ latitude: 28.64283, longitude: 77.21934, accuracy: 10 });
+  await guest.goto(base);
+  await guest.locator("a[href='?report']").first().click();
+  await guest.getByTestId("report-locate").click();
+  await guest.locator("[name=people]").fill(String(count));
+  const note = "Station gate by the yellow sign";
+  await guest.locator("[name=note]").fill(note);
+  await checkScreen(guest, "report");
+  await guest.getByTestId("report-submit").click();
+  await guest.getByTestId("report-sent").waitFor();
+  await button(c, "Dispatch").click();
+  await c.getByTestId("report-count").first().waitFor();
+  await c.getByTestId("report-open").first().click();
+  await c.getByTestId("street-report").getByText(note, { exact: false }).waitFor();
+  await checkScreen(c, "verify");
+  await c.getByTestId("report-verify").first().click();
+  await c.getByTestId("report-count").first().waitFor({ state: "detached" });
+  await button(c, "Inventory").click();
+  await button(c, "Add donation").first().click();
+  const form = c.getByRole("dialog", { name: "Add donation" });
+  await form.locator("[name=q]").fill(String(count));
+  await button(form, "Add donation").click();
+  const receipt = c.getByRole("dialog", { name: "Donation receipt" });
+  const code = await receipt.locator(".code").innerText();
+  await button(receipt, "Close").click();
+  await button(v, "Pickups").click();
+  const offer = v.locator(".pickups .card").filter({ hasText: /Street spot/ });
+  await button(offer, "Claim pickup").first().click();
+  await button(v, "Confirm pickup").click();
+  await button(v, "Nobody here").waitFor();
+  await checkScreen(v, "street-stop");
+  if (returned) {
+    await button(v, "Nobody here").click();
+    await button(v, "Confirm return to stock").click();
+  } else {
+    await button(v, "Hand over " + count + " blankets").click();
+    await button(v, "Confirm handoff").click();
+  }
+  await button(v, "Nobody here").waitFor({state:"detached"});
+  const s = await board();
+  assert(!JSON.stringify(s).includes(note));
+  const result = await fetch(base + "/api/track/" + code);
+  assert(result.ok);
+  const data = await result.json();
+  assert(!JSON.stringify(data).includes(note));
+  const trip = data.runs.find(r => r.left === 0);
+  assert(trip);
+  if (returned) {
+    assert.equal(trip.returned, count);
+    assert.equal(trip.drops.length, 0);
+    assert(data.bundles.some((b) => b.state === "Available" && b.q === count));
+  } else {
+    assert.equal(trip.drops[0].q, count);
+    await guest.goto(base + "/?track=" + code);
+    await guest.getByText(/Street spot/i).first().waitFor();
+    await checkScreen(guest, "street-receipt");
+  }
+  await guest.close();
+  console.log("PASS guest report, verification, pickup and", returned ? "return to stock" : "anonymous street receipt", count);
 }
 async function run() {
   for (let i = 0; i < 80; i++) {
@@ -220,6 +284,10 @@ async function run() {
   console.log(
     "PASS three blankets from a new collection point to a new shelter with a confirmed receipt",
   );
+  await button(c.getByRole("dialog", { name: "Donation receipt" }), "Close").click();
+  await street(c, v, 6, false);
+  await street(c, v, 2, true);
+  assert.deepEqual(errors, []);
 }
 run()
   .catch((e) => {

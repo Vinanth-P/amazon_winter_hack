@@ -1,0 +1,129 @@
+.streetForm {
+  max-width: 960px;
+  grid-template-columns: 1fr;
+  gap: 26px;
+}
+.streetForm h1 {
+  max-width: 20ch;
+  margin-bottom: 14px;
+  text-wrap: balance;
+}
+.streetForm p {
+  max-width: 62ch;
+}
+.streetForm legend {
+  font-size: 16px;
+  font-weight: 650;
+  padding-inline: 4px;
+}
+.streetForm label {
+  margin: 0;
+}
+.streetForm label input {
+  margin-top: 0;
+}
+.streetForm form {
+  display: grid;
+  gap: 24px;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+}
+.streetForm .panel {
+  padding: clamp(16px, 3vw, 24px);
+  overflow: visible;
+}
+.streetForm .primary,
+.streetForm .secondary {
+  min-height: 48px;
+  font-size: 15px;
+}
+.streetForm .fieldStack small {
+  font-size: 13px;
+}
+.streetForm label + small {
+  margin-top: 5px;
+}
+.streetForm .fieldStack input:not([type="checkbox"]) {
+  font-size: 16px;
+}
+.streetForm .streetMap > div {
+  height: clamp(158px, 24vh, 272px);
+}
+.streetForm .reportItems {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.reportItems .consent {
+  padding: 10px 8px;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.reportItems .consent:has(:checked) {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.reportItems .consent input {
+  margin: 0;
+}
+.streetForm [role="alert"],
+.streetReport [role="alert"] {
+  color: var(--alert);
+}
+.streetReport + .streetReport {
+  margin-top: 16px;
+}
+.streetReport .actions {
+  flex-wrap: wrap;
+}
+.streetReport .actions button {
+  flex: auto;
+}
+.streetReport .textLink {
+  min-height: 44px;
+}
+.landmark,
+.streetForm .chosenAddress {
+  overflow-wrap: anywhere;
+}
+.pin.report {
+  background: #ffbf77;
+  border-radius: 10px;
+  color: #372f1f;
+}
+.pin.street {
+  background: #a12e40;
+}
+.map .legend .reportKey svg {
+  color: var(--warm);
+}
+.map .legend .streetKey svg {
+  color: var(--alert);
+}
+.map .legend {
+  flex-wrap: wrap;
+}
+@media (max-width: 925px) {
+  nav button:has(.reportCount) {
+    position: relative;
+  }
+  nav .reportCount {
+    position: absolute;
+    top: 0;
+    right: 0;
+    background: var(--warm);
+    color: var(--paper);
+    font-size: 10px;
+    padding: 1px 5px;
+  }
+}
+@media (max-width: 780px) {
+  .streetForm {
+    padding-top: 24px;
+    gap: 18px;
+  }
+}

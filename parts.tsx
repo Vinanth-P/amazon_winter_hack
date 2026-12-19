@@ -1,12 +1,59 @@
 // Small pieces shared by the landing page, the tracker and the app.
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useReducer, useState, type CSSProperties, type FormEvent } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Emblem } from "./art";
 import { journey, trackingCode } from "./journey";
-import type { Board, Bundle } from "./model";
+import type { Board, Bundle, Report } from "./model";
+import { idToken } from "./session";
 
 export const demoBoard = !!import.meta.env.VITE_COGNITO_ENDPOINT && import.meta.env.VITE_EMPTY_BOARD !== "1";
 export const sampleCode = trackingCode("b0");
+
+export function useReports(enabled: boolean, recheck: () => void) {
+  const [list, setList] = useState<Report[]>([]);
+  const [unavailable, fail] = useState(false);
+  const [revision, reload] = useReducer((v: number) => v + 1, 0);
+  useEffect(() => {
+    if (!enabled) return;
+    let version: number | undefined;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const token = await idToken();
+        if (!token || controller.signal.aborted) return;
+        const q = version === undefined ? "" : "?v=" + version;
+        const res = await fetch((import.meta.env.VITE_API || "/api") + "/reports" + q, {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (res.status === 401 || res.status === 403) {
+          version = undefined;
+          setList([]);
+          recheck();
+          return;
+        }
+        if (!res.ok) throw Error();
+        const data: { v: number; reports: Report[] } | { v: number; same: true } = await res.json();
+        if (controller.signal.aborted) return;
+        version = data.v;
+        if (!("same" in data)) setList(data.reports);
+        fail(false);
+      } catch {
+        if (!controller.signal.aborted) fail(true);
+      }
+    }
+    load();
+    const timer = setInterval(load, 10000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [enabled, revision, recheck]);
+  const now = Date.now();
+  return { reports: enabled && !unavailable ? list.filter((r) => r.until > now) : [], reload, unavailable };
+}
+
 export const when = (t: number, withDate = false) =>
   new Date(t).toLocaleString("en-IN", {
     ...(withDate ? { day: "numeric", month: "short" } : {}),

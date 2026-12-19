@@ -63,6 +63,18 @@
 .mapDistance svg {color:var(--accent)}
 .routeText {display:grid;line-height:1.2}
 .routeText small {font-size:11px;font-weight:550;color:var(--muted)}
+.mapNote {position:absolute;z-index:2;top:78px;left:20px;max-width:min(375px,calc(100% - 110px));display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:16px;background:var(--chip);color:var(--ink);box-shadow:0 4px 14px #0004}
+.mapNote button {white-space:nowrap;min-height:44px;gap:6px;color:var(--accent);font-size:14px;font-weight:650}
+.mapNote span {padding:6px 0;font-size:12px;line-height:1.4}
+.mapKeys {justify-items:end}
+.mapKeys .recenter {justify-self:end;width:auto;display:flex;align-items:center;gap:7px;padding:0 16px;border-radius:999px;color:var(--accent);font-weight:650}
+.meDot {width:22px;height:22px;pointer-events:none;z-index:2}
+.meDot i,.meDot b {position:absolute;left:50%;top:50%}
+.meDot i {width:var(--ring,0);height:var(--ring,0);transform:translate(-50%,-50%);border-radius:50%;background:color-mix(in srgb,var(--accent) 16%,transparent);border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.meDot span {position:absolute;inset:0;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 2px 8px #0007}
+.meDot b {display:none;border:7px solid transparent;border-top:0;border-bottom:11px solid var(--accent);transform:translate(-50%,-50%) rotate(var(--heading,0deg)) translateY(-18px)}
+.meDot[data-heading] b {display:block}
+.sheetHandle {display:none}
 .rideFallback {position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:14px;background:var(--raised);padding:32px 60px 72px 20px;text-align:center}
 .rideFallback span {color:var(--muted)}
 .rideFallback ol {gap:8px;font-weight:650;flex-wrap:wrap;justify-content:center}
@@ -209,6 +221,25 @@
   .rideKicker {font-size:13px}
   .rideKicker svg {width:20px;height:20px}
   .introCopy>small,.introCopy>.link {margin-top:10px;font-size:12px}
+}
+@media(max-width:990px) {
+  .rideLayout.withMap.running {display:block;--lift:44dvh}
+  .rideLayout.running[data-lift="1"] {--lift:64dvh}
+  .rideLayout.running[data-lift="2"] {--lift:calc(100dvh - var(--bar) - var(--dock) - 20px)}
+  .rider .running .rideGeo {position:fixed;inset:var(--bar) 0 var(--dock);height:auto}
+  .rideLayout.running .rideSheet {position:fixed;left:0;right:0;bottom:var(--dock);z-index:3;margin:0;max-width:none;height:var(--lift);overflow:auto;overscroll-behavior:contain;padding:0 var(--inset) 24px;box-shadow:0 -10px 28px #0006;transition:height .25s ease}
+  .rideLayout.running .rideSheet::before {display:none}
+  .running .sheetHandle {display:block;position:sticky;top:0;z-index:3;width:calc(100% + 2 * var(--inset));height:36px;margin:0 calc(-1 * var(--inset)) 2px;background:var(--paper);touch-action:none}
+  .running .sheetHandle::before {content:"";display:block;width:40px;height:5px;border-radius:8px;background:var(--field);margin:auto}
+  .running .mapKeys {top:68px;bottom:auto}
+  .running .mapNote {top:64px;left:12px;max-width:min(360px,calc(100% - 86px))}
+  .running .mapNote button {font-size:13px}
+  .running .mapDistance {white-space:normal}
+  .running .mapDistance button {white-space:nowrap}
+  .running .rideTiles .maplibregl-ctrl-bottom-right {bottom:calc(var(--lift) + 6px)}
+}
+@media(max-width:990px) and (prefers-reduced-motion:reduce) {
+  .rideLayout.running .rideSheet {transition:none}
 }
 @media(max-width:355px) {
   .riderBrand svg {display:none}

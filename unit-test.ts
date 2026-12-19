@@ -3,6 +3,7 @@ import "./priority-test";
 import "./dispatch-test";
 import { directions, companions } from "./roads";
 import { seal, unseal, makeSecret } from "./positions";
+import { accept, arrived, fresh, left, reroute, smooth, track, type Fix, type Line } from "./gps";
 import { randomUUID } from "node:crypto";
 import {
   accounts,
@@ -13,8 +14,8 @@ import {
   whoOf,
   type Board,
 } from "./model";
-import { apply as engine, expire } from "./engine";
-import { pickupPlan, incoming } from "./model";
+import { apply as engine, expire, newReport } from "./engine";
+import { pickupPlan, incoming, matches, nextMorning } from "./model";
 import {
   family,
   findByCode,
@@ -101,6 +102,164 @@ const t0 = Date.now();
   console.log("PASS arrival preserves custody, clears on changes and requires shelter receipt");
 }
 {
+  const ist = (d: number, h: number, m = 0) => Date.UTC(2026, 11, d, h, m) - 330 * 60000;
+  assert.equal(nextMorning(ist(19, 21, 30)), ist(20, 10));
+  assert.equal(nextMorning(ist(20, 2, 30)), ist(20, 10));
+  assert.equal(nextMorning(ist(20, 10)), ist(21, 10));
+  const t = ist(19, 21, 30);
+  const form = { lat: 28.64312, lng: 77.21944, people: 6, items: ["Blankets"] };
+  assert.deepEqual(
+    newReport({ ...form, note: "  Gate 2,\n by the  stairs ", name: "Ravi", photo: "data:" }, "r1", t),
+    { id: "r1", lat: 28.643, lng: 77.219, people: 6, items: ["Blankets"], note: "Gate 2, by the stairs", time: t, until: ist(20, 10) },
+  );
+  for (const [bad, why] of [
+    [{ people: 0 }, "Enter how many people, from 1 to 50."],
+    [{ people: 51 }, "Enter how many people, from 1 to 50."],
+    [{ people: 2.5 }, "Enter how many people, from 1 to 50."],
+    [{ items: [] }, "Choose what they need."],
+    [{ items: ["Blankets", "Blankets"] }, "Choose what they need."],
+    [{ items: ["Food"] }, "Choose what they need."],
+    [{ note: "x".repeat(141) }, "Keep the landmark under 140 characters."],
+    [{ lat: 19.076, lng: 72.877 }, "Choose a spot in Delhi."],
+    [{ lat: "28.6" }, "Choose a spot in Delhi."],
+  ] as const)
+    assert.throws(() => newReport({ ...form, ...bad }, "r1", t), { message: why });
+
+  const coord = { role: "Coordinator", who: "Ananya" };
+  const verify = (s: Board, report: object, x: object = coord, op = "check-street", time = t) =>
+    apply(s, "/reports/r1/verify", { ...x, op, report }, time);
+  const report = newReport(form, "r1", t);
+  {
+    const s = seed();
+    assert.throws(() => verify(s, report, coord, "late", report.until), { message: "This report has expired." });
+    assert.throws(() => verify(s, report, { role: "Shelter", who: "s0" }));
+    assert.throws(() => engine(s, "/reports/r1/verify", { role: "Volunteer", who: "Priya", op: "p", report, at: report }, t, people));
+    const at = (lat: number, lng: number) => ({ ...volunteer, at: { lat, lng } });
+    assert.throws(() => verify(s, report, at(28.6455, 77.219)), { message: "Go within 200 m of the report to verify it." });
+    assert.throws(() => verify(s, report, volunteer), { message: "Go within 200 m of the report to verify it." });
+    assert.equal(s.sites.length, 5);
+    verify(s, report, at(28.644, 77.2195));
+    assert.equal(s.sites.at(-1)!.kind, "street");
+    console.log("PASS an expired report never becomes a need, and volunteers verify only within 200 m");
+  }
+  {
+    const s = seed();
+    const before = counts(s);
+    verify(s, report);
+    const spot = s.sites.at(-1)!,
+      need = s.needs.at(-1)!;
+    assert.deepEqual(
+      [spot.kind, spot.lat, spot.lng, spot.until, spot.name],
+      ["street", 28.643, 77.219, report.until, "Street spot · " + spot.id.slice(1, 5).toUpperCase()],
+    );
+    assert.deepEqual([need.site, need.item, need.q, need.urgent], [spot.id, "Blankets", 6, true]);
+    assert.deepEqual(counts(s), before);
+    apply(s, "/donations", { ...coord, op: "street-gift", item: "Blankets", q: 6, point: "p0" }, t);
+    apply(s, "/bundles/street-gift/claim", { ...volunteer, op: "street-run", need: need.id }, t);
+    apply(s, "/runs/street-run/pickup", { ...volunteer, v: 1 }, t);
+    const hand = (x: object) =>
+      apply(s, "/runs/street-run/deliver", { ...x, need: need.id, v: get(s.runs, "street-run").v }, t);
+    assert.throws(() => hand({ role: "Shelter", who: "s0" }), { message: "Only the assigned volunteer can do this" });
+    assert.throws(() => hand({ ...volunteer, who: "Meera" }), { message: "Only the assigned volunteer can do this" });
+    hand(volunteer);
+    const [a, r, m, d, total] = counts(s);
+    assert.deepEqual([d, total], [before[3] + 6, before[4] + 6]);
+    assert.equal(total, a + r + m + d);
+    assert.deepEqual([need.q, spot.retired], [0, true]);
+    assert(!s.sites.includes(spot) && !s.needs.includes(need));
+    assert.equal(s.events[0].title, "Street report closed");
+    assert.equal(status(s, get(s.bundles, "street-gift")), "Delivered · 6 to " + spot.name);
+    console.log("PASS report, verify, claim and deliver keep the ledger equal and close the spot");
+  }
+  {
+    const s = seed();
+    verify(s, { ...report, items: ["Blankets", "Jackets · S"] });
+    const spot = s.sites.at(-1)!,
+      [blankets, jackets] = s.needs.slice(-2);
+    const give = (op: string, item: string) =>
+      apply(s, "/donations", { ...coord, op, item, q: 6, point: "p0" }, t);
+    give("gift-b", "Blankets");
+    give("gift-j", "Jackets · S");
+    apply(s, "/bundles/gift-b/claim", { ...volunteer, op: "run-b", need: blankets.id }, t);
+    apply(s, "/runs/run-b/pickup", { ...volunteer, v: 1 }, t);
+    apply(s, "/bundles/gift-j/claim", { ...volunteer, who: "Meera", op: "run-j", need: jackets.id }, t);
+    const before = counts(s);
+    assert.throws(() => apply(s, "/runs/run-b/nobody", { ...volunteer, who: "Meera", need: blankets.id, v: 2 }, t));
+    assert.throws(() => apply(s, "/runs/run-j/nobody", { ...volunteer, who: "Meera", need: jackets.id, v: 1 }, t));
+    apply(s, "/runs/run-b/nobody", { ...volunteer, op: "back-b", need: blankets.id, v: 2 }, t);
+    const run = get(s.runs, "run-b");
+    assert.deepEqual([run.left, run.returned, run.alloc, get(s.bundles, "gift-b").state], [0, 6, {}, "Closed"]);
+    assert.deepEqual(get(s.bundles, "back-b"), { ...get(s.bundles, "gift-b"), id: "back-b", state: "Available", q: 6, from: "gift-b", time: t });
+    assert.deepEqual([get(s.runs, "run-j").left, get(s.bundles, "gift-j").state], [0, "Available"]);
+    assert.deepEqual([blankets.q, jackets.q, spot.retired], [0, 0, true]);
+    const after = counts(s);
+    assert.deepEqual([after[0], after[1], after[2], after[3], after[4]], [before[0] + 12, before[1] - 6, before[2] - 6, before[3], before[4]]);
+    assert.equal(journey(s, get(s.bundles, "gift-b")).at(-1)!.kind, "return");
+    console.log("PASS nobody here returns every item to stock, releases other claims and closes the spot");
+  }
+  {
+    const s = seed();
+    verify(s, report);
+    const need = s.needs.at(-1)!.id;
+    for (const who of ["Aarav", "Meera"]) {
+      apply(s, "/donations", { ...coord, op: "gift-" + who, item: "Blankets", q: 3, point: "p0" }, t);
+      apply(s, "/bundles/gift-" + who + "/claim", { ...volunteer, who, need, op: who }, t);
+      apply(s, "/runs/" + who + "/pickup", { ...volunteer, who, v: 1 }, t);
+      apply(s, "/runs/" + who + "/arrive", { ...volunteer, who, v: 2, need }, t);
+    }
+    const [stock, reserved, moving, delivered, total] = counts(s);
+    apply(s, "/runs/Aarav/nobody", { ...volunteer, op: "back-a", need, v: 3 }, t);
+    const other = get(s.runs, "Meera");
+    assert.deepEqual([other.left, other.alloc, other.arrivedAtNeed], [3, {}, undefined]);
+    assert.deepEqual(counts(s), [stock + 3, reserved, moving - 3, delivered, total]);
+    assert.throws(() => apply(s, "/runs/Meera/deliver", { ...volunteer, who: "Meera", need, v: 3 }, t));
+    apply(s, "/runs/Meera/return", { ...volunteer, who: "Meera", op: "back-m", v: other.v }, t);
+    assert.deepEqual(counts(s), [stock + 6, reserved, moving - 6, delivered, total]);
+    console.log("PASS closing a spot keeps other couriers' stock in their custody until they return it");
+  }
+  {
+    const s = seed();
+    verify(s, report);
+    const need = s.needs.at(-1)!.id;
+    const b = get(s.bundles, "b2");
+    const alloc = pickupPlan(s, b);
+    assert.deepEqual(alloc, { n0: 10, [need]: 6 });
+    apply(s, "/bundles/b2/claim", { ...volunteer, alloc, op: "split" }, t);
+    apply(s, "/runs/split/pickup", { ...volunteer, v: 1 }, t);
+    apply(s, "/runs/split/arrive", { ...volunteer, need: "n0", v: 2 }, t);
+    assert.throws(() => apply(s, "/runs/split/nobody", { ...volunteer, need, v: 3 }, t));
+    apply(s, "/runs/split/leave", { ...volunteer, v: 3 }, t);
+    apply(s, "/runs/split/nobody", { ...volunteer, op: "split-back", need, v: 4 }, t);
+    const run = get(s.runs, "split");
+    assert.deepEqual([run.left, run.returned, run.alloc, b.state], [10, 6, { n0: 10 }, "In transit"]);
+    apply(s, "/runs/split/deliver", { role: "Shelter", who: "s0", need: "n0", v: 5 }, t);
+    assert.deepEqual(counts(s), [118, 26, 36, 50, 230]);
+    console.log("PASS a split run returns only the missing street stop and still needs the shelter receipt");
+  }
+  {
+    const s = seed();
+    verify(s, report);
+    verify(s, { ...report, people: 3 }, coord, "second-spot");
+    const [quiet, busy] = s.sites.slice(-2);
+    const need = s.needs.at(-1)!;
+    apply(s, "/donations", { ...coord, op: "late-gift", item: "Blankets", q: 2, point: "p0" }, t);
+    apply(s, "/bundles/late-gift/claim", { ...volunteer, op: "late-run", need: need.id }, t);
+    apply(s, "/runs/late-run/pickup", { ...volunteer, v: 1 }, t);
+    const idle = s.needs.find((n) => n.site === quiet.id)!;
+    apply(s, "/donations", { ...coord, op: "held", item: "Blankets", q: 6, point: "p0" }, t);
+    apply(s, "/bundles/held/claim", { ...volunteer, op: "held-run", need: idle.id }, report.until - 1000);
+    assert.equal(expire(s, report.until), true);
+    assert.equal(get(s.bundles, "held").state, "Available");
+    assert(!s.sites.includes(quiet) && !s.needs.includes(idle));
+    assert.deepEqual([quiet.retired, busy.retired, need.q], [true, undefined, 2]);
+    assert.equal(matches(s, { ...get(s.bundles, "b0"), q: 1 }).some((m) => m.n.site === busy.id), false);
+    apply(s, "/runs/late-run/deliver", { ...volunteer, need: need.id, v: 2 }, report.until + 60000);
+    assert.equal(busy.retired, true);
+    assert(!s.sites.includes(busy) && !s.needs.includes(need));
+    console.log("PASS at 10:00 IST a street spot takes no new claims and closes once its last run delivers");
+  }
+}
+{
   const s = seed(),
     plan = pickupPlan(s, get(s.bundles, "b2"));
   assert.deepEqual(plan, { n0: 10, n1: 6 });
@@ -156,6 +315,53 @@ const t0 = Date.now();
   console.log(
     "PASS directions, same-stop pairing and encrypted positions",
   );
+}
+{
+  const line: Line = (recordings.calls[0].output as any).Routes[0].Legs[0].Geometry.LineString.map(
+    ([lng, lat]: number[]) => [lat, lng],
+  );
+  const hub = { lat: 28.651, lng: 77.19 }, shelter = { lat: 28.644, lng: 77.216 };
+  const fix = (p: { lat: number; lng: number }, at: number, accuracy = 10): Fix => ({ ...p, accuracy, at });
+  const east = (p: { lat: number; lng: number }, m: number) => ({ lat: p.lat, lng: p.lng + m / (111320 * Math.cos((p.lat * Math.PI) / 180)) });
+  const north = (p: { lat: number; lng: number }, m: number) => ({ lat: p.lat + m / 110540, lng: p.lng });
+  const start = fix(hub, t0);
+  assert(accept(undefined, start));
+  assert(!accept(start, fix(east(hub, 20), t0 + 10000, 300)));
+  assert(!accept(start, fix(east(hub, 2000), t0 + 10000)));
+  assert(accept(start, fix(east(hub, 200), t0 + 10000)));
+  assert(!accept(start, fix(east(hub, 20), t0)));
+
+  const still = smooth(start, fix(east(hub, 8), t0 + 1000, 12));
+  assert(still.lng > hub.lng && still.lng < east(hub, 4).lng);
+  const moved = smooth(start, fix(east(hub, 280), t0 + 10000));
+  assert.equal(moved.lng, east(hub, 280).lng);
+  assert(Math.abs(moved.heading! - 90) < 1);
+
+  const [a, b] = [line[85], line[86]];
+  const mid = { lat: (a[0] + b[0]) / 2, lng: (a[1] + b[1]) / 2 };
+  const kx = 111320 * Math.cos((mid.lat * Math.PI) / 180), dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * 110540;
+  const aside = (m: number) => north(east(mid, (-dy / Math.hypot(dx, dy)) * m), (dx / Math.hypot(dx, dy)) * m);
+  const walk = (points: { lat: number; lng: number }[], accuracy = 10) =>
+    points.reduce((g, p, i) => track(g, fix(p, t0 + i * 10000, accuracy), line, shelter), fresh);
+  assert.equal(walk([aside(90)]).off, 1);
+  assert(reroute(walk([aside(90), aside(90)]), 0, t0));
+  assert(!reroute(walk([aside(50), aside(50)]), 0, t0));
+  assert(!reroute(walk([aside(90), aside(90)]), t0 - 30000, t0));
+  assert(reroute(walk([aside(90), aside(90)]), t0 - 60000, t0));
+
+  assert(!arrived(walk([north(shelter, 40)])));
+  assert(arrived(walk([north(shelter, 40), north(shelter, 40)])));
+  assert(!arrived(walk([north(shelter, 150), north(shelter, 150)])));
+  assert(arrived(walk([north(shelter, 70), north(shelter, 70)], 72)));
+  assert(arrived(walk([north(shelter, 40), north(shelter, 40), north(shelter, 120)])));
+
+  const whole = left(line, 11, hub), half = left(line, 11, { lat: line[59][0], lng: line[59][1] }), end = left(line, 11, shelter);
+  assert.equal(whole.minutes, 11);
+  assert(half.minutes > 0 && half.minutes < 11 && half.km < whole.km);
+  assert(Math.abs(whole.km - 3.37) < 0.05);
+  assert.equal(end.minutes, 0);
+  assert.deepEqual(half.rest[0], line[59]);
+  console.log("PASS GPS filter, smoothing, off-route reroute once a minute, two-fix arrival and minutes left");
 }
 
 // The 10 → 4 + 6 story from the brief, applied in memory.

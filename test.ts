@@ -18,7 +18,7 @@ import {
   seed,
 } from "./model";
 import { apply as engine, expire } from "./engine";
-import { findByCode, status, trackingCode } from "./journey";
+import { findByCode, journey, status, trackingCode } from "./journey";
 import { comparePickups } from "./comparison";
 import type { Claims } from "./auth";
 import "./place-test";
@@ -794,6 +794,183 @@ console.log(
   assert.equal((await as("rahul2", "GET", "/people")).status, 200);
   delete process.env.COORDINATORS;
   console.log("PASS a listed email counts only once verified, and a coordinator can make another");
+}
+
+{
+  const call = async (method: string, path: string, x?: object, token?: string, ip = "10.0.0.1", query = {}) => {
+    const r = await handler({
+      path,
+      httpMethod: method,
+      queryStringParameters: query,
+      requestContext: { identity: { sourceIp: ip } },
+      headers: { "x-forwarded-for": randomUUID(), ...(token && { authorization: "Bearer " + token }) },
+      body: x && JSON.stringify({ op: randomUUID(), ...x }),
+    });
+    return { status: r.statusCode as number, body: JSON.parse(r.body), raw: r.body as string };
+  };
+  strangers.set("newbie", { sub: "sub-newbie", email: "newbie@example.com", name: "Newbie", verified: true });
+  await post("/reset", {}, "admin");
+  const empty = (await call("GET", "/board")).raw;
+  const form = { lat: 28.64312, lng: 77.21944, people: 6, items: ["Blankets"], note: "Gate 2 stairs" };
+  const op = randomUUID();
+  const repeated = await Promise.all(Array.from({ length: 4 }, () =>
+    call("POST", "/reports", { ...form, op })));
+  let res = repeated[0];
+  assert.equal(res.status, 200, res.raw);
+  assert(repeated.every((result) => result.status === 200 && result.body.id === op));
+  assert.equal((await call("POST", "/reports", { ...form, op, people: 7 })).status, 409);
+  assert.equal((await call("POST", "/reports", { ...form, people: 51 })).body.error, "Enter how many people, from 1 to 50.");
+  for (const token of [undefined, "newbie"]) {
+    assert.equal((await call("GET", "/reports", undefined, token)).status, token ? 403 : 401);
+    const raw = (await call("GET", "/board", undefined, token)).raw;
+    assert(!raw.includes("Gate 2") && !raw.includes("28.643") && !raw.includes(op), raw.slice(0, 80));
+  }
+  const listed = (await call("GET", "/reports", undefined, "aarav")).body;
+  assert.deepEqual(
+    listed.reports.map((r: any) => [r.id, r.lat, r.lng, r.people, r.items, r.note]),
+    [[op, 28.643, 77.219, 6, ["Blankets"], "Gate 2 stairs"]],
+  );
+  assert.deepEqual((await call("GET", "/reports", undefined, "ananya", "x", { v: String(listed.v) })).body, { v: listed.v, same: true });
+  console.log("PASS anyone reports without an account, and only approved members read reports");
+
+  const hourly = await Promise.all(Array.from({ length: 3 }, () => call("POST", "/reports", form)));
+  assert.deepEqual(hourly.map((r) => r.status).sort(), [200, 200, 409]);
+  res = hourly.find((r) => r.status === 409)!;
+  assert.equal(res.status, 409);
+  assert.match(res.body.error, /^Reports from this connection are limited to 3 an hour\. You can send another after \d\d:\d\d IST\.$/);
+  for (let i = 0; i < 36; i++) assert.equal((await call("POST", "/reports", form, undefined, "10.0.1." + i)).status, 200);
+  const lastSlot = await Promise.all(["10.0.2.1", "10.0.2.2"].map((ip) =>
+    call("POST", "/reports", form, undefined, ip)));
+  assert.deepEqual(lastSlot.map((r) => r.status).sort(), [200, 409]);
+  res = lastSlot.find((r) => r.status === 409)!;
+  assert.deepEqual(
+    [res.status, res.body.error],
+    [409, "40 street reports are already open. Volunteers are working through them, so please try again later."],
+  );
+  assert.equal((await call("GET", "/reports", undefined, "ananya")).body.reports.length, 40);
+  assert.equal((await call("GET", "/board")).raw, empty);
+  console.log("PASS the 4th report in an hour and the 41st open report are refused, and 40 open reports leave the board unchanged");
+
+  const [second, third, fourth] = (await view("/reports", "ananya")).reports
+    .map((r: { id: string }) => r.id).filter((id: string) => id !== op);
+  res = await call("POST", "/reports/" + op + "/verify", { at: { lat: 28.6455, lng: 77.219 } }, "aarav");
+  assert.deepEqual([res.status, res.body.error], [409, "Go within 200 m of the report to verify it."]);
+  assert.equal((await call("POST", "/reports/" + op + "/verify", {}, "paharganj")).status, 409);
+  const verify = { op: randomUUID(), at: { lat: 28.644, lng: 77.2195 } };
+  const revisits = await Promise.all([1, 2].map(() =>
+    call("POST", "/reports/" + op + "/verify", verify, "aarav")));
+  res = revisits[0];
+  assert.equal(res.status, 200, res.raw);
+  assert.equal(res.body.event.title, "Street report verified");
+  assert.equal(revisits[1].status, 200);
+  assert.deepEqual(revisits[0].body, revisits[1].body);
+  assert.equal((await call("POST", "/reports", { ...form, op })).body.id, op);
+  assert.equal((await readRow("report#" + op))?.data, undefined);
+  assert.deepEqual((await call("POST", "/reports/" + op + "/verify", {}, "ananya")).body.error, "This report was already verified, dismissed or has expired.");
+  const board = await read();
+  const spot = board.sites.at(-1)!;
+  assert.deepEqual([spot.kind, spot.lat, spot.lng, spot.note], ["street", 28.643, 77.219, "Gate 2 stairs"]);
+  assert.deepEqual(board.needs.filter((n) => n.site === spot.id).map((n) => [n.item, n.q]), [["Blankets", 6]]);
+  for (const token of [undefined, "newbie"]) {
+    const seen = await call("GET", "/board", undefined, token);
+    assert(!seen.raw.includes(spot.id) && !seen.raw.includes(spot.name));
+    assert.deepEqual(seen.body, { ...JSON.parse(empty), rev: board.rev });
+  }
+  assert.equal((await call("GET", "/board", undefined, "aarav")).body.sites.at(-1).note, "Gate 2 stairs");
+  assert.equal((await http("/places/" + spot.id + "/edit", { name: form.note, hours: "night" }, "ananya")).status, 409);
+  assert.equal((await call("GET", "/reports", undefined, "ananya")).body.reports.length, 39);
+  res = await call("POST", "/people/sub-newbie", { status: "approved", role: "Shelter", site: spot.id, v: 0 }, "ananya");
+  assert.deepEqual([res.status, res.body.error], [409, "Choose a shelter"]);
+  console.log("PASS a volunteer within 200 m verifies once, and strangers see no street reports or stops");
+
+  const rows = DynamoDBDocumentClient.from(
+    new DynamoDBClient({
+      endpoint: "http://127.0.0.1:18141",
+      region: "ap-south-1",
+      credentials: { accessKeyId: "local", secretAccessKey: "local" },
+    }),
+  );
+  const index = await readRow("reports"),
+    kept = await readRow("report#" + third);
+  assert.equal(kept!.expiresAt, Math.ceil(kept!.data.until / 1000));
+  await rows.send(
+    new PutCommand({
+      TableName: process.env.TABLE!,
+      Item: { ...index, open: { ...index!.open, [third]: Date.now() - 1000 } },
+    }),
+  );
+  assert.equal((await call("GET", "/reports", undefined, "ananya", "x", { v: String(index!.v) })).body.reports.length, 38);
+  res = await call("POST", "/reports/" + third + "/verify", {}, "ananya");
+  assert.deepEqual([res.status, res.body.error], [409, "This report was already verified, dismissed or has expired."]);
+  assert.equal((await read()).sites.filter((p) => p.kind === "street").length, 1);
+  console.log("PASS an expired report is hidden from reads and never becomes a need");
+
+  assert.equal((await call("POST", "/reports/" + second + "/dismiss", {}, "aarav")).status, 403);
+  const dismiss = { op: randomUUID() };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await call("POST", "/reports/" + second + "/dismiss", dismiss, "ananya")).status, 200);
+  assert.equal((await call("POST", "/reports/" + second + "/dismiss", {}, "ananya")).body.error, "This report was already verified, dismissed or has expired.");
+  assert.equal((await call("POST", "/reports/" + second + "/verify", {}, "ananya")).status, 409);
+  assert.equal((await call("GET", "/reports", undefined, "ananya")).body.reports.length, 37);
+  assert.equal((await call("POST", "/reports", form, undefined, "10.0.2.2")).status, 200);
+  const race = await Promise.all(["verify", "dismiss"].map((action) =>
+    http("/reports/" + fourth + "/" + action, {}, "ananya")));
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await read()).sites.filter((p) => p.kind === "street").length,
+    race[0].status === 200 ? 2 : 1);
+  assert.equal((await view("/reports", "ananya")).reports.length, 37);
+  console.log("PASS verify and dismiss race to a single result, and retries never reopen the report");
+
+  const gift = (await http("/donations", { item: "Blankets", point: "p0", q: 6 }, "ananya")).body.op;
+  const need = board.needs.find((n) => n.site === spot.id)!.id;
+  const claim = await http("/bundles/" + gift + "/claim", { need }, "aarav");
+  assert.equal(claim.status, 200);
+  const run = "/runs/" + claim.body.op + "/";
+  assert.equal((await http(run + "pickup", { v: 1 }, "aarav")).status, 200);
+  assert.equal((await http(run + "arrive", { v: 2, need }, "aarav")).status, 200);
+  const code = trackingCode(gift);
+  const staff = await view("/me", "priya");
+  assert.equal((await http("/people/" + staff.sub, {
+    status: "suspended", role: staff.role, site: staff.site, v: staff.v,
+  }, "ananya")).status, 200);
+  assert.equal((await call("GET", "/reports", undefined, "priya")).status, 403);
+  const checkPublic = async (delivered: boolean) => {
+    const full = await read();
+    const tracking: Board = await view("/track/" + code);
+    for (const data of [tracking, await view("/board"), await view("/board", "newbie"), await view("/board", "priya")]) {
+      const raw = JSON.stringify(data);
+      for (const secret of [op, spot.id, spot.name, form.note, "28.643", "77.219", "Street report", "6 people"])
+        assert(!raw.includes(secret), "A public response contained " + secret);
+      if (data !== tracking) {
+        assert(!raw.includes("Street spot"));
+        assert.deepEqual(counts(data), counts(full));
+      }
+    }
+    const b = get(tracking.bundles, gift);
+    assert.equal(status(tracking, b), delivered ? "Delivered · 6 to Street spot" : "On the way to Street spot");
+    if (delivered) assert.equal(journey(tracking, b).at(-1)?.text, "6 received at Street spot");
+  };
+  await checkPublic(false);
+  const handoff = { op: randomUUID(), v: 3, need };
+  assert.equal((await http(run + "deliver", handoff, "meera")).status, 409);
+  assert.equal((await http(run + "deliver", handoff, "paharganj")).status, 409);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await http(run + "deliver", handoff, "aarav")).status, 200);
+  const done = await read();
+  assert(!done.sites.some((p) => p.id === spot.id) && !done.needs.some((n) => n.id === need));
+  assert.equal(counts(done)[3], counts(board)[3] + 6);
+  await checkPublic(true);
+  process.env.ARCHIVE_AFTER_MIN = "0";
+  await post("/donations", { item: "Blankets", point: "p0", q: 1 }, "admin");
+  delete process.env.ARCHIVE_AFTER_MIN;
+  const archived = await readRow("track#" + code.replace("-", ""));
+  assert(archived?.data && !JSON.stringify(archived).includes(spot.id));
+  await checkPublic(true);
+  console.log("PASS anonymous inventory and live and archived donation receipts reveal no street location or stop ID");
+  await post("/reset", {}, "admin");
+  assert.deepEqual((await call("GET", "/reports", undefined, "ananya")).body.reports, []);
+  assert.equal((await call("POST", "/reports/" + third + "/verify", {}, "ananya")).status, 409);
+  console.log("PASS coordinators dismiss a report once, a dismissed report can't be verified, and reset clears reports");
 }
 
 useVerifier(null);

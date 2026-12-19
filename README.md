@@ -6,7 +6,8 @@ Blanket Run is one live record for winter relief in Delhi. Collection points log
 
 [![CI](https://github.com/Vinanth-P/amazon_winter_hack/actions/workflows/ci.yml/badge.svg)](https://github.com/Vinanth-P/amazon_winter_hack/actions/workflows/ci.yml) [Winter Hacks writeup](SUBMISSION.md) · [Verification results](test-results.txt) · [Demo narration](narration.md)
 
-[Download the 2:59 demo video](docs/Blanket-Run-Winter-Hacks.mp4) · [Download captions](docs/Blanket-Run-Winter-Hacks.srt)
+Earlier build · [Download the 2:59 demo video](docs/Blanket-Run-Winter-Hacks.mp4) · [Download captions](docs/Blanket-Run-Winter-Hacks.srt)  
+This recording predates email sign-up, group setup, Amazon Location and street reports.
 
 ![Landing page with the headline "Every donated blanket, accounted for" and an example donation receipt](docs/landing.png)
 
@@ -29,7 +30,7 @@ Blanket Run is one live record for winter relief in Delhi. Collection points log
 | Request drops from 10 to 4 after collection | 4 stay allocated, 6 wait in the volunteer's care, and the volunteer is alerted within one refresh |
 | Two shelters confirm receipt | Paharganj receives 4, Yamuna receives 6 |
 | Inventory | Available blankets fall from 50 to 40, delivered blankets rise from 0 to 10, and the ledger stays at 230 items |
-| Sign-in | Stock changes need a valid Cognito access token. A volunteer's token can't confirm a shelter's receipt, and a forged or expired token is refused |
+| Sign-in | The API verifies a Cognito ID token and checks membership on every staff action. A volunteer cannot confirm a shelter receipt. |
 | Donor tracking | The donation's page lists each step, with volunteers shown only as "a volunteer" |
 
 [test-results.txt](test-results.txt) has the full output of each run.
@@ -43,9 +44,11 @@ npm ci
 npm start
 ```
 
-Open **http://127.0.0.1:5188**. Use **Offer a donation** or **Sign in**. This starts local sign-in and a separate persistent database on loopback. The demo uses the `br-preview-data` volume. Stop the app with Ctrl+C, then run `docker compose -p blanket-preview stop` to stop the database. Run `npm start` again to resume. The published demo password is visible on the sign-in screen. No AWS account is needed. Street tiles and the optional road planner require internet access.
+Open **http://127.0.0.1:5188**. Sign in with the displayed local demo password. The preview uses a local sign-in service, persistent DynamoDB Local data in `br-preview-data`, and recorded or simulated route estimates. MapLibre displays [OpenStreetMap](https://www.openstreetmap.org/copyright) streets over the internet. Address suggestions come from a small Delhi test set. The preview works without AWS credentials. Stop the app with Ctrl+C, then run `docker compose -p blanket-preview stop` to stop the preview database.
 
-The development and verification workflow uses the separate disposable board at port 5178 described in [the AWS guide](docs/aws.md).
+For an empty group, set `SEED=empty` before `npm start` (PowerShell `$env:SEED="empty"`). This selects a separate table. As Ananya, add **Karol Bagh** as a collection point and **Paharganj** as a shelter. In **Places**, edit the shelter and link its staff account. Staff can now post needs. Use synthetic details throughout. Unset `SEED` and restart to return to the sample board.
+
+The [verification workflow](docs/aws.md) uses separate test boards.
 
 | Role | Accounts |
 | --- | --- |
@@ -70,10 +73,14 @@ The roster and points are fictional. Do not take supplies to these map pins or e
 ## Driving and live location
 
 - For a multi-stop example, start on the fresh sample board as Aarav. Choose **Claim 2 stops** on the 16 blankets at Rajendra Place. No one shelter has room. One transaction reserves ten for Paharganj and six for Yamuna. A conflicting request change invalidates a stale plan. If a reserved allocation is cut before collection the entire reservation releases. After collection, excess always remains with the carrier.
-- The coordinator can choose **Roads** for an active run in the map filter. Dashed lines are assignments. A solid blue line comes from a road-service response. The start is the collection point or the last confirmed stop. The app evaluates every order of up to five assigned stops against the [OSRM duration matrix](https://project-osrm.org/docs/v5.24.0/api/), then requests geometry for the quickest open driving route. This does not optimize the entire volunteer fleet. Estimates exclude traffic and handoff time. The [Google Maps directions link](https://developers.google.com/maps/documentation/urls/get-started) remains available when routing is down.
-- Only the carrier can start **Share live location** during transit. Test on localhost using simulated browser GPS. Copy the private link to a separate tab while keeping the carrier view visible. The app samples about every ten seconds and viewers poll every five. The browser encrypts the latest fix using AES-GCM with a new key in the URL fragment. The service gets ciphertext. Anyone with the full link can view it. Do not paste the link into the shared board. Opening the viewer’s street map sends the approximate area to the tile provider.
-- Leaving the run screen, hiding the tab, pressing Stop, or reaching 30 minutes stops updates. A viewer may see a previous fix until the next poll or its 75-second expiry if deletion fails offline. This is foreground sharing. Navigation can hide the app and stop sharing.
-- The default public OSRM demo and OpenStreetMap tiles require connectivity. Use a provisioned or self-hosted OSRM endpoint (`VITE_ROUTER_URL`) and an appropriate tile provider (`VITE_MAP_TILES`, OSM-compatible attribution) before wider use. Only public stops are sent to OSRM on demand. The offline practice file never requests street tiles.
+- The dispatch map and trip screen show the active stops. With Amazon Location enabled, the app requests car or scooter routes and traffic estimates. The trip follows the selected stop order. [Google Maps directions](https://developers.google.com/maps/documentation/urls/get-started) opens separate navigation.
+- The assigned volunteer can choose **Start GPS** for the current trip. The app rejects fixes with accuracy worse than 75 m and implausible jumps. Two nearby readings show an arrival prompt. No GPS reading transfers stock. **Share live location** issues a separate private link. The browser encrypts fixes with a key in the URL fragment. Anyone with the complete link can see the location. Keep it private.
+- Hiding the tab pauses sharing. Returning resumes it while the trip and sharing session are still active. Stop sharing, leave the trip or finish the delivery to end sharing. A fix expires after 75 seconds. Sharing also ends after 30 minutes.
+- To use live Amazon Location locally, explicitly set `LOCATION=amazon` before starting the preview with configured AWS credentials. Map, route and address requests can incur charges. The offline practice file makes no external requests.
+
+## If someone is sleeping outdoors
+
+Choose **Report people in the cold**. A guest can use a rounded phone location or a nearby landmark, estimate the group size and choose what is needed. Leave out names and identifying details. Reports expire at 10 am IST. A coordinator or a volunteer within 200 m can turn a report into a delivery stop. At the stop, the carrier confirms the handoff. If nobody is there, confirm the return only after the items are back at the collection point. Public tracking shows a generic street receipt.
 
 ![Multi-stop drive from Rajendra Place to two Delhi shelters](docs/roads.png)
 
@@ -95,23 +102,23 @@ When the coordinator adds a donation, a receipt shows its tracking code, a QR co
 
 ## How sign-in works
 
-- Accounts live in an Amazon Cognito user pool in ap-south-1 (Mumbai). Public sign-up is off. `npm run auth:setup` uses the AWS CLI to create or repair the pool, a public web client, the Coordinator, Volunteer and Shelter groups and one account per app identity. It writes the public pool and client IDs to `cognito.json`.
+- The local sign-in service simulates email registration. New users wait for approval. Coordinators can approve volunteers, link shelter staff and suspend access. `npm run auth:setup` configures real Cognito and invites the listed coordinators. It changes cloud resources and is separate from the local preview.
 - The browser signs in with Cognito directly, keeps the tokens for that tab only and renews them before they expire.
-- Staff actions and personalized board reads send the access token. Guests can create an offer and read or withdraw it using its private link. The API checks the token's signature against the pool's public keys, and its issuer, client and expiry, with AWS's `aws-jwt-verify`. It also checks that the user is in the group for their role. Who is acting comes from the token, never from the request.
-- The engine then enforces who may do what. Only the volunteer holding a run can collect, reroute or return it, and only the receiving shelter can confirm a delivery.
+- The API verifies the Cognito ID token and resolves the current role from the group membership record. Guests can submit reports and offers. A private offer link allows withdrawal.
+- The carrier can collect, reroute and return a bundle. Shelter staff confirm deliveries at their own shelter. At verified street stops the assigned carrier confirms instead.
 
-These limits are deliberate for a judged demo. The public view includes fictional people and assignments. Signed-in coordinator and participant views add the offer queue or team chat as appropriate. The demo password is published so anyone can try every role. Keep all data synthetic.
+The local demo accounts share a password. Use fictional people and locations. Anonymous reads omit volunteer names, unverified reports and street locations. Team chat is restricted to participants and coordinators.
 
 ## How the data moves
 
 ```mermaid
 flowchart LR
-    U[Browser: React + Leaflet] -->|sign in| C[Amazon Cognito]
+    U[React and MapLibre] -->|sign in| C[Amazon Cognito]
     U -->|reads and token-signed changes| N[Node adapter, local]
     U -->|SAM local invoke or API Gateway| L[AWS Lambda]
     N --> H[Shared TypeScript handler]
     L --> H
-    H -->|verify access token| C
+    H -->|verify ID token| C
     H -->|conditional transaction| D[(DynamoDB Local or DynamoDB)]
     F[Amplify Hosting] -. hosts .-> U
 ```
@@ -129,7 +136,9 @@ Pickup rankings use urgency, direct distance and age. A single shelter that fits
 | `model.ts` | Board types, sample data, the sign-in roster and ledger counts |
 | `engine.ts` | Every state change, its permission checks, the custody log and the ledger check |
 | `api.ts` | HTTP handler shared by the local server and Lambda: routes, sign-in check, DynamoDB transactions and retries |
-| `auth.ts` | Cognito access-token verification and mapping a token to an app identity |
+| `auth.ts`, `people.tsx` | ID token verification, group membership and approvals |
+| `places.tsx`, `report.tsx` | Coordinator setup and public street reports |
+| `gps.ts`, `RideMap.tsx`, `map-view.tsx` | GPS filtering, trip progress and the shared map |
 | `journey.ts` | Tracking codes, donation journeys and status lines |
 | `alert.ts` | Spots a route change for a volunteer, and the chime and vibration |
 | `session.ts` | Browser sign-in with Cognito and per-tab sessions |
@@ -150,7 +159,8 @@ Pickup rankings use urgency, direct distance and age. A single shelter that fits
 
 ## Verification
 
-- `npm run test:field` runs the guest-to-shelter journey with separate roles against a disposable local board. It resets the board. Set `LIVE_MAP=1` to also check the public road service. Browser location inputs are synthetic.
+- `npm run test:setup` starts an isolated empty board, links a shelter, and tests delivery and return at verified street stops.
+- `npm run test:field` checks donor intake, team travel and location sharing. `npm run test:gps` exercises a simulated journey and checks arrival and foreground sharing. Both reset the sample test board.
 
 - `npm test` runs the unit tests and the DynamoDB Local tests in an isolated table. The unit tests cover the custody log, journeys, tracking codes, the roster and token checks. The DynamoDB tests also check that the token's identity overrides the request.
 - `npm run build` runs TypeScript checks, the web build and the Lambda bundle.

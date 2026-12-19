@@ -11,6 +11,7 @@ import { demoPassword } from "../model";
 import { seedDemo, startCognitoLocal } from "./cognito-local";
 
 process.env.LOCATION ||= "fixture";
+if (process.env.LOCATION === "fixture") process.env.VITE_DEMO_ROUTES = "1";
 if (process.env.SEED === "empty") process.env.VITE_EMPTY_BOARD = "1";
 process.env.COORDINATORS ??= existsSync("coordinators.txt")
   ? emails(readFileSync("coordinators.txt", "utf8")).join(",")

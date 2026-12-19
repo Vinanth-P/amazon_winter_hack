@@ -16,9 +16,10 @@ if (result.error || result.status !== 0) {
   process.exit(1);
 }
 process.env.DB_URL = "http://127.0.0.1:" + port;
-process.env.TABLE = "BlanketPreview";
+process.env.TABLE = process.env.SEED === "empty" ? "BlanketGroupPreview" : "BlanketPreview";
 process.env.AWS_SAM_LOCAL = "true";
 process.env.PORT = "5188";
 process.env.COGNITO_LOCAL_PORT = "9245";
-process.env.LOCATION ||= "amazon";
+process.env.LOCATION ||= "fixture";
+process.env.MAPS ||= process.env.LOCATION === "amazon" ? "amazon" : "osm";
 await import("./dev-local");

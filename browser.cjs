@@ -240,7 +240,7 @@ const { chromium } = require("playwright-core"),
     .map((c) => "~" + Math.ceil(c.output.Routes[0].Summary.Duration / 60) + " min");
   assert.notEqual(car, scooter);
   const chip = v.locator(".mapDistance");
-  await chip.getByText("Amazon Location · live traffic").waitFor();
+  await chip.getByText(/Demo route/i).waitFor();
   await chip.getByText(car).waitFor();
   const map = v.locator(".rideTiles[data-map=ready]");
   await map.waitFor();

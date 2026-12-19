@@ -4,11 +4,15 @@ import {
   free,
   incoming,
   counts,
+  dist,
   droppedAt,
+  nextMorning,
   propose,
   pickupPlan,
   type Board,
+  type Need,
   type Place,
+  type Report,
   type Run,
   type LogEntry,
 } from "./model";
@@ -25,6 +29,70 @@ function active(places: Place[], id: string) {
   const place = get(places, id);
   check(!place.retired, "This place has been retired.");
   return place;
+}
+const near = (lat: unknown, lng: unknown) =>
+  typeof lat === "number" && typeof lng === "number" &&
+  Math.abs(lat - 28.62) < 0.45 && Math.abs(lng - 77.21) < 0.45;
+const round = (x: number) => Math.round(x * 1000) / 1000;
+const recipient = (p: Place) => p.kind === "street" ? "Street spot" : p.name;
+export function newReport(x: any, id: string, time: number): Report {
+  check(near(x.lat, x.lng), "Choose a spot in Delhi.");
+  check(
+    Number.isInteger(x.people) && x.people >= 1 && x.people <= 50,
+    "Enter how many people, from 1 to 50.",
+  );
+  check(
+    Array.isArray(x.items) && x.items.length &&
+      new Set(x.items).size === x.items.length &&
+      x.items.every((i: unknown) => typeof i === "string" && items.includes(i)),
+    "Choose what they need.",
+  );
+  const text =
+    typeof x.note === "string" ? x.note.replace(/\s+/g, " ").trim() : "";
+  check(text.length <= 140, "Keep the landmark under 140 characters.");
+  return {
+    id,
+    lat: round(x.lat),
+    lng: round(x.lng),
+    people: x.people,
+    items: items.filter((i) => x.items.includes(i)),
+    ...(text && { note: text }),
+    time,
+    until: nextMorning(time),
+  };
+}
+function settle(s: Board, time: number) {
+  let changed = false;
+  const closed = new Set<string>();
+  for (const p of s.sites) {
+    if (p.kind !== "street") continue;
+    const mine = s.needs.filter((n) => n.site === p.id);
+    if (p.until <= time)
+      for (const n of mine) {
+        const held = incoming(s, n.id);
+        if (n.q > held) {
+          n.q = held;
+          n.v++;
+          changed = true;
+        }
+      }
+    if (mine.some((n) => n.q)) continue;
+    if (!p.retired) {
+      p.retired = true;
+      delete p.note;
+      changed = true;
+      s.events.unshift({ title: "Street report closed", detail: p.name, time, type: "request", private: true });
+    }
+    // A split run starts its next leg at the previous drop.
+    if (p.until <= time || !s.runs.some((r) => r.left && r.drops.at(-1)?.site === p.id))
+      closed.add(p.id);
+  }
+  if (closed.size) {
+    s.needs = s.needs.filter((n) => !closed.has(n.site));
+    s.sites = s.sites.filter((p) => !closed.has(p.id));
+    changed = true;
+  }
+  return changed;
 }
 export function expire(s: Board, t: number) {
   let changed = false;
@@ -50,7 +118,7 @@ export function expire(s: Board, t: number) {
         type: "release",
       });
     }
-  return changed;
+  return settle(s, t) || changed;
 }
 export function apply(
   s: Board,
@@ -66,8 +134,10 @@ export function apply(
       Number.isInteger(q) && q >= 0 && q <= 999,
       "Enter a whole quantity up to 999",
     );
-  function log(title: string, detail: string, type: string) {
-    s.events.unshift({ title, detail, time, type });
+  function log(title: string, detail: string, type: string, hidden = false) {
+    const event: Board["events"][number] = { title, detail, time, type };
+    if (hidden) event.private = true;
+    s.events.unshift(event);
   }
   const coord = () => check(role === "Coordinator", "Switch to Coordinator");
   const shelter = (site: string) =>
@@ -75,6 +145,41 @@ export function apply(
       role === "Shelter" && who === site,
       "Switch to the receiving shelter",
     );
+  // Lowers a need to `q`. Claims not yet collected are released first, then the newest runs carry less.
+  function cut(n: Need, q: number, at: string) {
+    n.q = q;
+    n.v++;
+    let excess = incoming(s, n.id) - q;
+    const affected = s.runs
+      .filter((r) => r.alloc[n.id])
+      .sort(
+        (a, b) =>
+          Number(get(s.bundles, b.b).state === "Reserved") -
+            Number(get(s.bundles, a.b).state === "Reserved") ||
+          b.expires - a.expires,
+      );
+    for (const r of affected) {
+      if (excess <= 0) break;
+      const b = get(s.bundles, r.b);
+      if (b.state === "Reserved") {
+        note(r, { what: "release", q: r.left, at }, time);
+        excess -= r.alloc[n.id];
+        r.left = 0;
+        delete r.team;
+        r.alloc = {};
+        b.state = "Available";
+        log("Claim released", r.who + " · Demand changed", "release");
+      } else {
+        let d = Math.min(excess, r.alloc[n.id]);
+        note(r, { what: "reduce", q: d, at }, time);
+        if (r.arrivedAtNeed === n.id) delete r.arrivedAtNeed;
+        r.alloc[n.id] -= d;
+        excess -= d;
+        if (!r.alloc[n.id]) delete r.alloc[n.id];
+      }
+      r.v++;
+    }
+  }
   if (kind === "offers") {
     const offers = (s.offers ??= []);
     if (!id) {
@@ -140,6 +245,7 @@ export function apply(
   } else if (kind === "places") {
     coord();
     const all = [...s.sites, ...s.points];
+    check(!id || get(all, id).kind !== "street", "This is a temporary street stop.");
     if (action === "retire") {
       const place = active(all, id);
       check(
@@ -179,11 +285,7 @@ export function apply(
       } else {
         check(x.kind === "point" || x.kind === "shelter", "Choose a collection point or shelter.");
         const { lat, lng } = x;
-        check(
-          Number.isFinite(lat) && Number.isFinite(lng) &&
-            Math.abs(lat - 28.62) < 0.45 && Math.abs(lng - 77.21) < 0.45,
-          "Choose an address near Delhi.",
-        );
+        check(near(lat, lng), "Choose an address near Delhi.");
         const places = x.kind === "point" ? s.points : s.sites;
         let key: string;
         do key = x.kind[0] + crypto.randomUUID().slice(0, 8);
@@ -210,6 +312,7 @@ export function apply(
     valid();
     shelter(who);
     const place = active(s.sites, who);
+    check(place.kind !== "street");
     if (!id) {
       check(
         q &&
@@ -229,39 +332,8 @@ export function apply(
     } else {
       const n = get(s.needs, id);
       check(n.site === who && n.v === x.v);
-      n.q = q;
-      n.v++;
       n.urgent = !!x.urgent;
-      let excess = incoming(s, id) - q;
-      const affected = s.runs
-        .filter((r) => r.alloc[id])
-        .sort(
-          (a, b) =>
-            Number(get(s.bundles, b.b).state === "Reserved") -
-              Number(get(s.bundles, a.b).state === "Reserved") ||
-            b.expires - a.expires,
-        );
-      for (const r of affected) {
-        if (excess <= 0) break;
-        const b = get(s.bundles, r.b);
-        if (b.state === "Reserved") {
-          note(r, { what: "release", q: r.left, at: place.name }, time);
-          excess -= r.alloc[id];
-          r.left = 0;
-          delete r.team;
-          r.alloc = {};
-          b.state = "Available";
-          log("Claim released", r.who + " · Demand changed", "release");
-        } else {
-          let d = Math.min(excess, r.alloc[id]);
-          note(r, { what: "reduce", q: d, at: place.name }, time);
-          if (r.arrivedAtNeed === id) delete r.arrivedAtNeed;
-          r.alloc[id] -= d;
-          excess -= d;
-          if (!r.alloc[id]) delete r.alloc[id];
-        }
-        r.v++;
-      }
+      cut(n, q, place.name);
     }
     log(
       "Request updated",
@@ -271,6 +343,42 @@ export function apply(
         " " +
         (id ? get(s.needs, id).item : item).toLowerCase(),
       "request",
+    );
+  } else if (kind === "reports") {
+    check(
+      role === "Coordinator" || (role === "Volunteer" && crew.includes(who)),
+      "Only approved volunteers and coordinators can verify reports.",
+    );
+    const r: Report = x.report;
+    check(r.until > time, "This report has expired.");
+    if (role !== "Coordinator")
+      check(
+        near(x.at?.lat, x.at?.lng) && dist(x.at, r) <= 0.2,
+        "Go within 200 m of the report to verify it.",
+      );
+    check(s.sites.filter((p) => p.kind === "street" && !p.retired).length < 40,
+      "40 street stops are active. Finish a stop before verifying another report.");
+    let key: string;
+    do key = "t" + crypto.randomUUID().slice(0, 8);
+    while (s.sites.some((p) => p.id === key || p.name === "Street spot · " + key.slice(1, 5).toUpperCase()));
+    const name = "Street spot · " + key.slice(1, 5).toUpperCase();
+    s.sites.push({
+      id: key,
+      name,
+      lat: r.lat,
+      lng: r.lng,
+      kind: "street",
+      until: r.until,
+      ...(r.note && { note: r.note }),
+    });
+    r.items.forEach((item, i) =>
+      s.needs.push({ id: key + "-" + i, site: key, item, q: r.people, urgent: true, v: 1, time }),
+    );
+    log(
+      "Street report verified",
+      name + " · " + r.people + (r.people === 1 ? " person" : " people"),
+      "request",
+      true,
     );
   } else if (kind === "bundles") {
     check(role === "Volunteer" && crew.includes(who));
@@ -304,12 +412,17 @@ export function apply(
       alloc = { [n.id]: b.q };
     }
     b.state = "Reserved";
+    let expires = time + 900000;
     const destinations = Object.entries(alloc).map(([k, qty]) => {
-      const n = get(s.needs, k);
+      const n = get(s.needs, k), site = get(s.sites, n.site);
+      if (site.kind === "street") {
+        check(site.until > time, "This report has expired.");
+        expires = Math.min(expires, site.until);
+      }
       n.v++;
       return (
         (Object.keys(alloc).length > 1 ? qty + " to " : "") +
-        get(s.sites, n.site).name
+        recipient(site)
       );
     });
     s.runs.unshift({
@@ -318,7 +431,7 @@ export function apply(
       who,
       left: b.q,
       alloc,
-      expires: time + 900000,
+      expires,
       v: 1,
       drops: [],
       returned: 0,
@@ -387,12 +500,12 @@ export function apply(
       return;
     }
     check(r.left && x.v === r.v, "Run changed. Review the latest allocation.");
-    if (action === "deliver")
+    if (action === "deliver" || action === "nobody")
       check(
         !r.arrivedAtNeed || r.arrivedAtNeed === x.need,
         "The volunteer is at another stop.",
       );
-    else
+    if (action !== "deliver")
       check(
         role === "Volunteer" && who === r.who,
         "Only the assigned volunteer can do this",
@@ -411,7 +524,8 @@ export function apply(
       check(r.alloc[n.id] > 0);
       r.arrivedAtNeed = n.id;
       r.v++;
-      log("Volunteer arrived", who + " · " + get(s.sites, n.site).name, "pickup");
+      const site = get(s.sites, n.site);
+      log("Volunteer arrived", who + " · " + site.name, "pickup", site.kind === "street");
       return;
     }
     for (const n of Object.keys(r.alloc)) get(s.needs, n).v++;
@@ -451,7 +565,7 @@ export function apply(
             {
               what: "reroute",
               q: v,
-              at: get(s.sites, get(s.needs, k).site).name,
+              at: recipient(get(s.sites, get(s.needs, k).site)),
             },
             time,
           );
@@ -464,9 +578,27 @@ export function apply(
             " reassigned",
           "pickup",
         );
-      } else if (action === "return") {
-        const amount = free(r);
-        check(amount > 0);
+      } else if (action === "return" || action === "nobody") {
+        const point = get(s.points, b.point).name;
+        let amount = free(r);
+        if (action === "nobody") {
+          const n = get(s.needs, x.need), spot = get(s.sites, n.site);
+          amount = r.alloc[n.id];
+          check(spot.kind === "street" && amount > 0);
+          delete r.alloc[n.id];
+          delete r.arrivedAtNeed;
+          // Other couriers still hold their items until they reroute or return them.
+          for (const m of s.needs) if (m.site === spot.id) cut(m, 0, recipient(spot));
+          log(
+            "Nobody at the street spot",
+            spot.name + " · " + amount + " back in stock at " + point,
+            "release",
+            true,
+          );
+        } else {
+          check(amount > 0);
+          log("Return confirmed", who + " · " + amount + " at " + point, "donation");
+        }
         r.left -= amount;
         r.returned += amount;
         s.bundles.unshift({
@@ -477,38 +609,39 @@ export function apply(
           from: b.from ?? b.id,
           time,
         });
-        note(
-          r,
-          { what: "return", q: amount, at: get(s.points, b.point).name },
-          time,
-        );
-        log(
-          "Return confirmed",
-          who + " · " + amount + " at " + get(s.points, b.point).name,
-          "donation",
-        );
+        note(r, { what: "return", q: amount, at: point }, time);
       } else {
         const n = get(s.needs, x.need);
-        shelter(n.site);
+        const site = get(s.sites, n.site);
+        if (site.kind === "street")
+          check(
+            role === "Volunteer" && who === r.who,
+            "Only the assigned volunteer can do this",
+          );
+        else shelter(n.site);
         const amount = r.alloc[n.id];
         check(amount > 0 && n.q >= amount);
-        const name = get(s.sites, n.site).name;
         n.q -= amount;
         r.left -= amount;
         if (r.arrivedAtNeed === n.id) delete r.arrivedAtNeed;
         delete r.alloc[n.id];
-        r.drops.push({ site: n.site, name, q: amount, time });
-        note(r, { what: "deliver", q: amount, at: name }, time);
+        r.drops.push({
+          site: n.site, name: site.name, q: amount, time,
+          ...(site.kind === "street" && { street: true as const }),
+        });
+        note(r, { what: "deliver", q: amount, at: recipient(site) }, time);
         log(
           "Delivery confirmed",
-          quantityText(amount, b.item) + " · " + name,
+          quantityText(amount, b.item) + " · " + site.name,
           "deliver",
+          site.kind === "street",
         );
       }
       if (!r.left) b.state = "Closed";
     }
     if (!r.left) delete r.team;
   }
+  settle(s, time);
   for (const item of items) {
     const [a, b, c, d, total] = counts(s, item);
     check(total === a + b + c + d, "Stock imbalance");

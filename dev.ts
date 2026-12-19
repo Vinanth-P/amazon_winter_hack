@@ -34,7 +34,8 @@ const signer = new SignatureV4({
   sha256: Sha256,
 });
 // Browser tests and CI have no AWS login, so dev:local draws a blank map.
-const live = !process.env.CI && (process.env.MAPS || process.env.LOCATION) !== "fixture";
+const mode = process.env.CI ? "fixture" : process.env.MAPS || process.env.LOCATION || "amazon";
+const live = mode === "amazon";
 if (!live) process.env.VITE_LOCATION_KEY = "";
 type Answer = { type: string; cache: string; body: Buffer };
 const kept = new Map<string, { until: number; answer: Answer }>();
@@ -91,7 +92,19 @@ async function maps(req: IncomingMessage, res: ServerResponse) {
       type: "application/json",
       cache: "no-cache",
       body: Buffer.from(
-        JSON.stringify({
+        JSON.stringify(mode === "osm" ? {
+          version: 8,
+          sources: {
+            streets: {
+              type: "raster",
+              tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+              tileSize: 256,
+              maxzoom: 19,
+              attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+            },
+          },
+          layers: [{ id: "streets", type: "raster", source: "streets" }],
+        } : {
           version: 8,
           sources: {},
           layers: [{ id: "land", type: "background", paint: { "background-color": light ? "#eef2f7" : "#0b1424" } }],
@@ -137,6 +150,7 @@ createServer(async (req, res) => {
     path: u.pathname.slice(4),
     queryStringParameters: Object.fromEntries(u.searchParams),
     httpMethod: req.method,
+    requestContext: { http: { sourceIp: req.socket.remoteAddress } },
     headers: req.headers as Record<string, string | undefined>,
     body,
   });

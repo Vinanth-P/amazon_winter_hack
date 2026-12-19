@@ -1,5 +1,5 @@
 import { droppedAt, get, type Board, type Place, type Run } from "./model";
-import type { Mode, Route } from "./location";
+import type { Mode, Point, Route } from "./location";
 import { idToken } from "./session";
 
 export function companions(s: Board, r: Run, crew: string[]) {
@@ -62,12 +62,13 @@ export function chooseTravel(mode: Mode) {
   } catch {}
 }
 export async function roadPlan(
-  origin: Place,
+  origin: Point,
   stops: Place[],
   keepOrder = false,
   mode = travel(),
+  signal?: AbortSignal,
 ) {
-  const ll = (p: Place) => p.lat + "," + p.lng;
+  const ll = (p: Point) => +p.lat.toFixed(5) + "," + +p.lng.toFixed(5);
   const query = new URLSearchParams({
     start: ll(origin),
     stops: stops.map(ll).join("|"),
@@ -79,7 +80,7 @@ export async function roadPlan(
     (import.meta.env?.VITE_API || "/api") + "/route?" + query,
     {
       headers: token ? { Authorization: "Bearer " + token } : {},
-      signal: AbortSignal.timeout(9000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(9000)]) : AbortSignal.timeout(9000),
     },
   );
   if (!res.ok) throw Error("Road route unavailable");

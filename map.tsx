@@ -7,8 +7,10 @@ import {
   Minus,
   Plus,
   Heart,
+  MapPin,
+  MapPinCheck,
 } from "lucide-react";
-import { type Board, get, sum, incoming, type Place } from "./model";
+import { type Board, get, sum, incoming, type Place, type Report } from "./model";
 import { MapView } from "./street";
 import type { Keys, Line, Pin } from "./map-view";
 import { roadPlan, routeStops } from "./roads";
@@ -17,15 +19,21 @@ export default function Delhi({
   s,
   open,
   run,
+  reports,
+  review,
 }: {
   s: Board;
   run: (id: string) => void;
   open: (p: Place) => void;
+  reports: Report[];
+  review: (id: string) => void;
 }) {
   const keys = useRef<Keys>(null),
     [big, set] = useState(false),
     [layer, choose] = useState("All");
   const trips = s.runs.filter((r) => r.left && Object.keys(r.alloc).length);
+  const points = s.points.filter((p) => !p.retired);
+  const sites = s.sites.filter((p) => !p.retired);
   const selected = trips.find((r) => r.id === layer);
   const stops = selected ? routeStops(s, selected) : undefined;
   const key = JSON.stringify(stops);
@@ -116,7 +124,7 @@ export default function Delhi({
     );
   }
   if (!stops && layer !== "Shelters")
-    s.points.forEach((p) =>
+    points.forEach((p) =>
       marker(
         p,
         "hub",
@@ -132,11 +140,11 @@ export default function Delhi({
       ),
     );
   if (!stops && layer !== "Collections")
-    s.sites.forEach((p) =>
+    sites.filter((p) => layer !== "Shelters" || p.kind !== "street").forEach((p) =>
       marker(
         p,
-        "home",
-        <Heart size={17} fill="currentColor" />,
+        p.kind === "street" ? "street" : "home",
+        p.kind === "street" ? <MapPinCheck /> : <Heart size={17} fill="currentColor" />,
         p.name +
           " · " +
           sum(
@@ -147,9 +155,19 @@ export default function Delhi({
           " needed",
       ),
     );
+  if (layer === "All")
+    for (const r of reports)
+      pins.push({
+        lat: r.lat,
+        lng: r.lng,
+        label: "Street report · " + r.people + (r.people === 1 ? " person" : " people"),
+        className: "pin report",
+        body: <MapPin />,
+        onClick: () => review(r.id),
+      });
   const all = stops
     ? [...(route?.path || []), coords(stops.start), ...stops.stops.map(coords)]
-    : [...s.points, ...s.sites].map(coords);
+    : [...points, ...sites].map(coords);
   return (
     <section className={"panel map " + (big ? "full" : "")}>
       <div className="heading">
@@ -204,7 +222,8 @@ export default function Delhi({
           <Route />
           {selected.who} ·{" "}
           {route
-            ? route.km + " km · ~" + route.minutes + " min · live traffic"
+            ? route.km + " km · ~" + route.minutes + " min · " +
+              (import.meta.env.VITE_DEMO_ROUTES === "1" ? "demo route" : "live traffic")
             : problem
               ? "Roads unavailable · View run"
               : "Finding roads…"}
@@ -219,6 +238,8 @@ export default function Delhi({
             <Heart fill="currentColor" />
             Shelter
           </span>
+          {layer === "All" && reports.length > 0 && <span className="reportKey"><MapPin /> Street report</span>}
+          {layer === "All" && sites.some((p) => p.kind === "street") && <span className="streetKey"><MapPinCheck /> Street stop</span>}
           <span>
             <Route />
             Assigned stops

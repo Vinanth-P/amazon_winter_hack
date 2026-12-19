@@ -1,10 +1,48 @@
 import { useState } from "react";
-import { Check, Clock3, MapPin, Navigation, Warehouse } from "lucide-react";
+import { Check, Clock3, MapPin, MapPinCheck, Navigation, Warehouse } from "lucide-react";
 import { get, type Board, type Run } from "./model";
+import { quantityText } from "./journey";
 import { directions, routeStops } from "./roads";
-import { hindi } from "./volunteer";
+import { hindi, hindiEvent } from "./volunteer";
 
-export function TripStops({ board, run, hi, practice, deadline, act, current, select, visitShelter }: {
+function StreetHandoff({ hi, quantity, hub, arrived, confirm }: {
+  hi: boolean;
+  quantity: string;
+  hub: string;
+  arrived: boolean;
+  confirm: (action: "deliver" | "nobody") => void;
+}) {
+  const [intent, choose] = useState<"deliver" | "nobody">();
+  if (!intent) return (
+    <div className="fieldStack">
+      {arrived && <strong role="status">{hi ? "आप रिपोर्ट की गई जगह के पास हैं" : "You’re near the reported spot"}</strong>}
+      <p>{hi ? "जगह अनुमानित है। सामान देने के बाद ही पुष्टि करें।" : "This location is approximate. Confirm only what you actually handed over."}</p>
+      <button className="primary" onClick={() => choose("deliver")}>
+        {hi ? quantity + " सौंपें" : "Hand over " + quantity}
+      </button>
+      <button className="secondary" onClick={() => choose("nobody")}>
+        {hi ? "यहाँ कोई नहीं है" : "Nobody here"}
+      </button>
+    </div>
+  );
+  const back = intent === "nobody";
+  return (
+    <div className="fieldStack">
+      <strong>{back ? (hi ? `${hub} पर ${quantity} वापस करें` : `Return ${quantity} to ${hub}`)
+        : (hi ? `क्या आपने ${quantity} सौंप दिए?` : `Did you hand over ${quantity}?`)}</strong>
+      <p>{back
+        ? (hi ? "केंद्र में सामान लौटाने के बाद ही पुष्टि करें। इससे रिपोर्ट बंद हो जाएगी।" : "Confirm once the items are back at the collection point. This closes the report.")
+        : (hi ? "पुष्टि करने पर दानकर्ता को रसीद दिखेगी।" : "The donor will see the delivery receipt.")}</p>
+      <button className="primary" onClick={() => confirm(intent)}>
+        {back ? (hi ? "वापसी की पुष्टि करें" : "Confirm return to stock") : (hi ? "सौंपने की पुष्टि करें" : "Confirm handoff")}
+      </button>
+      <button className="link" onClick={() => choose(undefined)}>{hi ? "रद्द करें" : "Cancel"}</button>
+    </div>
+  );
+}
+
+export function TripStops({ board, run, hi, practice, deadline, act, current, select, visitShelter, arrived }: {
+  arrived?: boolean;
   visitShelter?: () => void;
   current?: string;
   select: (id: string) => void;
@@ -66,6 +104,7 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
               <div>
                 <small>{active ? (hi ? "यहाँ पहुँचाएँ" : "Drop off at") : (hi ? "डिलीवरी" : "Drop-off")}</small>
                 <strong>{label(site(id).name)}</strong>
+                {active && site(id).kind === "street" && site(id).note && <p className="break-words">{site(id).note}</p>}
               </div>
               <b>{run.alloc[id]}</b>
               {!reserved && !active && !run.arrivedAtNeed && (
@@ -77,15 +116,20 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
           );
         })}
       </ol>
-      {target && !run.arrivedAtNeed && (
+      {target && !run.arrivedAtNeed && !(arrived && current) && (
         <div className="tripMaps">
-        <a className="tripNavigate" href={practice && !reserved ? directions([target], routeStops(board, run).start) : directions([target])} target="_blank" rel="noreferrer">
-          <Navigation /> Google Maps · {reserved ? (hi ? "संग्रह केंद्र" : "Pickup") : (hi ? "आश्रय" : "Drop-off")}
-        </a>
+          <a className="tripNavigate" href={practice && !reserved ? directions([target], routeStops(board, run).start) : directions([target])} target="_blank" rel="noreferrer">
+            <Navigation /> {hi ? "Google Maps में रास्ता देखें" : "Navigate in Google Maps"}
+          </a>
+          {!practice && <small>{hi ? "Google Maps में लोकेशन साझा करना रुक जाता है और लौटने पर फिर शुरू होता है।" : "Sharing pauses in Google Maps and resumes when you come back."}</small>}
         </div>
       )}
       {reserved ? (
         <button className="primary" onClick={() => act("pickup")}>{label("Confirm pickup")}</button>
+      ) : current && site(current).kind === "street" ? (
+        <StreetHandoff key={run.id + current + ":" + run.alloc[current]} hi={hi}
+          quantity={hi ? hindiEvent(quantityText(run.alloc[current], bundle.item)) : quantityText(run.alloc[current], bundle.item)}
+          hub={label(hub.name)} arrived={!!arrived} confirm={action => act(action, { need: current })} />
       ) : run.arrivedAtNeed && current ? (
         <div className="waitingReceipt" role="status">
           <Clock3 />
@@ -97,6 +141,14 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
             </button>}
             <button className="link" onClick={() => act("leave")}>{hi ? "आगमन रद्द करें" : "Undo arrival"}</button>
           </div>
+        </div>
+      ) : current && arrived ? (
+        <div className="arrivedHere" role="status">
+          <MapPinCheck />
+          <strong>{hi ? `आप ${label(site(current).name)} पहुँच गए` : `You’ve arrived at ${site(current).name}`}</strong>
+          <button className="primary" onClick={() => act("arrive", {need: current})}>
+            {hi ? hindiEvent(quantityText(run.alloc[current], bundle.item)) + " सौंपें" : "Hand over " + quantityText(run.alloc[current], bundle.item)}
+          </button>
         </div>
       ) : current && (
         <button className="primary" onClick={() => act("arrive", {need: current})}>

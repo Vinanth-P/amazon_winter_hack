@@ -49,10 +49,10 @@ import {
   type Step,
 } from "./practice";
 import { TripStops } from "./TripStops";
-import { RoadPlan, warmMap } from "./street";
+import { warmMap } from "./street";
 import { People, usePeople } from "./people";
 import { directions } from "./roads";
-import { demoBoard, Journey } from "./parts";
+import { demoBoard, Journey, useReports } from "./parts";
 import { nextAction } from "./priority";
 import { trackingCode, quantityText } from "./journey";
 import { buzz, chime, routeChanges, routeMessage, unlockAudio } from "./alert";
@@ -88,19 +88,23 @@ import {
 import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/dm-mono/latin-400.css";
+import devanagari from "@fontsource-variable/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-wght-normal.woff2?url";
 import { hindi, hindiEvent } from "./volunteer";
 import "./style.css";
 import "./front.css";
 import "./field.css";
 import "./trip.css";
 import "./rider.css";
+import "./report.css";
 import { RiderBar, PickupOffer, Availability, RiderEmpty } from "./Rider";
-import { RideMap } from "./RideMap";
+import { Handle, RideMap, useLive } from "./RideMap";
 import { routeStops } from "./roads";
 const Places = lazy(() => import("./places"));
 const Delhi = lazy(() => import("./map"));
 const Landing = lazy(() => import("./landing").then((m) => ({ default: m.Landing })));
 const Give = lazy(() => import("./intake").then((m) => ({ default: m.Give })));
+const ReportForm = lazy(() => import("./report"));
+const StreetReport = lazy(() => import("./report").then((m) => ({ default: m.StreetReport })));
 const Intake = lazy(() => import("./intake").then((m) => ({ default: m.Intake })));
 const Follow = lazy(() => import("./travel").then((m) => ({ default: m.Follow })));
 const Share = lazy(() => import("./travel").then((m) => ({ default: m.Share })));
@@ -128,6 +132,20 @@ const types: any = {
   release: [History, "blue"],
 };
 const sessionEnded = "Your session ended. Sign in again.";
+let hindiFont = false;
+function loadHindiFont() {
+  if (hindiFont || location.protocol === "file:") return;
+  hindiFont = true;
+  for (const family of ["Inter Variable", "Instrument Sans Variable"]) {
+    const face = new FontFace(family, `url(${devanagari}) format("woff2-variations")`, {
+      weight: "100 900",
+      display: "swap",
+      unicodeRange: "U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20B9,U+25CC,U+A8E0-A8FF",
+    });
+    face.loaded.catch(() => {});
+    document.fonts.add(face);
+  }
+}
 const time = (t: number) =>
   new Date(t).toLocaleTimeString("en-IN", {
     hour: "2-digit",
@@ -206,7 +224,10 @@ function App({
     [runState, runSet] = useState("All");
   const offline = connection === "offline" || connection === "reconnecting";
   const manage = role === roles[0] && !!me;
-  const setup = manage && (!s.points.length || !s.sites.length);
+  const points = s.points.filter((p) => !p.retired);
+  const sites = s.sites.filter((p) => !p.retired && (approved || p.kind !== "street"));
+  const shelters = sites.filter((p) => p.kind !== "street");
+  const setup = manage && (!s.points.length || !s.sites.some((p) => p.kind !== "street"));
   const page = setup ? 5 : tab;
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState("");
@@ -215,6 +236,7 @@ function App({
   const initialBoard = useRef(true),
     lastRev = useRef<number | undefined>(undefined);
   const [selectedStops, setSelectedStops] = useState<Record<string, string>>({});
+  const [lift, setLift] = useState(0);
   const sheet = useRef<HTMLElement>(null);
   const scrollHome = () => {
     sheet.current?.scrollTo(0, 0);
@@ -273,6 +295,7 @@ function App({
   const coord = role === roles[0],
     vol = role === roles[1],
     sh = role === roles[2];
+  const { reports, reload, unavailable } = useReports(!!me && approved && (coord || vol), recheck);
   const hi = vol && language === "hi";
   const t = (text: string) => hi ? hindi(text) : text;
   const modeButton = themeControl(hi);
@@ -287,6 +310,7 @@ function App({
   );
   useEffect(() => {
     document.documentElement.lang = hi ? "hi" : "en";
+    if (hi) loadHindiFont();
     return () => { document.documentElement.lang = "en"; };
   }, [hi]);
   function notify(text: string) {
@@ -461,7 +485,9 @@ function App({
         go(next);
         F("All");
       } else fail(body.error);
-      if (!path.endsWith("/team")) M("");
+      const report = path.startsWith("/reports/");
+      if (report) reload();
+      if (!path.endsWith("/team") && (!report || res.ok)) M("");
       await refresh();
       if (res.ok && (path === "/donations" || path.endsWith("/receive")))
         open("Donation receipt", body.op);
@@ -482,15 +508,34 @@ function App({
       ? t("Offline · Showing saved data. Actions paused until reconnection.")
       : "Dispatch unavailable. Check the local server and DynamoDB.",
   }[connection];
+  const siteOf = (id: string) => get(s.sites, get(s.needs, id).site);
+  const nextNeed = (r: Run) => r.arrivedAtNeed || (r.alloc[selectedStops[r.id]] ? selectedStops[r.id] : Object.keys(r.alloc)[0]);
+  const visibleRuns = s.runs.filter(r =>
+    (!vol || r.who === who || r.team?.partner === who) &&
+    (filter !== "Active" || runState === "All" || get(s.bundles, r.b).state === runState) &&
+    (filter === "All" || (filter === "Active" ? r.left : r.drops.length))
+  ).sort((a,b) => Number(!!b.left) - Number(!!a.left) ||
+    Number(b.id === focusRun) - Number(a.id === focusRun) || free(b) - free(a));
+  const trip = visibleRuns.find(r => r.left);
+  const carrying = vol && page === 2 && ready && !practice && approved &&
+    trip?.who === who && get(s.bundles, trip.b).state === "In transit"
+    ? trip
+    : undefined;
+  const leg = carrying && nextNeed(carrying);
+  const live = useLive(leg ? { run: carrying.id, id: leg, from: routeStops(s, carrying).start, to: siteOf(leg) } : undefined);
+  useEffect(() => {
+    if (!live.arrived) return;
+    setLift((height) => Math.max(height, 1));
+    sheet.current?.querySelector(".arrivedHere")?.scrollIntoView({ block: "nearest" });
+  }, [live.arrived]);
   if (!ready)
     return (
       <div className="p-12" role="status">
         {connectionNotice || "Connecting to Delhi dispatch…"}
       </div>
     );
-  const points = s.points.filter((p) => !p.retired);
-  const sites = s.sites.filter((p) => !p.retired);
-  const shelter = sh ? sites.find((p) => p.id === who) : undefined;
+  const shelter = sh ? shelters.find((p) => p.id === who) : undefined;
+  const streetCount = sites.length - shelters.length;
   const display = shelter?.name ?? me?.name ?? who;
   const numbers = counts(s),
     mine = s.runs.filter(
@@ -511,7 +556,8 @@ function App({
         m: matches(s, b).find((x) => x.n.id === stops[0]),
       };
     })
-    .filter((x) => x.m && (!practice || x.stops.length === 1))
+    .filter((x) => x.m && (!practice || x.stops.length === 1) &&
+      (approved || x.stops.every((id) => siteOf(id).kind !== "street")))
     .sort(
       (a, b) =>
         Number(b.m!.n.urgent) - Number(a.m!.n.urgent) ||
@@ -551,15 +597,6 @@ function App({
   );
   const offer = shownChoices.find(x => x.b.id === preview) ?? shownChoices[0];
   const ranked = offer ? [offer, ...shownChoices.filter(x => x !== offer)] : [];
-  const visibleRuns = s.runs.filter(r =>
-    (!vol || r.who === who || r.team?.partner === who) &&
-    (filter !== "Active" || runState === "All" || get(s.bundles, r.b).state === runState) &&
-    (filter === "All" || (filter === "Active" ? r.left : r.drops.length))
-  ).sort((a,b) => Number(!!b.left) - Number(!!a.left) ||
-    Number(b.id === focusRun) - Number(a.id === focusRun) || free(b) - free(a));
-  const trip = visibleRuns.find(r => r.left);
-  const siteOf = (id: string) => get(s.sites, get(s.needs, id).site);
-  const nextNeed = (r: Run) => r.arrivedAtNeed || (r.alloc[selectedStops[r.id]] ? selectedStops[r.id] : Object.keys(r.alloc)[0]);
   function mapPoints() {
     if (page === 0 && offer && !paused) return [place(offer.b.point), ...offer.stops.map(siteOf)];
     if (page === 2 && trip) {
@@ -571,6 +608,7 @@ function App({
     return [];
   }
   const pins = vol ? mapPoints() : [];
+  const running = page === 2 && !!trip && trip.id === carrying?.id && pins.length > 1;
   const navigate = (id: number) => {
     runSet("All");
     setPickupFilter(null);
@@ -814,7 +852,9 @@ function App({
           <div className="notice">
             <b>
               {t("Receipt")} · {sum(r.drops.map((d) => d.q))} {hi ? "पहुँचाए गए" : "delivered"} · {recipients}{" "}
-              {hi ? "आश्रय" : recipients === 1 ? "shelter" : "shelters"}
+              {r.drops.some((d) => d.street)
+                ? hi ? "पड़ाव" : recipients === 1 ? "stop" : "stops"
+                : hi ? "आश्रय" : recipients === 1 ? "shelter" : "shelters"}
             </b>
             <p>
               {new Date(r.drops[0].time).toLocaleDateString("en-IN", {
@@ -867,6 +907,7 @@ function App({
         )}
         {guiding && (
           <TripStops board={s} run={r} hi={hi} practice={practice} deadline={time(r.expires)} act={act}
+            arrived={carrying?.id === r.id && live.arrived}
             visitShelter={practice && r.arrivedAtNeed ? () => switchTo(roles[2], siteOf(r.arrivedAtNeed!).id) : undefined}
             current={nextNeed(r)} select={id => {
               setSelectedStops(old => ({...old, [r.id]: id}));
@@ -875,16 +916,16 @@ function App({
         )}
         {!practice && r.left > 0 && (
           <Suspense fallback={null}>
-            <RoadPlan key={JSON.stringify([r.v, place(b.point)])} s={s} r={r} />
             {(own || coord || r.team?.partner === who) && (
               <Team
                 r={r}
                 s={s}
                 who={who}
+                hi={hi}
                 send={(x) => send("/runs/" + r.id + "/team", x)}
               />
             )}
-            {own && !reserved && <Share id={r.id} />}
+            {carrying?.id === r.id && live.active && <Share key={r.id} id={r.id} fix={live.fix} hi={hi} />}
           </Suspense>
         )}
       </section>
@@ -936,6 +977,7 @@ function App({
   }
   function request(n: Need) {
     const inc = incoming(s, n.id);
+    const destination = siteOf(n.id);
     return (
       <section className="panel card request" key={n.id}>
         <div className="flex justify-between">
@@ -945,7 +987,8 @@ function App({
         <p>
           {t(n.item)} · {n.q} {hi ? "की माँग" : "outstanding"}
         </p>
-        {siteOf(n.id).hours && <p><Clock3 /> {siteOf(n.id).hours}</p>}
+        {destination.hours && <p><Clock3 /> {destination.hours}</p>}
+        {destination.kind === "street" && destination.note && <p className="landmark"><MapPin /> {destination.note}</p>}
         <div className="line">
           <b>{n.q - inc} {hi ? "और चाहिए" : "still needed"}</b>
           <span>{inc} {hi ? "रास्ते में" : "incoming"}</span>
@@ -1017,6 +1060,7 @@ function App({
     </section>
   );
   const donation = modal === "Add donation";
+  const reportList = selected ? reports.filter((r) => r.id === selected) : reports;
   return (
     <>
       <div className={vol ? "rider" : "regularWorkspace"}>
@@ -1035,6 +1079,7 @@ function App({
               return (
                 <button
                   key={p}
+                  aria-label={i === 0 ? p : undefined}
                   aria-current={page === i ? "page" : undefined}
                   className={(page === i ? "chosen " : "") + (manage ? "max-[925px]:px-1! max-[376px]:text-[10px]!" : "")}
                   onClick={() => {
@@ -1045,6 +1090,9 @@ function App({
                 >
                   <I />
                   {t(vol && i === 0 ? "Pickups" : vol && i === 2 ? "My runs" : p)}
+                  {i === 0 && reports.length > 0 && (
+                    <span className="count reportCount" data-testid="report-count" title={reports.length + " street reports"}>{reports.length}</span>
+                  )}
                   {i === 4 && waiting > 0 && <span className="count" aria-label={waiting + " waiting"}>{waiting}</span>}
                 </button>
               );
@@ -1091,9 +1139,10 @@ function App({
           </button>
         </div>
       </header>}
-      <div className={vol ? "rideLayout" + (pins.length ? " withMap" : "") : "regularWorkspace"}>
-      {pins.length > 0 && <RideMap points={pins} hi={hi} pickup={page === 0 || !trip?.drops.length} roads={approved} />}
+      <div className={vol ? "rideLayout" + (pins.length ? " withMap" : "") + (running ? " running" : "") : "regularWorkspace"} data-lift={running ? lift : undefined}>
+      {pins.length > 0 && <RideMap points={pins} hi={hi} pickup={page === 0 || !trip?.drops.length} roads={approved} live={running ? live : undefined} />}
       <main ref={sheet} className={vol ? "rideSheet volunteerApp" : "wrap"}>
+        {running && <Handle lift={lift} set={setLift} hi={hi} />}
         {!vol && <div className="utility">
           <span>
             <MapPin />
@@ -1144,7 +1193,7 @@ function App({
         }}>Back to Aarav’s run <ArrowRight /></button>}
         {vol ? (
           <div className="riderHeading">
-            <h1>{t(["Find a pickup", "Inventory", "My runs", "Shelter requests"][page])}</h1>
+            <h1>{t(["Find a pickup", "Inventory", "My runs", streetCount ? "Delivery requests" : "Shelter requests"][page])}</h1>
             {page === 0 && <Availability paused={paused} change={() => setPaused(!paused)} hi={hi} />}
             {page === 2 && <span>{hi ? "जारी" : "Active"} · {mine.length}</span>}
           </div>
@@ -1157,7 +1206,7 @@ function App({
                     vol ? "Find a pickup" : "Dispatch board",
                     "Inventory",
                     vol ? "My runs" : "Delivery runs",
-                    sh ? shelter?.name ?? "Your shelter" : "Shelter requests",
+                    sh ? shelter?.name ?? "Your shelter" : streetCount ? "Delivery requests" : "Shelter requests",
                     "People",
                   ][page])
                 }
@@ -1176,8 +1225,9 @@ function App({
                       ? "Manage incoming supplies and outstanding requests"
                       : points.length +
                         (points.length === 1 ? " collection point · " : " collection points · ") +
-                        sites.length +
-                        (sites.length === 1 ? " shelter · " : " shelters · ") +
+                        shelters.length +
+                        (shelters.length === 1 ? " shelter · " : " shelters · ") +
+                        (streetCount ? streetCount + (streetCount === 1 ? " street stop · " : " street stops · ") : "") +
                         active.length +
                         (active.length === 1 ? " active run" : " active runs"),
                   hi ? `${points.length} संग्रह केंद्रों पर ${numbers[4]} वस्तुएँ दान में मिलीं` : numbers[4] +
@@ -1193,10 +1243,10 @@ function App({
                       " awaiting reroute",
                   sh
                     ? shelter?.hours ?? "Manage incoming supplies and outstanding requests"
-                    : hi ? `${sites.length} आश्रयों को अभी ${sum(needs.map((n) => n.q - incoming(s, n.id)))} वस्तुओं की ज़रूरत है` : sum(needs.map((n) => n.q - incoming(s, n.id))) +
+                    : sum(needs.map((n) => n.q - incoming(s, n.id))) +
                       " items still needed across " +
                       sites.length +
-                      (sites.length === 1 ? " shelter" : " shelters"),
+                      (streetCount ? sites.length === 1 ? " stop" : " stops" : sites.length === 1 ? " shelter" : " shelters"),
                   "Approve the people who join and choose who coordinates",
                 ][page]
               }
@@ -1221,6 +1271,17 @@ function App({
           </button>
         )}
         <fieldset disabled={busy || offline}>
+          {(page === 0 || (vol && page === 3) || setup) && (
+            unavailable ? <button className="notice mb-4" onClick={reload}>{t("Street reports unavailable. Try again.")}</button>
+            : reports.length > 0 && (
+              <button className="notice mb-4" data-testid="report-open" onClick={() => open("Street reports")}>
+                <MapPin />
+                {hi ? `सड़क पर मदद की ${reports.length} रिपोर्ट जाँचें`
+                  : "Review " + reports.length + (reports.length === 1 ? " street report" : " street reports")}
+                <ArrowRight />
+              </button>
+            )
+          )}
           {!practice && coord && (page === 0 || page === 1) && (
             <Suspense fallback={null}>
               <Intake s={s} send={send} />
@@ -1258,11 +1319,11 @@ function App({
             </button>
           )}
           {coord && page === 4 && me && (
-            <People list={members} me={me} sites={sites} review={review} />
+            <People list={members} me={me} sites={shelters} review={review} />
           )}
           {manage && page === 5 && (
             <Suspense fallback={<p role="status" className="p-5">Loading places…</p>}>
-              <Places points={points} sites={sites} setup={setup} members={members} review={review}
+              <Places points={points} sites={shelters} setup={setup} members={members} review={review}
                 save={(path, data, fail) => send(path, data, setup ? 0 : 5, fail)} />
             </Suspense>
           )}
@@ -1321,7 +1382,9 @@ function App({
               )}
               <div className="dashboard">
                 {points.length || sites.length ? <Suspense fallback={<section className="panel map" />}><Delhi
-                  s={{ ...s, points, sites }}
+                  s={s}
+                  reports={reports}
+                  review={(id) => open("Street reports", id)}
                   open={(p) => open("Place details", p.id)}
                   run={(id) => open("Run details", id)}
                 /></Suspense> : <button className="secondary" onClick={() => go(5)}>Add a place to see it on the map</button>}
@@ -1355,7 +1418,7 @@ function App({
             paused || !choices.length ? <>
               <RiderEmpty paused={paused} hi={hi} setup={!points.length || !sites.length} resume={() => setPaused(false)} />
               {!paused && waitingNeeds.length > 0 && <>
-                <h2 className="mb-4">{hi ? "दान का इंतज़ार कर रहे आश्रय" : "Shelters waiting for donations"}</h2>
+                <h2 className="mb-4">{hi ? "दान का इंतज़ार है" : "Waiting for donations"}</h2>
                 <div className="cards">{waitingNeeds.map(request)}</div>
               </>}
             </> :
@@ -1366,7 +1429,7 @@ function App({
                   : t(name(pickupFilter.id)) + " · " + t(get(s.needs, pickupFilter.id).item)}
                 <X />
               </button>}
-              {toolbar("Search pickup or shelter")}
+              {toolbar(streetCount ? "Search pickup or stop" : "Search pickup or shelter")}
               <div className="cards pickups">
                 {!shownChoices.length && noMatches}
                 {ranked.map(({ b, stops, alloc }) => (
@@ -1477,10 +1540,10 @@ function App({
                 </>
               )}
               <h2 className="mb-4">
-                {sh ? "Your requests" : t("Requests by shelter")}
+                {sh ? "Your requests" : t(streetCount ? "Requests by stop" : "Requests by shelter")}
               </h2>
               {needs.length ? <>
-                {toolbar("Search shelter or item")}
+                {toolbar(streetCount ? "Search stop or item" : "Search shelter or item")}
                 <div className="cards">
                   {shownNeeds.length ? shownNeeds.map(request) : noMatches}
                 </div>
@@ -1573,7 +1636,7 @@ function App({
                           ? ["Ananya"]
                           : i === 1
                             ? people
-                            : sites.map((p) => p.id)
+                            : shelters.map((p) => p.id)
                         ).map((w) => (
                           <button
                             key={w}
@@ -1587,6 +1650,14 @@ function App({
                     </div>
                   ))}
                 </>
+              ) : modal === "Street reports" ? (
+                <Suspense fallback={<p role="status">{t("Loading reports…")}</p>}>
+                  {unavailable ? <button className="secondary" onClick={reload}>{t("Street reports unavailable. Try again.")}</button>
+                    : !reportList.length && <p role="status">{t("No reports left to verify.")}</p>}
+                  {reportList.map((r) => <StreetReport key={r.id} r={r} hi={hi}
+                    verify={(at) => send("/reports/" + r.id + "/verify", { at })}
+                    dismiss={coord ? () => send("/reports/" + r.id + "/dismiss") : undefined} />)}
+                </Suspense>
               ) : modal === "Needs attention" ? (
                 <div className="attention">
                   {!alerts && (
@@ -1739,7 +1810,7 @@ function Workspace() {
   const firstBoard = useRef<Promise<Response> | undefined>(undefined);
   const params = new URLSearchParams(location.search);
   const elsewhere =
-    comparison || practice || ["give", "follow", "track"].some((k) => params.has(k));
+    comparison || practice || ["give", "follow", "track", "report"].some((k) => params.has(k));
   function signOut(why?: string) {
     firstBoard.current = undefined;
     clearSession();
@@ -1810,6 +1881,7 @@ function Workspace() {
       <PracticeStart start={() => begin(true)} />
     );
   if (params.has("give")) return <Suspense fallback={null}><Give id={params.get("give")!} /></Suspense>;
+  if (params.has("report")) return <Suspense fallback={<p role="status" className="p-5">Loading the report form…</p>}><ReportForm /></Suspense>;
   if (params.has("follow")) return <Suspense fallback={null}><Follow id={params.get("follow")!} /></Suspense>;
   const tracking = params.get("track");
   if (tracking !== null) return <Suspense fallback={null}><Tracker code={tracking} /></Suspense>;

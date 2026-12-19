@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { hindiLabel, loadStyle, mapRequest, Missing, styleUrl, warmGlyphs } from "./street";
+import type { Fix } from "./gps";
 
 export type Pin = {
   lat: number;
@@ -40,6 +41,9 @@ export type Props = {
   pad?: number | Pad | ((w: number, h: number) => Pad);
   className?: string;
   label?: string;
+  me?: Fix;
+  follow?: boolean;
+  onDrag?: () => void;
   ref?: Ref<Keys>;
 };
 
@@ -49,38 +53,87 @@ const watch = (change: () => void) => {
   o.observe(html, { attributeFilter: ["data-theme", "lang"] });
   return () => o.disconnect();
 };
-export default function MapView({ pins, lines = [], fit, pad = 36, className, label, ref }: Props) {
+export default function MapView({ pins, lines = [], fit, pad = 36, className, label, me, follow, onDrag, ref }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map>(null);
   const styled = useRef(false);
   const shown = useRef("");
   const names = useRef<[string, unknown][]>([]);
   const drawn = useRef<string[]>([]);
+  const look = useRef("");
+  const dot = useRef<maplibregl.Marker>(null);
+  const following = useRef(false);
   const [theme, lang] = useSyncExternalStore(watch, () => html.dataset.theme + " " + html.lang).split(" ");
   const dark = theme !== "day", hi = lang === "hi";
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const [spots, setSpots] = useState<HTMLElement[]>([]);
-  const now = useRef({ pins, lines, fit, pad, hi });
-  now.current = { pins, lines, fit, pad, hi };
+  const now = useRef({ pins, lines, fit, pad, hi, me, follow, onDrag });
+  now.current = { pins, lines, fit, pad, hi, me, follow, onDrag };
 
-  function frame() {
+  function padding() {
+    const { clientWidth: w, clientHeight: h } = map.current!.getContainer();
+    const { pad } = now.current;
+    return typeof pad === "function" ? pad(w, h) : typeof pad === "number" ? { top: pad, bottom: pad, left: pad, right: pad } : pad;
+  }
+
+  function frame(all = false) {
     const m = map.current;
-    const { pins, fit, pad } = now.current;
-    if (!m || (!pins.length && !fit?.length)) return;
-    const { clientWidth: w, clientHeight: h } = m.getContainer();
-    if (!w || !h) return;
+    const { pins, fit, me, follow } = now.current;
+    if (!m || !m.getContainer().clientWidth || !m.getContainer().clientHeight) return;
+    if (me && !all) {
+      if (follow) center(me, 0);
+      return;
+    }
+    if (!pins.length && !fit?.length) return;
     const b = new maplibregl.LngLatBounds();
+    if (me) b.extend([me.lng, me.lat]);
     for (const { lat, lng } of pins) b.extend([lng, lat]);
     for (const [lat, lng] of fit ?? []) b.extend([lng, lat]);
-    m.fitBounds(b, { padding: typeof pad === "function" ? pad(w, h) : pad, maxZoom: 15, duration: 0 });
+    m.fitBounds(b, { padding: padding(), maxZoom: 15, duration: 0 });
+  }
+
+  function center(me: Fix, duration: number) {
+    const m = map.current!;
+    const pad = padding();
+    m.easeTo({
+      center: [me.lng, me.lat],
+      offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2],
+      duration,
+      zoom: following.current ? m.getZoom() : Math.max(m.getZoom(), 16),
+    });
+  }
+
+  function ring() {
+    const m = map.current, el = dot.current?.getElement(), me = now.current.me;
+    if (!m || !el || !me) return;
+    const perPx = (40075016.686 * Math.cos((me.lat * Math.PI) / 180)) / (512 * 2 ** m.getZoom());
+    el.style.setProperty("--ring", Math.round((2 * me.accuracy) / perPx) + "px");
+    el.style.setProperty("--heading", (me.heading ?? 0) + "deg");
+    el.toggleAttribute("data-heading", Number.isFinite(me.heading));
+  }
+
+  function labels() {
+    const m = map.current;
+    if (!m || !styled.current) return;
+    for (const [id, field] of names.current)
+      m.setLayoutProperty(id, "text-field", now.current.hi ? hindiLabel(field) : field);
   }
 
   function draw() {
     const m = map.current;
     if (!m || !styled.current) return;
-    const { lines, hi } = now.current;
-    for (const [id, field] of names.current)
-      m.setLayoutProperty(id, "text-field", hi ? hindiLabel(field) : field);
+    const { lines } = now.current;
+    const shape = (path: [number, number][]) => ({
+      type: "Feature" as const,
+      properties: {},
+      geometry: { type: "LineString" as const, coordinates: path.map(([lat, lng]) => [lng, lat]) },
+    });
+    const kind = JSON.stringify(lines.map(({ path, ...l }) => l));
+    if (kind === look.current && lines.every((_, i) => m.getSource("path" + i))) {
+      lines.forEach((l, i) => m.getSource<maplibregl.GeoJSONSource>("path" + i)!.setData(shape(l.path)));
+      return;
+    }
+    look.current = kind;
     const css = getComputedStyle(box.current!);
     const paint = (c: string) => (c.startsWith("--") ? css.getPropertyValue(c).trim() : c);
     for (const id of drawn.current) {
@@ -90,14 +143,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
     drawn.current = lines.flatMap((l, i) => (l.casing ? ["case" + i, "line" + i] : ["line" + i]));
     lines.forEach((l, i) => {
       const width = l.width ?? 5;
-      m.addSource("path" + i, {
-        type: "geojson",
-        data: {
-          type: "Feature",
-          properties: {},
-          geometry: { type: "LineString", coordinates: l.path.map(([lat, lng]) => [lng, lat]) },
-        },
-      });
+      m.addSource("path" + i, { type: "geojson", data: shape(l.path) });
       const layout = { "line-cap": "round", "line-join": "round" } as const;
       if (l.casing)
         m.addLayer({
@@ -123,7 +169,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
 
   useImperativeHandle(ref, () => ({
     zoom: (by) => map.current?.easeTo({ zoom: map.current.getZoom() + by, duration: 200 }),
-    fit: frame,
+    fit: () => frame(true),
   }));
 
   useEffect(() => {
@@ -136,7 +182,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
         center: [77.209, 28.614],
         zoom: 11,
         transformRequest: (url) => mapRequest(url),
-        attributionControl: { compact: true },
+        attributionControl: { compact: false },
         dragRotate: false,
         pitchWithRotate: false,
         touchPitch: false,
@@ -164,6 +210,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
           l.type === "symbol" && l.layout?.["text-field"] ? [[l.id, l.layout["text-field"]]] : [],
         )
         .filter(([, f]) => JSON.stringify(hindiLabel(f)) !== JSON.stringify(f));
+      labels();
       draw();
     });
     m.on("error", () => {
@@ -172,7 +219,9 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
     m.on("idle", () => {
       if (styled.current) setState((s) => s === "missing" ? s : "ready");
     });
-    m.on("resize", frame);
+    m.on("resize", () => frame());
+    m.on("zoom", ring);
+    m.on("dragstart", (e) => e.originalEvent && now.current.onDrag?.());
     m.on("click", (e) => hit(e)?.onClick?.());
     m.on("mousemove", (e) => {
       const l = hit(e);
@@ -197,6 +246,7 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
       window.removeEventListener("beforeunload", stop);
       m.remove();
       map.current = null;
+      dot.current = null;
       styled.current = false;
     };
   }, []);
@@ -204,28 +254,21 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
   useEffect(() => {
     const m = map.current, url = styleUrl(dark);
     if (!m) return;
-    let alive = true;
     const reload = (fresh = false) => {
       shown.current = url;
       styled.current = false;
       setState("loading");
       loadStyle(url, fresh).then(
-        (s) => alive && m.setStyle(s, { diff: false }),
-        () => alive && setState("missing"),
+        (s) => map.current === m && shown.current === url && m.setStyle(s, { diff: false }),
+        () => map.current === m && shown.current === url && setState("missing"),
       );
     };
     if (url !== shown.current) reload();
     if (state === "missing") {
       const retry = () => reload(true);
       window.addEventListener("online", retry);
-      return () => {
-        alive = false;
-        window.removeEventListener("online", retry);
-      };
+      return () => window.removeEventListener("online", retry);
     }
-    return () => {
-      alive = false;
-    };
   }, [dark, state]);
 
   const sig = JSON.stringify(pins.map((p) => [p.lat, p.lng, p.label, p.className, p.anchor, !!p.onClick]));
@@ -252,10 +295,36 @@ export default function MapView({ pins, lines = [], fit, pad = 36, className, la
     return () => made.forEach((x) => x.remove());
   }, [sig]);
 
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!me) {
+      dot.current?.remove();
+      dot.current = null;
+      following.current = false;
+      return;
+    }
+    if (!dot.current) {
+      const el = document.createElement("div");
+      el.className = "meDot";
+      el.role = "img";
+      el.innerHTML = "<i></i><b></b><span></span>";
+      dot.current = new maplibregl.Marker({ element: el }).setLngLat([me.lng, me.lat]).addTo(m);
+    }
+    dot.current.getElement().setAttribute("aria-label", hi ? "आपकी जगह" : "Your position");
+    dot.current.setLngLat([me.lng, me.lat]);
+    ring();
+    if (follow) center(me, following.current ? 180 : 0);
+    following.current = !!follow;
+  }, [me?.lat, me?.lng, me?.accuracy, me?.heading, follow, hi]);
+
   const path = JSON.stringify(lines);
   const bounds = JSON.stringify([pins.map((p) => [p.lat, p.lng]), fit]);
-  useEffect(draw, [path, hi]);
-  useEffect(frame, [bounds]);
+  useEffect(labels, [hi]);
+  useEffect(draw, [path]);
+  useEffect(() => {
+    frame();
+  }, [bounds]);
 
   return (
     <div className={"mapView " + (className ?? "")} data-map={state} aria-label={label} role={label ? "region" : undefined}>

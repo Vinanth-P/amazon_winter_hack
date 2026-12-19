@@ -151,12 +151,13 @@ export function Landing({
             <h1>Every donated blanket, accounted for.</h1>
             <p className="lede">
               Offer one blanket, choose a collection point and follow it to a
-              shelter. Volunteers can travel together. If a shelter’s needs
+              shelter or a street stop. Volunteers can travel together. If a shelter’s needs
               change along the way, the carrier can find another stop without
               losing track of a single item.
             </p>
             <div className="heroActions">
               <a className="primary link" href="?give"><HandHeart/>Offer a donation</a>
+              <a className="secondary" href="?report"><MapPin /> Report people in the cold</a>
               <button className="secondary" type="button" onClick={() => setOpen(true)}>
                 Sign in to the live board <ArrowRight />
               </button>

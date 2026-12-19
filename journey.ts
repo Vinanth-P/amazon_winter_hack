@@ -144,11 +144,10 @@ export function status(s: Board, b: Bundle) {
   if (moving.length) {
     const to = [
       ...new Set(
-        moving.flatMap((r) =>
-          Object.keys(r.alloc).map(
-            (n) => get(s.sites, get(s.needs, n).site).name,
-          ),
-        ),
+        moving.flatMap((r) => [
+          ...Object.keys(r.alloc).map((n) => get(s.sites, get(s.needs, n).site).name),
+          ...(r.streetQty ? ["Street spot"] : []),
+        ]),
       ),
     ];
     const loose = sum(moving.map(free)),

@@ -4,16 +4,27 @@ import {
   waitUntilTableExists,
 } from "@aws-sdk/client-dynamodb";
 import {
+  BatchGetCommand,
   DynamoDBDocumentClient,
   GetCommand,
   TransactWriteCommand,
+  type TransactWriteCommandInput,
   PutCommand,
   DeleteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { droppedAt, get, seed, sum, type Board, type Bundle, type People } from "./model";
-import { apply, expire, check } from "./engine";
+import {
+  droppedAt,
+  get,
+  seed,
+  sum,
+  type Board,
+  type Bundle,
+  type People,
+  type Report,
+} from "./model";
+import { apply, expire, check, newReport } from "./engine";
 import { family, findByCode, normalizeCode, trackingCode } from "./journey";
 import {
   admit,
@@ -69,6 +80,34 @@ function initialBoard(): Board {
     ? { ...s, bundles: [], runs: [], events: [], rev: 0 }
     : s;
 }
+/** Public inventory and receipts never expose a street location, report or stop identifier. */
+function publicBoard(s: Board, tracking = false): Board {
+  const hidden = new Set(s.sites.filter((p) => p.kind === "street").map((p) => p.id));
+  const needs = new Set(s.needs.filter((n) => hidden.has(n.site)).map((n) => n.id));
+  return {
+    ...s,
+    sites: s.sites.filter((p) => !hidden.has(p.id)),
+    needs: s.needs.filter((n) => !needs.has(n.id)),
+    events: s.events.filter((e) => !e.private).map((e) =>
+      named.includes(e.title) ? { ...e, detail: e.detail.replace(/^.*?(?= · |$)/, "A volunteer") } : e,
+    ),
+    runs: s.runs.map(({ team, ...r }) => {
+      r.who = tracking ? "" : "A volunteer";
+      r.alloc = { ...r.alloc };
+      for (const [id, q] of Object.entries(r.alloc)) {
+        if (!needs.has(id)) continue;
+        if (tracking) r.streetQty = (r.streetQty ?? 0) + q;
+        if (r.arrivedAtNeed === id) delete r.arrivedAtNeed;
+        delete r.alloc[id];
+      }
+      r.drops = r.drops.map((d) => d.street
+        ? { name: tracking ? "Street spot" : "Delivered", q: d.q, time: d.time }
+        : d);
+      if (!tracking) delete r.log;
+      return r;
+    }),
+  };
+}
 export function familySlice(
   s: Board,
   target: Bundle | ReturnType<typeof family>,
@@ -81,15 +120,15 @@ export function familySlice(
       needs.some((n) => n.site === site.id) ||
       runs.some((r) => r.drops.some((d) => droppedAt(d, site))),
   );
-  return {
+  return publicBoard({
     points,
     sites,
     needs,
     bundles: members,
-    runs: runs.map(({ team, ...r }) => ({ ...r, who: "" })),
+    runs,
     events: [],
     rev: s.rev,
-  };
+  }, true);
 }
 export function archive(s: Board, time: number, afterMin = 120) {
   const afterMs = afterMin * 60000;
@@ -146,12 +185,14 @@ export function archive(s: Board, time: number, afterMin = 120) {
   s.runs = s.runs.filter((r) => !dropRuns.has(r.id));
   return rows;
 }
+const gone = "This report was already verified, dismissed or has expired.";
 export async function dispatch(
   path: string,
   x: any = {},
   crew: readonly string[] = [],
 ) {
   const board = path === "/board";
+  const reportId = path.startsWith("/reports/") ? path.split("/")[2] : undefined;
   if (!board)
     check(
       typeof x.op === "string" && /^[a-z0-9-]{8,64}$/i.test(x.op),
@@ -163,7 +204,10 @@ export async function dispatch(
       .digest("hex");
   let position: Point | undefined;
   for (let i = 0; i < 30; i++) {
-    let snapshot = await read("board");
+    const [snapshot, pending] = await Promise.all([
+      read("board"),
+      reportId ? read("report#" + reportId) : undefined,
+    ]);
     if (!snapshot) {
       try {
         await db.send(
@@ -194,6 +238,9 @@ export async function dispatch(
       if (path === "/reset") {
         check(local && process.env.SEED !== "empty" && x.role === "Coordinator");
         s = seed();
+      } else if (reportId) {
+        check(pending?.data && pending.data.until > time, gone);
+        apply(s, path, { ...x, report: pending!.data }, time, crew);
       } else if (path === "/places") {
         check(x.role === "Coordinator", "Switch to Coordinator");
         position ??= await storedPosition(x.placeId);
@@ -249,19 +296,155 @@ export async function dispatch(
                 ConditionExpression: "attribute_not_exists(pk)",
               },
             },
+            ...(cleanup
+              ? []
+              : path === "/reset"
+                ? [{ Put: { TableName, Item: { pk: "reports", v: time, open: {} } } }]
+                : reportId ? close(reportId, time) : []),
             ...archived.map((Item) => ({ Put: { TableName, Item } })),
           ],
         }),
       );
-      console.log("DynamoDB transaction", s.rev, result.event.title);
+      console.log("DynamoDB transaction", s.rev, result.event?.title);
       if (cleanup) continue;
       return result;
     } catch (e: any) {
       if (e.name !== "TransactionCanceledException") throw e;
+      if (!cleanup && reportId && e.CancellationReasons?.[2]?.Code === "ConditionalCheckFailed"
+          && e.CancellationReasons?.[1]?.Code !== "ConditionalCheckFailed")
+        throw Error(gone);
       await new Promise((r) => setTimeout(r, 10 + Math.random() * 60));
     }
   }
   throw Error("Busy. Retry shortly.");
+}
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+// The report, its place in the open list and its hourly quota commit together.
+async function report(x: any, ip: string) {
+  check(typeof x.op === "string" && uuid.test(x.op), "Invalid report code");
+  const r = newReport(x, x.op, Date.now());
+  const signature = createHash("sha256")
+    .update(JSON.stringify([r.lat, r.lng, r.people, r.items, r.note]))
+    .digest("hex");
+  const pk = "report#" + r.id;
+  const hash = createHash("sha256").update(ip).digest("hex").slice(0, 16);
+  for (let i = 0; i < 30; i++) {
+    const [row, old] = await Promise.all([read("reports"), read(pk)]);
+    const time = Date.now(), hour = Math.floor(time / 3600000);
+    if (old) {
+      check(old.signature === signature, "Operation ID already used");
+      check(old.expiresAt * 1000 > time, gone);
+      return { id: r.id, until: old.expiresAt * 1000 };
+    }
+    check(r.until > time, gone);
+    const v: number = row?.v ?? 0,
+      open = Object.fromEntries(
+        Object.entries<number>(row?.open ?? {}).filter(([, until]) => until > time),
+      );
+    if (open[r.id]) continue;
+    check(
+      Object.keys(open).length < 40,
+      "40 street reports are already open. Volunteers are working through them, so please try again later.",
+    );
+    try {
+      await db.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Put: {
+                TableName,
+                Item: { pk, signature, data: r, expiresAt: r.until / 1000 },
+                ConditionExpression: "attribute_not_exists(pk)",
+              },
+            },
+            {
+              Update: {
+                TableName,
+                Key: { pk: "rate#" + hash + "#" + hour },
+                UpdateExpression: "SET expiresAt = :exp ADD n :one",
+                ConditionExpression: "attribute_not_exists(n) OR n < :max",
+                ExpressionAttributeValues: { ":one": 1, ":max": 3, ":exp": (hour + 2) * 3600 },
+              },
+            },
+            {
+              Put: {
+                TableName,
+                Item: { pk: "reports", v: v + 1, open: { ...open, [r.id]: r.until } },
+                ...(row
+                  ? {
+                      ConditionExpression: "#v = :v",
+                      ExpressionAttributeNames: { "#v": "v" },
+                      ExpressionAttributeValues: { ":v": v },
+                    }
+                  : { ConditionExpression: "attribute_not_exists(pk)" }),
+              },
+            },
+          ],
+        }),
+      );
+      return { id: r.id, until: r.until };
+    } catch (e: any) {
+      if (e.name !== "TransactionCanceledException") throw e;
+      if (e.CancellationReasons?.[1]?.Code === "ConditionalCheckFailed" &&
+          e.CancellationReasons?.[0]?.Code !== "ConditionalCheckFailed") {
+        const next = new Date((hour + 1) * 3600000).toLocaleTimeString("en-IN", {
+          hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata",
+        });
+        throw Error("Reports from this connection are limited to 3 an hour. You can send another after " + next + " IST.");
+      }
+      await new Promise((ok) => setTimeout(ok, 10 + Math.random() * 60));
+    }
+  }
+  throw Error("Busy. Retry shortly.");
+}
+// Erase the location on close. Keep the submission receipt until its original expiry.
+const close = (
+  id: string,
+  now: number,
+  dismissOp?: string,
+): NonNullable<TransactWriteCommandInput["TransactItems"]> => [
+  {
+    Update: {
+      TableName,
+      Key: { pk: "reports" },
+      UpdateExpression: "REMOVE #o.#id ADD v :one",
+      ConditionExpression: "#o.#id > :now",
+      ExpressionAttributeNames: { "#o": "open", "#id": id },
+      ExpressionAttributeValues: { ":one": 1, ":now": now },
+    },
+  },
+  {
+    Update: {
+      TableName,
+      Key: { pk: "report#" + id },
+      ConditionExpression: "attribute_exists(#d)",
+      UpdateExpression: dismissOp ? "SET dismissed = :op REMOVE #d" : "REMOVE #d",
+      ExpressionAttributeNames: { "#d": "data" },
+      ...(dismissOp && { ExpressionAttributeValues: { ":op": dismissOp } }),
+    },
+  },
+];
+/** The open reports, oldest first, or `same` when version `v` is current. */
+async function openReports(v?: string) {
+  const row = await read("reports"),
+    version: number = row?.v ?? 0,
+    time = Date.now();
+  const open = Object.entries<number>(row?.open ?? {});
+  let keys = open
+    .filter(([, until]) => until > time)
+    .map(([id]) => ({ pk: "report#" + id }));
+  if (v === String(version) && keys.length === open.length) return { v: version, same: true };
+  const found: Report[] = [];
+  for (let i = 0; keys.length && i < 5; i++) {
+    const out = await db.send(
+      new BatchGetCommand({ RequestItems: { [TableName]: { Keys: keys, ConsistentRead: true } } }),
+    );
+    for (const row of out.Responses?.[TableName] ?? [])
+      if (row.data?.until > Date.now()) found.push(row.data);
+    keys = (out.UnprocessedKeys?.[TableName]?.Keys ?? []) as typeof keys;
+  }
+  check(!keys.length, "Busy. Retry shortly.");
+  return { v: version, reports: found.sort((a, b) => a.time - b.time) };
 }
 let cache: { data: People; v: number; at: number } | undefined;
 /**
@@ -320,9 +503,9 @@ export async function updatePeople(change: (p: People) => People | null, boardRe
  * come from a list up to 30 s old. Anyone else is read fresh, so an approval
  * counts on their next request.
  */
-async function signedIn(headers?: Record<string, string | undefined>) {
+async function signedIn(headers?: Record<string, string | undefined>, fresh = false) {
   const c = await authenticate(headers);
-  const known = cache && Date.now() - cache.at < 30000 ? cache : undefined;
+  const known = !fresh && cache && Date.now() - cache.at < 30000 ? cache : undefined;
   const people =
     known?.data[c.sub]?.status === "approved"
       ? known
@@ -341,15 +524,11 @@ const named = ["Pickup claimed", "Claim released", "Claim expired", "On the way"
 function boardFor(s: Board, me?: Identity, names: string[] = []) {
   if (me?.role === "Coordinator") return { ...s, crew: names };
   const { offers, ...board } = s;
-  const anonymous = "A volunteer";
+  if (!me) return publicBoard(board);
   return {
     ...board,
-    ...(me && { crew: names }),
-    events: me ? s.events : s.events.map((e) =>
-      named.includes(e.title) ? { ...e, detail: e.detail.replace(/^.*?(?= · |$)/, anonymous) } : e,
-    ),
+    crew: names,
     runs: s.runs.map(({ team, ...r }) => {
-      if (!me) return { ...r, who: anonymous };
       if (
         me.role === "Volunteer" &&
         team &&
@@ -445,13 +624,14 @@ export async function handler(event: any) {
           path === "/me" ||
           path === "/people" ||
           path === "/route" ||
+          path === "/reports" ||
           /^\/places\/(suggest|reverse)$/.test(path) ||
           /^\/(offers|beacons)\/[\w-]+$/.test(path) ||
           (/^\/track\/[^/]*$/.test(path) && path.length <= 80)
         : method === "PATCH"
           ? /^\/requests\/[\w-]+$/.test(path)
           : method === "POST" &&
-            /^\/(reset|people\/[\w-]+|places(\/[\w-]+\/(edit|retire))?|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|team))$/.test(
+            /^\/(reset|people\/[\w-]+|places(\/[\w-]+\/(edit|retire))?|donations|requests|offers|offers\/[\w-]+\/(accept|decline|cancel|receive)|reports|reports\/[\w-]+\/(verify|dismiss)|beacons\/[\w-]+|bundles\/[\w-]+\/claim|runs\/[\w-]+\/(pickup|release|arrive|leave|deliver|reroute|return|nobody|team))$/.test(
               path,
             ),
       "Invalid route",
@@ -477,7 +657,7 @@ export async function handler(event: any) {
       const { data, v } = await updatePeople((p) => {
         if (method === "GET") return null;
         const target = path.slice(8),
-          sites = board?.sites.filter((s) => !s.retired).map((s) => s.id) ?? [],
+          sites = board?.sites.filter((s) => !s.retired && s.kind !== "street").map((s) => s.id) ?? [],
           next = review(p, sub, target, x, sites);
         if (board && p[target].role === "Volunteer") {
           const { name, status } = p[target];
@@ -537,6 +717,31 @@ export async function handler(event: any) {
       lead(me);
       return ok(await dispatch(path, { ...x, ...identity(me) }));
     }
+    if (path.startsWith("/reports")) {
+      if (path === "/reports" && method === "POST") {
+        const peer = event.requestContext?.http?.sourceIp || event.requestContext?.identity?.sourceIp;
+        return ok(await report(x, peer || "unknown"));
+      }
+      const { me, people } = await signedIn(event.headers, true);
+      admit(me);
+      if (method === "GET") return ok(await openReports(query.v));
+      const id = path.split("/")[2];
+      check(uuid.test(id), gone);
+      if (path.endsWith("/dismiss")) {
+        lead(me);
+        check(typeof x.op === "string" && uuid.test(x.op), "Missing operation ID");
+        try {
+          await db.send(new TransactWriteCommand({ TransactItems: close(id, Date.now(), x.op) }));
+        } catch (e: any) {
+          if (e.name !== "TransactionCanceledException") throw e;
+          const old = await read("report#" + id);
+          if (old?.data) throw Error("Busy. Retry shortly.");
+          check(old?.dismissed === x.op, gone);
+        }
+        return ok({ event: { title: "Report dismissed", detail: "Removed from the map" } });
+      }
+      return ok(await dispatch(path, { op: x.op, at: x.at, ...identity(me) }, crew(people.data)));
+    }
     if (path.startsWith("/beacons/")) {
       const id = path.split("/")[2];
       return ok(
@@ -573,13 +778,14 @@ export async function handler(event: any) {
       );
     }
     if (method === "GET") {
-      const reader = bearer(event.headers)
-        ? await signedIn(event.headers)
-        : undefined;
       const s: Board = await dispatch("/board");
+      const reader = bearer(event.headers)
+        ? await signedIn(event.headers, s.sites.some((p) => p.kind === "street"))
+        : undefined;
       if (path === "/board")
         return ok(
-          query.rev !== undefined && String(query.rev) === String(s.rev)
+          query.rev !== undefined && String(query.rev) === String(s.rev) &&
+            (!reader || reader.me.status === "approved")
             ? { rev: s.rev, same: true }
             : reader?.me.status === "approved"
               ? boardFor(s, identity(reader.me), crew(reader.people.data))
@@ -588,13 +794,7 @@ export async function handler(event: any) {
       return ok(get(s.offers ?? [], path.split("/")[2]));
     }
     if (path === "/offers" || path.endsWith("/cancel")) {
-      check(
-        typeof x.op === "string" &&
-          /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
-            x.op,
-          ),
-        "Invalid offer code",
-      );
+      check(typeof x.op === "string" && uuid.test(x.op), "Invalid offer code");
       x.who = "Donor";
       x.role = "Donor";
     } else {

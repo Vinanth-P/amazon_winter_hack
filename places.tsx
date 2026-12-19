@@ -31,7 +31,7 @@ type Props = {
   save: (path: string, data: Record<string, string>, fail: (message: string) => void) => Promise<boolean | void>;
 };
 
-function Address({ choose }: { choose: (place: Suggestion) => void }) {
+export function Address({ choose, prefix = "place" }: { choose: (place: Suggestion) => void; prefix?: string }) {
   const [query, search] = useState("");
   const [results, show] = useState<Suggestion[]>([]);
   const [status, tell] = useState("");
@@ -67,7 +67,7 @@ function Address({ choose }: { choose: (place: Suggestion) => void }) {
     <div>
       <label>
         Search address
-        <input type="search" autoComplete="off" maxLength={80} placeholder="Street, landmark or postcode"
+        <input type="search" data-testid={prefix + "-address"} autoComplete="off" maxLength={80} placeholder="Street, landmark or postcode"
           value={query} onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -84,7 +84,7 @@ function Address({ choose }: { choose: (place: Suggestion) => void }) {
       {results.length > 0 && (
         <div className="placeResults" role="group" aria-label="Address matches">
           {results.map((p) => (
-            <button key={p.placeId} type="button" onClick={() => choose(p)}>
+            <button key={p.placeId} type="button" data-testid={prefix + "-suggestion"} onClick={() => choose(p)}>
               <MapPin />
               <span>{p.title}{p.address !== p.title && <small>{p.address}</small>}</span>
             </button>

@@ -87,21 +87,17 @@ async function login(p, role, name) {
     await a.locator(".tripSteps").getByText("Yamuna Night Shelter", { exact: true }).waitFor();
     await a.locator(".tripSteps").getByText("Paharganj Shelter", { exact: true }).waitFor();
     await c.getByLabel("Map filter").selectOption("r2");
-    await c.getByText(/Riya · .*km · ~\d+ min · live traffic/).waitFor();
+    await c.getByText(/Riya · .*km · ~\d+ min · (live traffic|demo route)/i).waitFor();
     await c.getByLabel("Map filter").selectOption("All");
-    await btn(a, "Plan road route").click();
-    await a.getByText(/Fastest order.*live traffic/).waitFor();
-    await a
-      .getByText("about " + minutes(recorded[2]) + " min by car", { exact: false })
-      .waitFor();
-    await a
-      .locator(".streetMap")
-      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const chip = a.locator(".mapDistance .routeText b");
+    await chip.waitFor();
+    if (!live) assert.match(await chip.innerText(), new RegExp("~" + minutes(recorded[2]) + " min"));
+    await a.locator(".rideTiles[data-map=ready]").waitFor();
     await dwell(900);
     await shot(a, "two-roads");
     console.log(
-      "PASS dashboard route and optimized two-stop Amazon route",
-      await a.getByText(/min by car/).textContent(),
+      "PASS dashboard route and two-stop map",
+      await chip.textContent(),
     );
     await btn(a, "Release claim").click();
     await btn(a, "Confirm release").click();
@@ -202,21 +198,20 @@ async function login(p, role, name) {
       "tel:2025550142",
     );
     await m.getByText("Call a teammate").click();
+    await a.route("**/api/route?**", (r) => r.abort());
     await btn(a, "Confirm pickup").click();
-    await btn(m, "Plan road route").waitFor();
     await mark(a, 2);
     await mark(m, 2);
     await m.getByText("In transit", { exact: true }).first().waitFor();
     if (live) {
-      await btn(m, "Plan road route").click();
-      await m.getByText(/min by car/).waitFor();
-      await m.locator(".streetMap [data-map=ready]").waitFor();
+      await m.locator(".routeText b").waitFor();
+      await m.locator(".rideTiles[data-map=ready]").waitFor();
       await m
-        .locator(".streetMap")
+        .locator(".rideTiles")
         .evaluate((el) => el.scrollIntoView({ block: "center" }));
       console.log(
         "PASS live Amazon route and street tiles",
-        await m.getByText(/min by car/).textContent(),
+        await m.locator(".routeText b").textContent(),
       );
       await dwell(1700);
       await shot(m, "roads");
@@ -229,17 +224,16 @@ async function login(p, role, name) {
     await dwell(4300);
     await mark(a, 4);
     await mark(m, 4);
-    await a.route("**/api/route?**", (r) => r.abort());
-    await btn(a, "Plan road route").click();
-    await a.getByText("Road route unavailable. Open Google Maps for directions.").waitFor();
+    await a.locator(".mapDistance").getByText(/Road route unavailable/).waitFor();
     assert(
       (
-        await a.getByRole("link", { name: "Google Maps", exact: true }).getAttribute("href")
+        await a.getByRole("link", { name: "Navigate in Google Maps", exact: true }).getAttribute("href")
       ).includes("destination="),
     );
     console.log(
       "PASS run invitation, partner acceptance, chat, dial link, sole carrier controls and unavailable router fallback",
     );
+    await btn(a, "Start GPS").click();
     await btn(a, "Share live location").click();
     const link = await a.getByLabel("Private location link").inputValue();
     const follower = await tab();
@@ -247,6 +241,7 @@ async function login(p, role, name) {
     await follower.getByText("28.65112, 77.19034").waitFor();
     await btn(follower, "Show on street map").click();
     await follower.locator(".streetPin").waitFor();
+    await delay(4000);
     await a
       .context()
       .setGeolocation({

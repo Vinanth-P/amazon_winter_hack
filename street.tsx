@@ -1,7 +1,5 @@
-import { lazy, Suspense, useState } from "react";
-import { ArrowUpRight, Route } from "lucide-react";
-import { type Board, type Run, type Place } from "./model";
-import { directions, roadPlan, routeStops, travel } from "./roads";
+import { lazy, Suspense } from "react";
+import type { Place } from "./model";
 import type { Props } from "./map-view";
 
 type Maps = { VITE_LOCATION_KEY?: string; VITE_LOCATION_REGION?: string };
@@ -172,91 +170,6 @@ export function MiniMap({
         fit={path}
         pad={28}
       />
-    </div>
-  );
-}
-
-export function RoadPlan({ s, r }: { s: Board; r: Run }) {
-  const { hub, start, stops } = routeStops(s, r);
-  const [plan, show] = useState<Awaited<ReturnType<typeof roadPlan>>>(),
-    [loading, set] = useState(false),
-    [issue, fail] = useState(false);
-  if (!stops.length)
-    return (
-      <a
-        className="textLink"
-        target="_blank"
-        rel="noreferrer"
-        href={directions([hub])}
-      >
-        Directions back to {hub.name} ↗
-      </a>
-    );
-  const next = plan?.sorted ?? stops;
-  async function planTrip() {
-    set(true);
-    fail(false);
-    try {
-      show(await roadPlan(start, stops));
-    } catch {
-      fail(true);
-    } finally {
-      set(false);
-    }
-  }
-  return (
-    <div className="tripTools">
-      <div className="tripLinks">
-        {!plan && (
-          <button className="secondary" disabled={loading} onClick={planTrip}>
-            <Route />
-            {loading ? "Finding roads…" : "Plan road route"}
-          </button>
-        )}
-        <a
-          className="textLink"
-          target="_blank"
-          rel="noreferrer"
-          href={directions(next, start)}
-        >
-          Google Maps <ArrowUpRight />
-        </a>
-      </div>
-      {!plan && (
-        <small>
-          {issue
-            ? "Road route unavailable. Open Google Maps for directions."
-            : "Preview from " + start.name + " using public stops only."}
-        </small>
-      )}
-      {plan && (
-        <>
-          <b>
-            {plan.km} km · about {plan.minutes} min by {travel()}
-          </b>
-          <MiniMap points={[start, ...next]} path={plan.path} />
-          <div className="legList">
-            <p>A · {start.name}</p>
-            {next.map((p, i) => (
-              <p key={p.id}>
-                {i + 1} · {p.name} <span>{plan.legs[i]} min</span>
-              </p>
-            ))}
-          </div>
-          <small>
-            {stops.length > 1 ? "Fastest order for these stops. " : ""}Amazon
-            Location · live traffic. Excludes handoff time.
-          </small>
-          <a
-            className="textLink"
-            target="_blank"
-            rel="noreferrer"
-            href={directions([next[0]])}
-          >
-            Navigate to next stop from my location ↗
-          </a>
-        </>
-      )}
     </div>
   );
 }

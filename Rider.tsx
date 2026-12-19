@@ -92,7 +92,7 @@ export function RiderEmpty({paused, hi, setup, resume}: {paused:boolean; hi:bool
     <h2>{paused ? (hi ? "नए पिकअप रुके हैं" : "Pickups paused") : (hi ? "अभी कोई पिकअप नहीं" : "No pickups right now")}</h2>
     <p>{paused ? hi ? "आपकी जारी यात्राएँ जारी रहेंगी।" : "You can still finish your active deliveries."
       : setup ? hi ? "समन्वयक संग्रह केंद्र और आश्रय जोड़ रहे हैं। दान और माँग मिलते ही पिकअप यहाँ दिखेंगे।" : "Your coordinator is setting up collection points and shelters. Pickups will appear here when donations match requests."
-      : hi ? "दान और माँग मिलते ही पिकअप यहाँ दिखेंगे।" : "Pickups will appear here when donations match shelter requests."}</p>
+      : hi ? "दान और माँग मिलते ही पिकअप यहाँ दिखेंगे।" : "Pickups will appear here when donations match requests."}</p>
     {paused && <button className="primary" onClick={resume}><Check />{hi ? "पिकअप फिर शुरू करें" : "Resume pickups"}</button>}
   </section>;
 }

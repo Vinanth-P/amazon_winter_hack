@@ -61,7 +61,27 @@ export type Place = {
   lng: number;
   hours?: string;
   retired?: boolean;
+} & (
+  | { kind?: undefined; until?: never; note?: never }
+  | { kind: "street"; until: number; note?: string }
+);
+/** Unverified reports live outside the board. */
+export type Report = {
+  id: string;
+  lat: number;
+  lng: number;
+  people: number;
+  items: string[];
+  note?: string;
+  time: number;
+  until: number;
 };
+/** 10:00 IST on the next morning after `t`. */
+export function nextMorning(t: number) {
+  const day = 86400000,
+    ten = (10 * 60 - 330) * 60000;
+  return (Math.floor((t - ten) / day) + 1) * day + ten;
+}
 export type Bundle = {
   id: string;
   point: string;
@@ -109,7 +129,9 @@ export type Run = {
   alloc: Record<string, number>;
   expires: number;
   v: number;
-  drops: { site?: string; name: string; q: number; time: number }[];
+  // Public tracking carries only the quantity bound for street stops.
+  streetQty?: number;
+  drops: { site?: string; street?: true; name: string; q: number; time: number }[];
   returned: number;
   log?: LogEntry[];
 };
@@ -135,7 +157,7 @@ export type Board = {
   bundles: Bundle[];
   needs: Need[];
   runs: Run[];
-  events: { title: string; detail: string; time: number; type: string }[];
+  events: { title: string; detail: string; time: number; type: string; private?: true }[];
   rev: number;
 };
 export const get = <T extends { id: string }>(a: T[], id: string) => {
@@ -146,8 +168,9 @@ export const get = <T extends { id: string }>(a: T[], id: string) => {
 export const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 export const incoming = (s: Board, n: string) =>
   sum(s.runs.map((r) => r.alloc[n] || 0));
-export const free = (r: Run) => r.left - sum(Object.values(r.alloc));
-export const dist = (a: Place, b: Place) =>
+export const free = (r: Run) => r.left - sum(Object.values(r.alloc)) - (r.streetQty ?? 0);
+type Spot = Pick<Place, "lat" | "lng">;
+export const dist = (a: Spot, b: Spot) =>
   Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 97.6);
 export function matches(s: Board, b: Bundle) {
   const point = get(s.points, b.point);

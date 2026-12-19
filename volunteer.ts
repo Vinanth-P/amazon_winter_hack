@@ -1,6 +1,22 @@
 // Only presentation changes language. API values, filter keys and account IDs stay stable.
 const messages = new Map(Object.entries({
   "Volunteer arrived": "स्वयंसेवक पहुँच गए", "Arrival cancelled": "आगमन रद्द हुआ",
+  "Street reports": "सड़क पर मदद की रिपोर्ट", "Loading reports…": "रिपोर्ट लोड हो रही हैं…",
+  "Street spot": "सड़क पर पड़ाव", "Directions": "रास्ता देखें",
+  "Street report verified": "रिपोर्ट की पुष्टि हुई", "Street report closed": "रिपोर्ट बंद हुई",
+  "Report dismissed": "रिपोर्ट हटा दी गई", "Removed from the map": "नक्शे से हटा दिया गया",
+  "Nobody at the street spot": "पड़ाव पर कोई नहीं मिला",
+  "Finding your position…": "आपकी जगह खोज रहे हैं…", "I’m here · Verify": "मैं यहाँ हूँ · पुष्टि करें",
+  "Share your position once to verify within 200 m of this spot.": "पुष्टि के लिए इस जगह से 200 मीटर के अंदर अपनी लोकेशन एक बार साझा करें।",
+  "Turn on location to verify from the spot.": "यहाँ से पुष्टि करने के लिए लोकेशन चालू करें।",
+  "Go within 200 m of the report to verify it.": "पुष्टि के लिए बताई गई जगह से 200 मीटर के अंदर जाएँ।",
+  "No reports left to verify.": "जाँच के लिए कोई रिपोर्ट बाकी नहीं है।",
+  "Street reports unavailable. Try again.": "रिपोर्ट नहीं मिलीं। फिर कोशिश करें।",
+  "40 street stops are active. Finish a stop before verifying another report.": "अभी 40 पड़ाव सक्रिय हैं। अगली रिपोर्ट की पुष्टि से पहले एक पड़ाव पर डिलीवरी पूरी करें।",
+  "This report has expired.": "इस रिपोर्ट की समय सीमा पूरी हो गई है।",
+  "This report was already verified, dismissed or has expired.": "इस रिपोर्ट की पुष्टि हो गई है, इसे हटा दिया गया है या इसकी समय सीमा पूरी हो गई है।",
+  "Delivery requests": "सामान की माँग", "Requests by stop": "पड़ाव के अनुसार माँग",
+  "Search pickup or stop": "संग्रह केंद्र या पड़ाव खोजें", "Search stop or item": "पड़ाव या सामान खोजें",
   "Pickups": "पिकअप", "Inventory": "स्टॉक", "My runs": "मेरी यात्राएँ",
   "Shelters": "आश्रय", "Activity": "गतिविधि", "Workspace": "कार्यस्थल",
   "New Delhi, India": "नई दिल्ली, भारत", "Winter relief network": "शीतकालीन राहत नेटवर्क",
@@ -53,15 +69,18 @@ const messages = new Map(Object.entries({
   "Mandir Marg Home": "मंदिर मार्ग आश्रय", "Nizamuddin Shelter": "निज़ामुद्दीन आश्रय",
   "Gole Market Home": "गोल मार्केट आश्रय", "Karol Bagh Hub": "करोल बाग केंद्र",
   "Lodhi Road Centre": "लोधी रोड केंद्र", "Rajendra Place": "राजेंद्र प्लेस", "Daryaganj Hub": "दरियागंज केंद्र",
+  "Same stop": "एक ही पड़ाव", "Same pickup point": "एक ही संग्रह केंद्र", "On another run": "दूसरी यात्रा पर",
 }));
 
 export function hindi(text: string): string {
-  return messages.get(text) ?? text.replace(/^Jackets · /, "जैकेट · ");
+  return messages.get(text) ?? text.replace(/^Jackets · /, "जैकेट · ").replace(/^Street spot · /, "सड़क पर पड़ाव · ");
 }
 
 // Server activity details include names, quantities and optional jacket sizes.
 export function hindiEvent(text: string) {
   return text.split(" · ").map(part => hindi(part)
+    .replace(/^(\d+) (?:person|people)$/, "$1 लोग")
+    .replace(/^(\d+) back in stock at (.+)$/, (_, q, point) => hindi(point) + " पर " + q + " फिर उपलब्ध हैं")
     .replace(/\bblankets\b/gi, "कंबल")
     .replace(/\bjackets\b/gi, "जैकेट")
     .replace(/^(\d+) reassigned$/, "$1 के लिए नया आश्रय तय हुआ")

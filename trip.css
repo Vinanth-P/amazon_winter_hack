@@ -5,7 +5,12 @@
 .practiceRoute strong svg {flex:none;color:var(--accent)}
 .practiceRoute .tripNavigate,.tripMaps .tripNavigate {background:var(--selected);border-color:var(--accent)}
 .stopPreview button,.pickupMapLink {color:var(--accent);font-weight:600;min-height:44px;justify-content:center;width:100%}
-.tripMaps {display:grid;gap:4px}
+.tripMaps {display:grid;gap:6px}
+.tripMaps small {font-size:12px;color:var(--muted);text-align:center}
+.arrivedHere {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px 12px;padding:14px;border-radius:14px;background:color-mix(in srgb,var(--success) 14%,var(--surface))}
+.arrivedHere svg {color:var(--success)}
+.arrivedHere strong {font-size:18px;line-height:1.25}
+.arrivedHere .primary {grid-column:1 / -1}
 .stopPreview {min-width:0}
 .stopPreview .streetMap > div {height:200px}
 .sandbox .practiceNote {font-size:13px;margin-top:22px}

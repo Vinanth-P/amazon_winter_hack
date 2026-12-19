@@ -44,8 +44,7 @@
 }
 .fieldStack,
 .tripTools,
-.runChat,
-.legList {
+.runChat {
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -181,14 +180,6 @@
 }
 .tripLinks input {
   flex: 1;
-}
-.legList {
-  gap: 6px;
-}
-.legList span {
-  margin-left: auto;
-  white-space: nowrap;
-  color: var(--muted);
 }
 .runChat {
   gap: 6px;
