@@ -113,7 +113,7 @@ const routeSettings = {
   "GET /g/{group}/places/{proxy+}": { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 10 },
   "GET /g/{group}/route": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
 };
-const routeKeys = ["ANY /{proxy+}", ...Object.keys(routeSettings)];
+const routeKeys = ["POST /{proxy+}", "PATCH /{proxy+}", "GET /{proxy+}", ...Object.keys(routeSettings)];
 const variables = {
   TABLE: name,
   COGNITO_USER_POOL_ID: "ap-south-1_Test",
@@ -210,6 +210,7 @@ const writes = {
   },
   "apigatewayv2 create-integration": { IntegrationId: "int9" },
   "apigatewayv2 create-route": { RouteId: "r9" },
+  "apigatewayv2 update-route": {},
   "apigatewayv2 create-stage": {},
   "apigatewayv2 update-stage": {},
   "amplify create-app": {
@@ -705,7 +706,7 @@ assert.deepEqual(input(r, "lambda add-permission"), {
   SourceArn: `arn:aws:execute-api:ap-south-1:${account}:new1/*/*`,
 });
 console.log(
-  "PASS the API sends ANY /{proxy+}, GET /places/{proxy+} and GET /route to one integration, throttling 100/s, 2/s and 5/s",
+  "PASS GET, PATCH and POST reach one integration with route throttles and no catch-all OPTIONS",
 );
 
 assert.deepEqual(input(r, "amplify create-app").customRules, [
@@ -813,7 +814,7 @@ r = await deploy(
     "lambda get-function": { Configuration: { ...fnConfig, MemorySize: 256 } },
     "apigatewayv2 get-routes": {
       Items: [
-        { RouteId: "r0", RouteKey: routeKeys[0], Target: "integrations/int1" },
+        { RouteId: "r0", RouteKey: "ANY /{proxy+}", Target: "integrations/int1" },
       ],
     },
     "apigatewayv2 get-stage": {
@@ -845,7 +846,7 @@ assert.match(r.lines[3], /\(routes, stage\)/);
 assert.deepEqual(r.writes, [
   "lambda update-function-configuration",
   "lambda update-function-code",
-  ...routeKeys.slice(1).map(() => "apigatewayv2 create-route"),
+  ...routeKeys.map(k => k === "GET /{proxy+}" ? "apigatewayv2 update-route" : "apigatewayv2 create-route"),
   "apigatewayv2 update-stage",
   "amplify create-deployment",
   "amplify start-deployment",
@@ -856,8 +857,11 @@ assert.deepEqual(
   r.calls
     .filter((c) => op(c) === "apigatewayv2 create-route")
     .map((c) => c.input.RouteKey),
-  routeKeys.slice(1),
+  routeKeys.filter(k => k !== "GET /{proxy+}"),
 );
+assert.deepEqual(input(r, "apigatewayv2 update-route"), {
+  ApiId: "abc1", RouteId: "r0", RouteKey: "GET /{proxy+}", Target: "integrations/int1",
+});
 assert.deepEqual(
   input(r, "apigatewayv2 update-stage").RouteSettings,
   routeSettings,
@@ -910,7 +914,7 @@ rmSync(join(project, ".deploy.json"));
 r = await deploy(
   {
     ...empty,
-    "location create-key": [rejected, writes["location create-key"]],
+    "location create-key": [{ error: "AccessDeniedException" }, writes["location create-key"]],
   },
   ["--yes"],
 );

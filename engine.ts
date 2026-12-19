@@ -499,7 +499,13 @@ export function apply(
       }
       return;
     }
-    check(r.left && x.v === r.v, "Run changed. Review the latest allocation.");
+    // A reroute or another shelter's receipt advances the entire run. A shelter
+    // can still confirm its unchanged count, once, before it has any drops here.
+    const unchangedStop = action === "deliver" && role === "Shelter"
+      && Number.isInteger(x.v) && x.v >= 2 && x.v < r.v
+      && b.state === "In transit" && x.expectedQty > 0 && x.expectedQty === r.alloc[x.need]
+      && get(s.needs, x.need).site === who && !r.drops.some(d => d.site === who);
+    check(r.left && (x.v === r.v || unchangedStop), "Run changed. Review the latest allocation.");
     if (action === "deliver" || action === "nobody")
       check(
         !r.arrivedAtNeed || r.arrivedAtNeed === x.need,

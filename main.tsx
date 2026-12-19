@@ -54,6 +54,7 @@ import { MapView, warmMap } from "./street";
 import { People, usePeople } from "./people";
 import { directions } from "./roads";
 import { demoBoard, Journey, usePositions, useReports } from "./parts";
+import { poll } from "./poll";
 import { isFresh, isStale } from "./positions";
 import { nextAction } from "./priority";
 import { trackingCode, quantityText } from "./journey";
@@ -315,7 +316,11 @@ function App({
     vol = role === roles[1],
     sh = role === roles[2];
   const { reports, reload, unavailable } = useReports(!!me && approved && (coord || vol), recheck);
-  const positions = usePositions(!practice && !!me && approved && (coord || sh));
+  // Mirror the API's position visibility. An empty feed would otherwise read
+  // the board and validate membership every two seconds even on idle nights.
+  const positions = usePositions(!practice && !!me && approved && ready && (coord || sh) &&
+    s.runs.some(r => r.left && get(s.bundles, r.b).state === "In transit" &&
+      (coord || Object.keys(r.alloc).some(id => get(s.needs, id).site === who))));
   const hi = vol && language === "hi";
   const notices = useNotifications({ me, board: ready && !practice ? s : null, members, positions, now: latest, hi });
   const t = (text: string) => hi ? hindi(text) : text;
@@ -382,7 +387,8 @@ function App({
   function endSession() {
     if (mounted.current) onSignOut(sessionEnded);
   }
-  async function refresh() {
+  const boardPoll = useRef<ReturnType<typeof poll> | undefined>(undefined);
+  async function refresh(): Promise<void | false> {
     try {
       const token = await idToken();
       if (!token) return endSession();
@@ -396,7 +402,7 @@ function App({
       if (resp.status === 401) return endSession();
       if (resp.status === 429 || resp.status === 503) {
         setConnection("throttled");
-        return;
+        return false;
       }
       if (!resp.ok) throw Error();
       const data: Board | { rev: number; same: true } = await resp.json();
@@ -414,19 +420,19 @@ function App({
       T(Date.now());
     } catch (error) {
       setConnection(error instanceof RenewalUnavailable ? "reconnecting" : "offline");
+      return false;
     }
   }
   useEffect(() => {
     mounted.current = true;
-    if (!practice) refresh();
-    const i = practice ? undefined : setInterval(refresh, 2000);
+    if (!practice) boardPoll.current = poll(refresh, approved ? 2000 : 10000);
     function close(e: KeyboardEvent) {
       if (e.key === "Escape") M("");
     }
     window.addEventListener("keydown", close);
     return () => {
       mounted.current = false;
-      clearInterval(i);
+      boardPoll.current?.stop();
       clearTimeout(timer.current);
       window.removeEventListener("keydown", close);
     };
@@ -510,7 +516,7 @@ function App({
       const report = path.startsWith("/reports/");
       if (report) reload();
       if (!path.endsWith("/team") && (!report || res.ok)) M("");
-      await refresh();
+      await boardPoll.current?.refresh();
       if (res.ok && (path === "/donations" || path.endsWith("/receive")))
         open("Donation receipt", body.op);
       return res.ok;
@@ -933,7 +939,7 @@ function App({
               ) : (
                 <button
                   className="primary"
-                  onClick={() => act("deliver", { need: id })}
+                  onClick={() => act("deliver", { need: id, expectedQty: q })}
                 >
                   Confirm receipt · {q}
                 </button>

@@ -4,7 +4,7 @@
   "scripts": {
     "start": "tsx scripts/start.ts",
     "start:email": "tsx scripts/start.ts --real-email",
-    "test": "tsx unit-test.ts && tsx test.ts && tsx deploy-test.ts",
+    "test": "tsx poll-test.ts && tsx unit-test.ts && tsx test.ts && tsx deploy-test.ts",
     "dev": "tsx dev.ts",
     "dev:local": "tsx scripts/dev-local.ts",
     "build": "tsc --noEmit && vite build && npm run bundle",

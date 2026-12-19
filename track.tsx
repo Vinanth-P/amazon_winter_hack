@@ -16,6 +16,7 @@ import { MapView } from "./street";
 import type { Line, Pin } from "./map-view";
 
 import { api, groupId, groupUrl } from "./scope";
+import { poll } from "./poll";
 
 export const trackingLink = (code: string) =>
   groupUrl(groupId, "track=" + code);
@@ -169,7 +170,7 @@ export function Tracker({ code }: { code: string }) {
     setBoard(undefined);
     setNotFound(false);
     setThrottled(false);
-    const load = async () => {
+    const load = async (): Promise<void | false> => {
       try {
         const qs = new URLSearchParams();
         if (lastRev.current !== undefined) qs.set("rev", String(lastRev.current));
@@ -191,7 +192,7 @@ export function Tracker({ code }: { code: string }) {
         if (r.status === 429 || r.status === 503) {
           setThrottled(true);
           setBoard((old) => old ?? null);
-          return;
+          return false;
         }
         if (!r.ok) throw Error();
         const b: Board | { rev: number; same: true } = await r.json();
@@ -208,13 +209,13 @@ export function Tracker({ code }: { code: string }) {
         if (!live) return;
         setThrottled(false);
         setBoard((old) => old ?? null);
+        return false;
       }
     };
-    load();
-    const timer = setInterval(load, 3000);
+    const timer = poll(load, 3000);
     return () => {
       live = false;
-      clearInterval(timer);
+      timer.stop();
     };
   }, [code]);
   const bundle = board ? findByCode(board, code) : undefined;

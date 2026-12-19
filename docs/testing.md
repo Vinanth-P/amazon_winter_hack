@@ -1,5 +1,21 @@
 # First-time practice test
 
+## Two-phone check for the locked preview
+
+Use a clearly named test group and consenting testers. The preview password opens the website. Each tester then signs in with their own account. Keep passwords, codes and private links out of the results. Use fictional items and public meeting points. No real street reports are needed.
+
+1. On a laptop, the group owner sets up a collection point and a nearby shelter, then approves one volunteer and one shelter account. On phone A, the volunteer signs in. On phone B, shelter staff request one blanket. The owner records one test blanket.
+2. On phone A, claim and confirm pickup. Allow location, start GPS and enable voice. From a safe pedestrian area, have a second person observe the screen while the tester moves. The car and scooter routes are not walking directions. Check that the coordinator sees the position change and phone B shows an ETA.
+3. On phone A, tap repeat and listen for an audible instruction. Mute, repeat and re-enable voice. Switch away briefly and verify GPS sharing pauses. Return to the app and verify a fresh fix arrives. Record the device, operating system and browser.
+4. Phone B confirms receipt once. Verify one delivered item, zero in transit and no active tracking dot. Check the donor receipt without a staff login. Revoke any outstanding invitations.
+
+| Device and browser | Location and ETA | Voice and mute | Pause and resume | Receipt | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Volunteer | | | | | |
+| Shelter | | | | | |
+
+## Independent practice session
+
 One volunteer or classmate outside the team can do this on a laptop. The exercise needs no installation or backend. It works with a keyboard or pointer. Run a separate session for each participant. The app only records the elapsed time of practice actions in memory. It does not identify a participant, upload results or measure real deliveries.
 
 ## Preparation

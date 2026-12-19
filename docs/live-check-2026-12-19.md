@@ -19,8 +19,14 @@ The team tested the password-protected Mumbai deployment in Chrome using isolate
 - Amplify's preview password and Cognito both used the Authorization header on the same origin. The deployed app now contacts the API Gateway origin directly. Browser access is restricted to the Amplify origin, and the gateway's forwarded OPTIONS requests receive an empty 204 response.
 - The Lambda role lacked DynamoDB BatchGetItem. The missing read was added only for the application table. The coordinator then retrieved the original guest report without resubmission.
 
+## Follow-up checks
+
+The tester confirmed that one signup message initiated on the deployed website reached the Gmail inbox. The browser displayed the confirmation screen. We removed the unconfirmed test registration and verified its absence. We did not enter the code or test recovery by email.
+
+After the original walkthrough, the local suite exercised both receipt orders and concurrent confirmations against DynamoDB Local. An unchanged allocation can survive another stop's update, while changed counts and duplicate confirmations are rejected. The browser also staggers reads, backs off on failure and skips position polling when no relevant trip is in transit.
+
 ## Remaining risks and repeat checks
 
 - With multiple active browsers, some board, people and position requests returned 503. In a ten-minute sample CloudWatch recorded ten throttles and a concurrency peak of ten, the account limit. Polling recovered. One receipt request returned 409 during rerouting and succeeded on retry. Recheck with staggered polling and real devices before a larger pilot.
-- Repeat self-service email verification, GPS while walking, spoken directions, and browser notifications with consenting participants on physical phones. This walkthrough did not test email delivery or physical device behavior.
+- Complete account verification, GPS, spoken directions and browser notification checks on physical phones. See the [two-phone checklist](testing.md).
 - Keep credentials and personal information out of recordings. Use an isolated demonstration group and show the actual AWS services, competing claims and final inventory.

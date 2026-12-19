@@ -84,7 +84,7 @@ Open `dist/practice.html` directly. The standalone walkthrough needs neither sig
 
 ## A one-blanket walkthrough
 
-1. Open **Offer a donation**. A guest can offer one blanket or a sized jacket without an account. Choose a demo collection point manually, search an area by address, or run a one-time distance check on the device. Confirm that the items are usable and yours to give, then save the private link.
+1. Open **Donate blankets or jackets**. A guest can offer one blanket or a sized jacket without an account. Choose a demo collection point manually, search an area by address, or run a one-time distance check on the device. Confirm that the items are usable and yours to give, then save the private link.
 2. In another tab, sign in as **Ananya Singh**. The dashboard shows pending drop-offs. Accept or decline an offer. Acceptance reserves no stock, and the donor can cancel before receipt. Open offers expire at the end of the selected day in Delhi.
 3. At the hub, check the short code on the donor's screen and compare the physical items to the offer. Choose **Confirm drop-off** only for an exact, usable delivery. Both people now see a tracking receipt. A walk-in without an offer can use **Add donation** at the desk.
 4. In a third tab, sign in as **Aarav** and claim the single blanket. Expand **Going solo** to invite **Meera**. In another tab, Meera can join or decline. Paired volunteers and the coordinator share a run chat with the last 12 messages. Only Aarav can collect, reroute, or return the bundle. Calling opens the device dialer with a known number.
@@ -148,13 +148,13 @@ Follow these steps to run Blanket Run for a real volunteer group on your own AWS
 4. **Deploy to AWS.** Set `ALARM_EMAIL` for error alerts and apply the deployment:
 
 ```sh
-ALARM_EMAIL=you@example.org npm run deploy -- --yes
+ALARM_EMAIL=you@example.org npm run deploy -- --yes --lock
 ```
 
-Confirm the Amazon SNS email subscription so Lambda error alarms reach your inbox. Add `--budget` to create a $10 monthly AWS Budget alert, or `--lock` to add Amplify basic auth while testing.
+Confirm the Amazon SNS email subscription to receive Lambda error alerts. The command above password-protects the website. Add `--budget` for the optional $10 monthly AWS Budget alert.
 5. **Set up your first places.** Create your group as above and use **Places** to manage collection points and shelters.
 6. **Approve your team.** Volunteers and shelter staff sign up with their email and a 6-digit code. Open **People** to approve each person as a volunteer or shelter staff member, promote co-leads, or suspend access.
-7. **Estimate monthly AWS cost.** Under 2-second polling, [docs/aws.md](docs/aws.md) estimates about $11 per month without map tiles for a busy group (30 screens, 4 hours a night, 30 nights) or about $2 per month for a smaller group (10 screens, 3 hours, 20 nights). Amazon Location map tiles, routes, and place lookups are billed per request and protected by a 5-minute Lambda cache plus HTTP API throttles (2 requests/s for places, 5 requests/s for routes).
+7. **Estimate usage.** See the [illustrative workload](docs/aws.md#rough-monthly-cost). Include actual Amazon Location usage and browser preflight requests when forecasting costs.
 
 ## How sign-in works
 
@@ -182,7 +182,7 @@ flowchart LR
     F[Amplify Hosting] -. hosts .-> U
 ```
 
-Signed-in screens poll `GET /api/board?rev=<N>` every 2 seconds. Unchanged revisions return a compact response, and JSON payloads over 1 KB are gzip-compressed when the client supports gzip. Each ledger write carries a client UUID and runs inside a DynamoDB `TransactWriteItems` call that updates the versioned board and writes an operation receipt (with a 7-day TTL) together. Retries with the same operation ID return the original result, while conflicting revisions reload and revalidate.
+Signed-in boards poll for new revisions. Group requests use `/g/<group>/board?rev=<N>` at the API Gateway origin on AWS, with `/api` as the local development prefix. Unchanged revisions return a compact response, and JSON payloads over 1 KB are gzip-compressed when the client supports gzip. Each ledger write carries a client UUID and runs inside a DynamoDB `TransactWriteItems` call that updates the versioned board and writes an operation receipt (with a 7-day TTL) together. Retries with the same operation ID return the original result, while conflicting revisions reload and revalidate.
 
 Active points, shelters, needs, bundles, runs, and the latest 60 events live in one versioned board item per group (`group#<id>#board`) so inventory stays exact. Group membership, invitations, ownership and scoped guest links keep relief groups independent. Separate DynamoDB items store archived donation journeys (`track#<code>`), active street reports (`report#<id>` with 10:00 IST expiry), server-authorized live positions (`pos#<runId>` with 10-minute TTL, deleted on run end), and revocable share tokens (`share#<token>` with 30-minute TTL).
 
@@ -218,7 +218,7 @@ Active points, shelters, needs, bundles, runs, and the latest 60 events live in 
 
 All automated suites run with blanked AWS credentials against DynamoDB Local, the local Cognito stand-in, and recorded Amazon Location fixtures.
 
-- `npm test` runs `unit-test.ts`, `test.ts`, and `deploy-test.ts` in an isolated DynamoDB Local table. It tests custody logs, journeys, archiving to `track#<code>`, `?rev=N` and gzip, Cognito ID tokens, 20-way claim concurrency, live positions, street reports, group creation and isolation, invitation expiry and revocation, ownership and role checks, notification transitions, and the offline `npm run deploy` plan and throttles.
+- `npm test` runs `poll-test.ts`, `unit-test.ts`, `test.ts`, and `deploy-test.ts` in an isolated DynamoDB Local table. It tests custody logs, journeys, archiving to `track#<code>`, `?rev=N` and gzip, Cognito ID tokens, 20-way claim concurrency, live positions, street reports, group creation and isolation, invitation expiry and revocation, ownership and role checks, notification transitions, and the offline `npm run deploy` plan and throttles.
 - `npx tsx place-test.ts` verifies Amazon Places search, `GetPlace` storage lookups, and empty-board setup.
 - `npm run build` runs TypeScript type-checking, Vite production bundling, and the Lambda bundle (`lambda/index.cjs`).
 - `npm run standalone` then `npm run test:practice` build and verify the offline `dist/practice.html` file with zero network requests.
@@ -249,6 +249,8 @@ sam local invoke Dispatch --region ap-south-1 --env-vars sam-env.json -e event.j
 
 This reads the development board on port 18141. The persistent `npm start` preview uses its own table on port 18145. A 200 response contains the serialized public board. For single-session local API testing, run `sam local start-api --region ap-south-1 --env-vars sam-env.json --port 3019 --warm-containers EAGER` and `npm run sam-ui` in another terminal on port 5179.
 
-## AWS preparation and pilot limits
+## AWS preview and pilot limits
 
-See [the local verification and AWS deployment guide](docs/aws.md). Cloud deployment is held locally awaiting operator approval. Shared demo accounts, fictional stops, simulated GPS fixes, and a single versioned active board make this a local demonstration until an NGO pilot runs on AWS.
+The password-protected Mumbai deployment uses individual Cognito accounts. In the [19 December live check](docs/live-check-2026-12-19.md), two volunteers claimed the same bundle and only one succeeded. A shelter reduced its request from ten blankets to four, and another shelter received the other six. Across three test runs, all 15 blankets reached their destinations.
+
+GPS was simulated. One receipt needed a retry and concurrent test sessions triggered Lambda throttling. Physical-device testing and an NGO pilot remain open. See the [AWS guide](docs/aws.md) for setup and monitoring.

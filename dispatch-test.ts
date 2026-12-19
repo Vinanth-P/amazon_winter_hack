@@ -6,6 +6,34 @@ import { free, get, people, pickupPlan, seed, serves, type PickupFilter } from "
 const volunteer = { role: "Volunteer", who: "Aarav" };
 {
   const s = seed();
+  apply(s, "/bundles/b0/claim", { ...volunteer, op: "live", need: "n0" }, Date.now(), people);
+  const run = get(s.runs, "live");
+  apply(s, "/runs/live/pickup", { ...volunteer, v: run.v });
+  const original = { role: "Shelter", who: "s0", need: "n0", v: run.v, expectedQty: 10 };
+  apply(s, "/requests/n0", { role: "Shelter", who: "s0", q: 4, v: get(s.needs, "n0").v });
+  const first = { ...original, v: run.v, expectedQty: 4 };
+  apply(s, "/runs/live/reroute", { ...volunteer, v: run.v, add: { n1: 6 } });
+  const second = { ...first, v: run.v, who: "s1", need: "n1", expectedQty: 6 };
+  for (const [a, b] of [[first, second], [second, first]]) {
+    const board = structuredClone(s);
+    const receive = (x: typeof first) => apply(board, "/runs/live/deliver", x);
+    assert.throws(() => receive(original), /Run changed/);
+    assert.throws(() => receive({ ...first, who: "s1" }));
+    assert.throws(() => receive({ ...first, v: run.v + 1 }));
+    assert.deepEqual(board, s);
+    receive(a);
+    const once = structuredClone(board);
+    assert.throws(() => receive(a));
+    assert.deepEqual(board, once);
+    receive(b);
+    const delivered = get(board.runs, "live");
+    assert.equal(delivered.left, 0);
+    assert.deepEqual(delivered.drops.map(d => d.q), [a.expectedQty, b.expectedQty]);
+  }
+  console.log("PASS both receipt orders survive a reroute while stale counts and duplicate receipts fail");
+}
+{
+  const s = seed();
   apply(s, "/bundles/b2/claim", { ...volunteer, op: "split", alloc: { n0: 10, n1: 6 } }, Date.now(), people);
   const run = get(s.runs, "split");
   apply(s, "/runs/split/pickup", { ...volunteer, v: run.v });

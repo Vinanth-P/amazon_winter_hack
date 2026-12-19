@@ -6,6 +6,7 @@ import { journey, trackingCode } from "./journey";
 import type { Board, Bundle, Report } from "./model";
 import type { Position } from "./positions";
 import { idToken } from "./session";
+import { poll } from "./poll";
 
 import { api, groupId, groupUrl } from "./scope";
 export const demoBoard = !groupId && !!import.meta.env.VITE_COGNITO_ENDPOINT && import.meta.env.VITE_EMPTY_BOARD !== "1";
@@ -48,7 +49,7 @@ export function useReports(enabled: boolean, recheck: () => void) {
     if (!enabled) return;
     let version: number | undefined;
     const controller = new AbortController();
-    async function load() {
+    async function load(): Promise<void | false> {
       try {
         const token = await idToken();
         if (!token || controller.signal.aborted) return;
@@ -72,13 +73,13 @@ export function useReports(enabled: boolean, recheck: () => void) {
         fail(false);
       } catch {
         if (!controller.signal.aborted) fail(true);
+        return false;
       }
     }
-    load();
-    const timer = setInterval(load, 10000);
+    const timer = poll(load, 10000, 1000);
     return () => {
       controller.abort();
-      clearInterval(timer);
+      timer.stop();
     };
   }, [enabled, revision, recheck]);
   const now = Date.now();
@@ -93,7 +94,7 @@ export function usePositions(enabled: boolean) {
       return;
     }
     const controller = new AbortController();
-    async function load() {
+    async function load(): Promise<void | false> {
       try {
         const token = await idToken();
         if (!token || controller.signal.aborted) return;
@@ -106,17 +107,16 @@ export function usePositions(enabled: boolean) {
           setList([]);
           return;
         }
-        if (!res.ok) return;
+        if (!res.ok) return false;
         const data: { positions?: Position[] } = await res.json();
         if (!controller.signal.aborted && Array.isArray(data.positions))
           setList(data.positions);
-      } catch {}
+      } catch { return false; }
     }
-    load();
-    const timer = setInterval(load, 2000);
+    const timer = poll(load, 2000, 400);
     return () => {
       controller.abort();
-      clearInterval(timer);
+      timer.stop();
     };
   }, [enabled]);
   return enabled ? list : [];

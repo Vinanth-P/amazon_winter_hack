@@ -103,9 +103,13 @@ await win(
 );
 await assert.rejects(post(path + "deliver", { need: "n0", v: 4 }, "s1"));
 const receipt = randomUUID();
-for (let i = 0; i < 2; i++)
-  await post(path + "deliver", { need: "n0", v: 4 }, "s0", receipt);
-await post(path + "deliver", { need: "n1", v: 5 }, "s1");
+// First shelter saw the cut before the reroute. Both press confirm together.
+const firstReceipt = () => post(path + "deliver", { need: "n0", v: 3, expectedQty: 4 }, "s0", receipt);
+const [result] = await Promise.all([
+  firstReceipt(),
+  post(path + "deliver", { need: "n1", v: 4, expectedQty: 6 }, "s1"),
+]);
+assert.deepEqual(await firstReceipt(), result);
 await assert.rejects(
   post(path + "deliver", { need: "n1", v: 5 }, "s1", receipt),
   /Operation ID already used/,

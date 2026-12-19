@@ -379,7 +379,9 @@ const limits: Record<string, ReturnType<typeof throttle>> = {
 };
 
 async function apiGateway() {
-  const keys = ["ANY /{proxy+}", ...Object.keys(limits)],
+  // Install writes first, then narrow the old ANY route to GET. This lets
+  // Gateway handle OPTIONS without a Lambda invocation for each new URL.
+  const keys = ["POST /{proxy+}", "PATCH /{proxy+}", "GET /{proxy+}", ...Object.keys(limits)],
     sid = name + "-api";
   const stage = {
     StageName: "$default",
@@ -458,11 +460,14 @@ async function apiGateway() {
       () => {
         const Target = "integrations/" + IntegrationId;
         for (const RouteKey of stale()) {
-          const r = routes.find((x) => x.RouteKey === RouteKey);
+          const r = routes.find((x) => x.RouteKey === RouteKey) ??
+            (RouteKey === "GET /{proxy+}" && routes.find((x) =>
+              x.RouteKey === "ANY /{proxy+}" && x.Target === Target));
           if (r)
             aws("apigatewayv2 update-route", {
               ApiId,
               RouteId: r.RouteId,
+              RouteKey,
               Target,
             });
           else aws("apigatewayv2 create-route", { ApiId, RouteKey, Target });
@@ -606,7 +611,7 @@ async function key(domain: string) {
     try {
       return aws(command, { KeyName, Restrictions: restrict(full), ...rest });
     } catch (e: any) {
-      if (!String(e.stderr).includes("(ValidationException)")) throw e;
+      if (!/\((ValidationException|AccessDeniedException)\)/.test(String(e.stderr))) throw e;
       console.log("retrying key with GetTile and GetStaticMap only");
       return aws(command, { KeyName, Restrictions: restrict(tiles), ...rest });
     }

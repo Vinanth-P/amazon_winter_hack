@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, House, ShieldCheck, UserCheck, UserX } from "lucide-react";
 import { type Member, type Place } from "./model";
 import { idToken } from "./session";
+import { poll } from "./poll";
 
 import { api, groupId } from "./scope";
 import { GroupAdmin } from "./groups";
@@ -17,7 +18,7 @@ export function usePeople(on: boolean, recheck: () => void) {
   useEffect(() => {
     if (!on) return;
     let live = true;
-    async function load() {
+    async function load(): Promise<void | false> {
       try {
         const token = await idToken();
         if (!token) return;
@@ -32,18 +33,17 @@ export function usePeople(on: boolean, recheck: () => void) {
           version.current = undefined;
           return recheck();
         }
-        if (!res.ok) return;
+        if (!res.ok) return false;
         const data: List | { v: number; same: true } = await res.json();
         if (!live || data.v < (version.current ?? 0)) return;
         version.current = data.v;
         if (!("same" in data)) setList(data.people);
-      } catch {}
+      } catch { return false; }
     }
-    load();
-    const timer = setInterval(load, 5000);
+    const timer = poll(load, 5000, 600);
     return () => {
       live = false;
-      clearInterval(timer);
+      timer.stop();
     };
   }, [on, recheck]);
   async function review(p: Member, x: Change): Promise<string> {
