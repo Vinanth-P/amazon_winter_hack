@@ -509,6 +509,9 @@ async function apiGateway() {
   return { url, cors: a?.CorsConfiguration };
 }
 
+// Preserve the Gen 3 origin only on deployments where it was already authorized.
+const publicSite = "https://blanketrun-india.amplify.app";
+
 async function app({ url: api, cors }: Awaited<ReturnType<typeof apiGateway>>) {
   const branchName = "main";
   const customRules = [
@@ -574,7 +577,7 @@ async function app({ url: api, cors }: Awaited<ReturnType<typeof apiGateway>>) {
     const site = "https://main." + domain;
     Object.assign(state, { appId, site });
     const CorsConfiguration = {
-      AllowOrigins: [site],
+      AllowOrigins: cors?.AllowOrigins?.includes(publicSite) ? [publicSite, site] : [site],
       AllowMethods: ["GET", "PATCH", "POST"],
       AllowHeaders: ["authorization", "content-type"],
       MaxAge: 300,
@@ -605,6 +608,7 @@ async function key(domain: string) {
       "https://main." + domain + "/*",
       "http://localhost:*",
       "http://127.0.0.1:*",
+      ...(k?.Restrictions?.AllowReferers?.includes(publicSite + "/*") ? [publicSite + "/*"] : []),
     ],
   });
   const write = (command: string, rest: object) => {

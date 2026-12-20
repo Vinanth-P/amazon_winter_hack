@@ -1,5 +1,7 @@
 # Blanket Run: Every donated blanket, accounted for
 
+[Open Blanket Run](https://blanketrun-india.amplify.app/) · [Try the practice run](https://blanketrun-india.amplify.app/?practice)
+
 ## Who it is for
 
 Blanket Run is built for coordinators at winter-relief collection points across India, volunteers who carry supplies, night shelters that receive deliveries, and donors who want proof that their items reached a shelter.

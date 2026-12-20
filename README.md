@@ -1,5 +1,7 @@
 # Blanket Run
 
+[Open Blanket Run](https://blanketrun-india.amplify.app/) · [Try the practice run](https://blanketrun-india.amplify.app/?practice)
+
 **Two volunteers try to pick up the same ten blankets. Halfway to the shelter, the request falls to four. Who has the other six, and where should they go?**
 
 Blanket Run is a shared dispatch board for winter relief groups across India. Collection points log donations, night shelters post what they need tonight, and volunteers claim pickups. Only one volunteer gets a bundle. When a shelter cuts its request mid-route, the carrier gets an alert and a suggested shelter for the extra items. Every handoff ends in a receipt that the donor can follow with a tracking code. All people, places, and donations in the demo are fictional.

@@ -286,7 +286,7 @@ const deployed = {
         ProtocolType: "HTTP",
         ApiEndpoint: "https://abc1.execute-api.ap-south-1.amazonaws.com",
         CorsConfiguration: {
-          AllowOrigins: ["https://main.d1abc.amplifyapp.com"],
+          AllowOrigins: ["https://blanketrun-india.amplify.app", "https://main.d1abc.amplifyapp.com"],
           AllowHeaders: ["authorization", "content-type"],
           AllowMethods: ["GET", "PATCH", "POST"],
           MaxAge: 300,
@@ -379,7 +379,7 @@ const deployed = {
         Restrictions: {
           AllowActions: mapActions,
           AllowResources: [mapsArn],
-          AllowReferers: referers("d1abc.amplifyapp.com"),
+          AllowReferers: [...referers("d1abc.amplifyapp.com"), "https://blanketrun-india.amplify.app/*"],
         },
       },
     ],
