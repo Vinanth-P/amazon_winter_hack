@@ -32,7 +32,7 @@ The recording shows an earlier release. The current app includes email sign-up, 
 | --- | --- |
 | Coordinator | Sets up groups and places, approves members, reviews guest reports and offers, and prioritizes live runs |
 | Volunteer | Claims pickups from a phone, navigates in English or Hindi, handles route changes, and confirms street handoffs or returns |
-| Night shelter | Posts and edits tonight's needs, sees incoming ETA on a live map, and confirms what arrives |
+| Night shelter | Posts and edits tonight's needs, sees assigned pickups before GPS connects, then a live dot and ETA, and confirms what arrives |
 | Donor | Offers items at a public point, saves a private link, and follows a 4-step delivery tracker without an account |
 
 ## What the demo proves
@@ -44,7 +44,7 @@ The recording shows an earlier release. The current app includes email sign-up, 
 | Two shelters confirm receipt | Paharganj receives 4, Yamuna receives 6 |
 | Inventory | Available blankets fall from 50 to 40, delivered blankets rise from 0 to 10, and the ledger stays at 230 items |
 | Sign-in and roles | The API verifies a Cognito ID token and checks membership on every staff action. Pending sign-ups wait for coordinator approval, and a volunteer cannot confirm a shelter receipt. |
-| Live tracking and donor privacy | Coordinators see moving dots, shelters see live ETA, and donor `/api/track` responses show 4-step progress and ETA with zero volunteer names or coordinates |
+| Live tracking and donor privacy | Coordinators see moving dots, shelters see live ETA, and donor `/api/track` responses show 4-step progress and ETA with no volunteer names or GPS coordinates. The road preview uses only public stops |
 
 [test-results.txt](test-results.txt) has the full output of each automated suite.
 
@@ -104,7 +104,7 @@ Open `dist/practice.html` directly. The standalone walkthrough needs neither sig
 2. In another tab, sign in as **Ananya Singh**. The dashboard shows pending drop-offs. Accept or decline an offer. Acceptance reserves no stock, and the donor can cancel before receipt. Open offers expire at the end of the selected day in Delhi.
 3. At the hub, check the short code on the donor's screen and compare the physical items to the offer. Choose **Confirm drop-off** only for an exact, usable delivery. Both people now see a tracking receipt. A walk-in without an offer can use **Add donation** at the desk.
 4. In a third tab, sign in as **Aarav** and claim the single blanket. Expand **Going solo** to invite **Meera**. In another tab, Meera can join or decline. Paired volunteers and the coordinator share a run chat with the last 12 messages. Only Aarav can collect, reroute, or return the bundle. Calling opens the device dialer with a known number.
-5. Confirm pickup, then select **Start GPS in Blanket Run**. Choose **Voice on** to hear directions. In a shelter session, **Paharganj Shelter** confirms receipt. Reopen the donor link and choose **Track my donation**. Chat and live location end with the run.
+5. Confirm pickup and allow location access when prompted. Choose **Voice on** to hear directions. In a shelter session, **Paharganj Shelter** confirms receipt. Reopen the donor link and choose **Track my donation**. Chat and live location end with the run.
 
 The roster and points are fictional. Do not take supplies to these map pins or enter real contact details. Closed offers may be pruned seven days after their due day.
 
@@ -112,7 +112,7 @@ The roster and points are fictional. Do not take supplies to these map pins or e
 
 - For a multi-stop run, start on the fresh sample board as Aarav and choose **Claim 2 stops** on the 16 blankets at Rajendra Place. One transaction reserves 10 for Paharganj and 6 for Yamuna. If a reserved allocation drops before collection, the entire reservation releases. After collection, excess stays with the carrier until rerouted or returned.
 - Maps render lazily with MapLibre GL using Amazon dark and light styles (`political-view=IND`), switching street labels to Hindi with bundled Noto Sans Devanagari when Hindi mode is on. Routes use Amazon Location live-traffic car or scooter estimates, cached for 5 minutes. [Google Maps directions](https://developers.google.com/maps/documentation/urls/get-started) opens external turn-by-turn navigation.
-- On an active trip, the assigned volunteer can choose **Start GPS**. The browser filters out fixes with accuracy worse than 75 m or jumps faster than 120 km/h, smooths the dot, triggers an off-route reroute after two fixes beyond 80 m (at most once per 60 seconds), and shows an arrival prompt after two fixes within 60 m. No GPS reading transfers stock.
+- GPS starts on confirmed pickup for the carrier. Switching workspace tabs keeps it active. Hiding the browser pauses it. **Stop GPS** pauses sharing for the run in this tab until **Start GPS** is selected. The browser filters out fixes with accuracy worse than 75 m or jumps faster than 120 km/h, smooths the dot, triggers an off-route reroute after two fixes beyond 80 m (at most once per 60 seconds), and shows an arrival prompt after two fixes within 60 m. No GPS reading transfers stock.
 - A turn banner follows the current leg. **Voice on**, **Repeat instruction** and **Mute** control the device's speech engine. English and Hindi pronunciation depend on installed voices. The recorded Karol Bagh to Paharganj route includes turns. Simulated straight lines have no turn instructions. Use **External navigation** for optional Google Maps directions.
 - Keep the trip visible. Hiding it pauses spoken guidance, GPS updates and live position uploads. The browser requests Screen Wake Lock when supported.
 - While GPS is active, the carrier's browser sends server-authorized position updates to `POST /api/positions/<runId>`. Positions live in DynamoDB under `pos#<runId>` with a 10-minute TTL and are deleted immediately when the run ends.

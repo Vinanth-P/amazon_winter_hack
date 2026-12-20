@@ -10,10 +10,11 @@ import {
   useThemeButton,
   when,
 } from "./parts";
-import { family, findByCode, quantityText, status, trackingCode } from "./journey";
-import { droppedAt, get, type Board, type Place } from "./model";
+import { useRoadPreview } from "./RoadPreview";
+import { receiptStops, family, findByCode, quantityText, status, trackingCode } from "./journey";
+import { get, type Board } from "./model";
 import { MapView } from "./street";
-import type { Line, Pin } from "./map-view";
+import type { Pin } from "./map-view";
 
 import { api, groupId, groupUrl } from "./scope";
 import { poll } from "./poll";
@@ -116,27 +117,7 @@ function stagesOf(board: Board, bundleId: string) {
   const moving = fam.runs.find(
     (r) => r.left > 0 && get(board.bundles, r.b).state === "In transit",
   );
-  const origin = board.points.find((p) => p.id === fam.root.point);
-  let dest: Place | undefined;
-  if (moving) {
-    const nid = Object.keys(moving.alloc)[0];
-    if (nid) {
-      const need = board.needs.find((n) => n.id === nid);
-      if (need) dest = board.sites.find((p) => p.id === need.site && p.kind !== "street");
-    }
-  }
-  if (!dest) {
-    const latestDrop = fam.runs
-      .flatMap((r) => r.drops)
-      .sort((a, b) => b.time - a.time)[0];
-    if (latestDrop)
-      dest = board.sites.find((p) => p.kind !== "street" && droppedAt(latestDrop, p));
-  }
-  if (!dest && fam.runs.length) {
-    const nid = Object.keys(fam.runs[0].alloc)[0];
-    const need = nid ? board.needs.find((n) => n.id === nid) : undefined;
-    if (need) dest = board.sites.find((p) => p.id === need.site && p.kind !== "street");
-  }
+  const { origin, dest } = receiptStops(board, bundleId);
   const stages = [
     { label: "Donated", time: donatedAt, done: true },
     {
@@ -228,9 +209,9 @@ export function Tracker({ code }: { code: string }) {
   const info = board && bundle ? stagesOf(board, bundle.id) : undefined;
   const tracking = board?.tracking;
   const mapPins: Pin[] = [];
-  const mapLines: Line[] = [];
+  const road = useRoadPreview(info?.origin, info?.dest, "/track/" + encodeURIComponent(code));
   if (info?.origin && info.dest) {
-    const { origin, dest, inTransit } = info;
+    const { origin, dest } = info;
     mapPins.push(
       {
         lat: origin.lat,
@@ -247,42 +228,6 @@ export function Tracker({ code }: { code: string }) {
         body: <Heart size={16} fill="currentColor" />,
       },
     );
-    if (inTransit && tracking) {
-      const f = Math.max(0, Math.min(1, tracking.pct / 100));
-      const mid: [number, number] = [
-        origin.lat + (dest.lat - origin.lat) * f,
-        origin.lng + (dest.lng - origin.lng) * f,
-      ];
-      mapLines.push(
-        {
-          path: [[origin.lat, origin.lng], [dest.lat, dest.lng]],
-          color: "--link",
-          width: 4,
-          dash: true,
-        },
-        {
-          path: [[origin.lat, origin.lng], mid],
-          color: "--route",
-          casing: "--casing",
-          width: 5,
-        },
-      );
-      mapPins.push({
-        lat: mid[0],
-        lng: mid[1],
-        label: tracking.pct + "% along route",
-        className: "progressPin",
-        body: <span>{tracking.pct}%</span>,
-      });
-    } else {
-      mapLines.push({
-        path: [[origin.lat, origin.lng], [dest.lat, dest.lng]],
-        color: "--route",
-        casing: "--casing",
-        width: 5,
-        dash: !inTransit,
-      });
-    }
   }
 
   return (
@@ -370,15 +315,13 @@ export function Tracker({ code }: { code: string }) {
                     />
                   </div>
                 )}
+                <small>{road.caption} · Volunteer location stays private</small>
                 <div className="streetMap">
                   <MapView
                     label="Donation route map"
                     pins={mapPins}
-                    lines={mapLines}
-                    fit={[
-                      [info.origin.lat, info.origin.lng],
-                      [info.dest.lat, info.dest.lng],
-                    ]}
+                    lines={road.lines}
+                    fit={road.path}
                     pad={34}
                   />
                 </div>

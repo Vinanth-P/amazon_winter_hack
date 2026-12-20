@@ -15,7 +15,7 @@ async function sign(p, group, name) {
 }
 
 async function exercise(browser) {
-  const p = await browser.newPage({viewport:{width:390,height:844}, isMobile:true, hasTouch:true});
+  const p = await browser.newPage({viewport:{width:390,height:660}, isMobile:true, hasTouch:true});
   p.setDefaultTimeout(15000);
   const c = await browser.newPage();
   const errors = [];
@@ -66,13 +66,17 @@ async function exercise(browser) {
   await sign(p, "Volunteer", "Aarav");
   await p.locator(".card").filter({hasText:"Karol Bagh Hub"}).filter({hasText:"10 blankets"}).getByText("Claim pickup").click();
   await btn(p,"Confirm pickup").click();
-  await btn(p,"Start GPS").waitFor();
-  assert.equal(await p.evaluate(() => window.hasWatch()),false);
+
+  await p.waitForFunction(() => window.hasWatch());
   await p.locator(".rideTiles[data-map=ready]").waitFor();
   await p.locator(".routeText b").waitFor();
   assert.equal(await p.getByRole("link",{name:"Navigate in Google Maps"}).count(),0);
-  await btn(p,"Start GPS in Blanket Run").click();
-  await p.waitForFunction(() => window.hasWatch());
+  await btn(p, "Stop GPS").waitFor();
+  await p.locator(".riderTabs").getByText("Inventory").click();
+  await p.locator(".gpsBanner").waitFor();
+  assert(await p.evaluate(() => window.hasWatch()));
+  await btn(p, "GPS on · View run").click();
+  await p.locator(".routeText b").waitFor();
   await p.evaluate(point => window.fix(point, Date.now(), 300), route[0]);
   assert.equal(await p.locator(".meDot").count(),0);
   const times = [];

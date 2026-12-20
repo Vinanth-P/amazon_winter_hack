@@ -99,6 +99,10 @@ function visibility(change: () => void) {
   return () => document.removeEventListener("visibilitychange", change);
 }
 
+function stopped(run: string) {
+  try { return sessionStorage.getItem("gps-paused") === run; } catch { return false; }
+}
+
 export function useLive(leg: Leg | undefined) {
   const key = leg ? JSON.stringify([leg.run, leg.id, leg.from.id, leg.from.lat, leg.from.lng, leg.to.lat, leg.to.lng]) : "";
   const visible = useSyncExternalStore(visibility, () => !document.hidden);
@@ -109,7 +113,8 @@ export function useLive(leg: Leg | undefined) {
     const same = leg && leg.run === run;
     const keep = same && active;
     set({
-      key, run: leg?.run, gps: keep ? gps : "idle", mode: same ? mode : travel(),
+      key, run: leg?.run, gps: same ? gps : !leg || stopped(leg.run) ? "idle"
+        : navigator.geolocation ? "finding" : "off", mode: same ? mode : travel(),
       guide: keep ? { ...guide, near: 0, off: 0 } : fresh,
       routed: same ? ride.routed : 0,
       request: leg && { from: keep && guide.fix && visible ? guide.fix : leg.from, to: leg.to },
@@ -278,6 +283,10 @@ export function useLive(leg: Leg | undefined) {
     fix: guide.fix,
     arrived: arrived(guide),
     toggle: () => {
+      try {
+        if (leg && active) sessionStorage.setItem("gps-paused", leg.run);
+        else sessionStorage.removeItem("gps-paused");
+      } catch { /* The in-memory toggle still works in private browsing. */ }
       if (!active) return set({ ...ride, gps: navigator.geolocation ? "finding" : "off" });
       if (leg && !demo) {
         sent.current = null;
@@ -348,8 +357,8 @@ function RouteView({points, hi, pickup, roads, live}: {points: Place[]; hi: bool
         me={live?.dot} follow={follow} onDrag={() => live?.dot && setFollow(false)}
         pad={live
           ? (w, h) => ({
-              top: innerWidth <= 990 && !live.active ? 120 : 80,
-              bottom: innerWidth <= 990 ? Math.min(h * .64, window.innerHeight * .44 + 36) : 56,
+              top: innerWidth <= 990 ? Math.min(h * .38, 116) : 80,
+              bottom: innerWidth <= 990 ? Math.min(h * .26, 74) : 56,
               left: Math.min(w * .15, 80), right: Math.min(w * .15, 80),
             })
           : (w, h) => ({top: h < 320 ? 84 : 110, bottom: h < 320 ? 44 : 84, left: Math.min(w * .2, 110), right: Math.min(w * .3, 130)})} />
@@ -357,7 +366,7 @@ function RouteView({points, hi, pickup, roads, live}: {points: Place[]; hi: bool
         <button className="zoomKey" aria-label={hi ? "बड़ा करें" : "Zoom in"} onClick={() => keys.current?.zoom(1)}><Plus /></button>
         <button className="zoomKey" aria-label={hi ? "छोटा करें" : "Zoom out"} onClick={() => keys.current?.zoom(-1)}><Minus /></button>
         {live?.dot && !follow
-          ? <button className="recenter" onClick={() => setFollow(true)}><LocateFixed />{hi ? "मेरी जगह" : "Recenter"}</button>
+          ? <button className="recenter" aria-label={hi ? "मेरी जगह" : "Recenter"} onClick={() => setFollow(true)}><LocateFixed />{hi ? "मेरी जगह" : "Recenter"}</button>
           : <button aria-label={hi ? "पूरा रास्ता" : "Fit route"} onClick={() => { if (live?.dot) setFollow(false); keys.current?.fit(); }}><Crosshair /></button>}
       </div>
     </>}

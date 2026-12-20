@@ -238,7 +238,7 @@ async function login(p, role, name) {
     console.log(
       "PASS run invitation, partner acceptance, chat, dial link, sole carrier controls and unavailable router fallback",
     );
-    await btn(a, "Start GPS").click();
+    await btn(a, "Stop GPS").waitFor();
     await btn(a, "Share trip").click();
     const link = await a.getByLabel("Live trip link").inputValue();
     assert(link.includes("?follow=") && !link.includes("#"), link);

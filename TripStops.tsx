@@ -139,7 +139,12 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
         </div>
       )}
       {reserved ? (
-        <button className="primary" onClick={() => act("pickup")}>{label("Confirm pickup")}</button>
+        <>
+          {!practice && <small>{hi
+            ? "पुष्टि के बाद ऐप खुला रहने पर GPS आपकी जगह समन्वयक और संबंधित आश्रय को दिखाएगा। आप इसे रोक सकते हैं।"
+            : "Confirming starts GPS while the app is visible. Your coordinator and assigned shelters can see your location. You can stop GPS anytime."}</small>}
+          <button className="primary" onClick={() => act("pickup")}>{label("Confirm pickup")}</button>
+        </>
       ) : current && site(current).kind === "street" ? (
         <StreetHandoff key={run.id + current + ":" + run.alloc[current]} hi={hi}
           quantity={hi ? hindiEvent(quantityText(run.alloc[current], bundle.item)) : quantityText(run.alloc[current], bundle.item)}

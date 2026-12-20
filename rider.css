@@ -223,20 +223,41 @@
   .introCopy>small,.introCopy>.link {margin-top:10px;font-size:12px}
 }
 @media(max-width:990px) {
-  .rideLayout.withMap.running {display:block;--lift:44dvh}
+  .rideLayout.withMap.running {display:block;--lift:clamp(196px,27dvh,244px)}
   .rideLayout.running[data-lift="1"] {--lift:64dvh}
   .rideLayout.running[data-lift="2"] {--lift:calc(100dvh - var(--bar) - var(--dock) - 20px)}
-  .rider .running .rideGeo {position:fixed;inset:var(--bar) 0 var(--dock);height:auto}
+  .rider .running .rideGeo {position:fixed;inset:var(--bar) 0 calc(var(--dock) + var(--lift));height:auto}
   .rideLayout.running .rideSheet {position:fixed;left:0;right:0;bottom:var(--dock);z-index:3;margin:0;max-width:none;height:var(--lift);overflow:auto;overscroll-behavior:contain;padding:0 var(--inset) 24px;box-shadow:0 -10px 28px #0006;transition:height .25s ease}
   .rideLayout.running .rideSheet::before {display:none}
   .running .sheetHandle {display:block;position:sticky;top:0;z-index:3;width:calc(100% + 2 * var(--inset));height:36px;margin:0 calc(-1 * var(--inset)) 2px;background:var(--paper);touch-action:none}
   .running .sheetHandle::before {content:"";display:block;width:40px;height:5px;border-radius:8px;background:var(--field);margin:auto}
-  .running .mapKeys {top:68px;bottom:auto}
-  .running .mapNote {top:64px;left:12px;max-width:min(360px,calc(100% - 86px))}
-  .running .mapNote button {font-size:13px}
-  .running .mapDistance {white-space:normal}
+  .running .mapKeys {top:auto;bottom:24px;right:10px}
+  .running .mapKeys button {width:44px;height:44px;padding:0;gap:0;justify-content:center;font-size:0}
+  .running .mapDistance {top:8px;left:10px;right:10px;width:auto;max-width:none;justify-content:space-between;border-radius:16px;white-space:normal}
+  .running .routeText {flex:1}
+  .running .routeText small {display:none}
   .running .mapDistance button {white-space:nowrap}
-  .running .rideTiles .maplibregl-ctrl-bottom-right {bottom:calc(var(--lift) + 6px)}
+  .running .mapNote,.running .mapNote:has(.turnGuide) {display:contents}
+  .running .mapNote > * {position:absolute;z-index:2;background:var(--chip);box-shadow:0 2px 8px #173d3022;border-radius:14px}
+  .running .mapNote > button,.running .voiceControls {bottom:24px;left:10px;padding:0 8px;font-size:12px}
+  .running .mapNote > button {width:104px}
+  .running .mapNote .voiceControls {left:120px;gap:0;padding:0 6px}
+  .running .voiceControls button {font-size:12px}
+  .running .mapNote .turnGuide,.running .mapNote > span {left:10px;right:10px;top:58px;padding:8px 12px;font-size:14px;max-height:74px;overflow:auto}
+  .running .turnGuide strong {display:inline;font-size:14px;margin-right:6px}
+  .running .mapNote:has(> span) .turnGuide {display:none}
+  .running[data-lift="0"] .tabs {margin-bottom:4px}
+  .running[data-lift="0"] .sheetHandle {height:28px}
+  .running[data-lift="0"] .guiding .allocation,.running[data-lift="0"] .tripSteps li.complete:first-child {display:none}
+  .running[data-lift="1"] .rideGeo,.running[data-lift="2"] .rideGeo {bottom:calc(var(--dock) + clamp(196px,27dvh,244px))}
+  .running:not([data-lift="0"]) :is(.mapKeys,.mapNote > *) {visibility:hidden}
+  .running[data-lift="1"] .mapNote > button {visibility:visible;bottom:auto;top:56px}
+  .running[data-lift="0"] .guiding {padding-block:8px}
+  .running[data-lift="0"] .guiding .tripSteps {margin-top:4px}
+  .running:not([data-lift="0"]) .mapDistance {top:4px}
+  @media(max-width:360px) {
+    .running .mapNote .voiceControls button[aria-pressed] {font-size:0;gap:0}
+  }
 }
 @media(max-width:990px) and (prefers-reduced-motion:reduce) {
   .rideLayout.running .rideSheet {transition:none}
@@ -278,3 +299,6 @@
 .rider .card .line {gap:6px}
 .rider .card .line span {font-size:13px}
 .rider .riderHeading+fieldset {min-width:0}
+
+.gpsBanner {display:flex;justify-content:space-between;gap:8px;background:var(--selected);padding:0 12px;border-radius:12px;margin-bottom:12px}
+.gpsBanner button {min-height:44px;color:var(--accent);font-size:14px;font-weight:650}

@@ -1,3 +1,4 @@
+import { useRoadPreview } from "./RoadPreview";
 import { lazy, Suspense, useState, useEffect, useReducer, useRef, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -552,9 +553,9 @@ function App({
   ).sort((a,b) => Number(!!b.left) - Number(!!a.left) ||
     Number(b.id === focusRun) - Number(a.id === focusRun) || free(b) - free(a));
   const trip = visibleRuns.find(r => r.left);
-  const carrying = vol && page === 2 && ready && !practice && approved &&
-    trip?.who === who && get(s.bundles, trip.b).state === "In transit"
-    ? trip
+  // Sharing follows custody, even when the volunteer opens another tab in the app.
+  const carrying = vol && ready && !practice && approved
+    ? s.runs.find(r => r.left && r.who === who && get(s.bundles, r.b).state === "In transit")
     : undefined;
   const leg = carrying && nextNeed(carrying);
   const live = useLive(leg ? { run: carrying.id, id: leg, from: routeStops(s, carrying).start, to: siteOf(leg) } : undefined);
@@ -855,79 +856,8 @@ function App({
             ) : null,
           )}
         </div>
-        {sh && shelter && livePos && (
-          <div className="incomingLive" data-run={r.id}>
-            <div className="incomingEta" role="status">
-              <strong>
-                {livePos.minutes !== undefined
-                  ? livePos.minutes < 1
-                    ? "Arriving soon"
-                    : "Arriving in " + livePos.minutes + " min"
-                  : "On the way"}
-              </strong>
-              <span>
-                {livePos.km !== undefined ? livePos.km.toFixed(1) + " km away" : "Live GPS"}
-                {isStale(livePos.at, latest)
-                  ? " · Signal fading"
-                  : " · Updated " + time(livePos.at) + " IST"}
-              </span>
-            </div>
-            <div className="streetMap">
-              <MapView
-                label={"Incoming delivery from " + r.who}
-                pins={[
-                  {
-                    lat: livePos.lat,
-                    lng: livePos.lng,
-                    label: r.who + " · Live",
-                    className: "liveRunDot" + (isStale(livePos.at, latest) ? " stale" : ""),
-                    body: (
-                      <>
-                        <span className="dotCore" />
-                        <b className="dotArrow" />
-                      </>
-                    ),
-                    data: {
-                      run: r.id,
-                      lat: livePos.lat.toFixed(5),
-                      lng: livePos.lng.toFixed(5),
-                      at: String(livePos.at),
-                      ...(Number.isFinite(livePos.heading)
-                        ? { heading: String(Math.round(livePos.heading!)) }
-                        : {}),
-                    },
-                    style: Number.isFinite(livePos.heading)
-                      ? { "--heading": livePos.heading + "deg" }
-                      : undefined,
-                  },
-                  {
-                    lat: shelter.lat,
-                    lng: shelter.lng,
-                    label: shelter.name,
-                    className: "pin home",
-                    body: <Heart size={16} fill="currentColor" />,
-                  },
-                ]}
-                lines={[
-                  {
-                    path: [
-                      [livePos.lat, livePos.lng],
-                      [shelter.lat, shelter.lng],
-                    ],
-                    color: "--route",
-                    casing: "--casing",
-                    width: 5,
-                  },
-                ]}
-                fit={[
-                  [livePos.lat, livePos.lng],
-                  [shelter.lat, shelter.lng],
-                ]}
-                pad={30}
-              />
-            </div>
-          </div>
-        )}
+        {sh && shelter && r.left > 0 && Object.keys(r.alloc).some(id => get(s.needs, id).site === who) &&
+          <IncomingMap r={r} shelter={shelter} hub={place(b.point)} reserved={reserved} livePos={livePos} latest={latest} practice={practice} />}
         {!guiding && <>
         <p>
           <Warehouse /> {t("Pickup")} · {t(place(b.point).name)}
@@ -1256,6 +1186,12 @@ function App({
       <div className={vol ? "rideLayout" + (pins.length ? " withMap" : "") + (running ? " running" : "") : "regularWorkspace"} data-lift={running ? lift : undefined}>
       {pins.length > 0 && <RideMap points={pins} hi={hi} pickup={page === 0 || !trip?.drops.length} roads={approved} live={running ? live : undefined} />}
       <main ref={sheet} className={vol ? "rideSheet volunteerApp" : "wrap"}>
+        {carrying && !running && live.active && <div className="gpsBanner">
+          <button onClick={() => { setFocusRun(carrying.id); navigate(2); }}>
+            <MapPinned /> {hi ? "GPS चालू · यात्रा देखें" : "GPS on · View run"}
+          </button>
+          <button onClick={live.toggle}>{hi ? "GPS बंद करें" : "Stop GPS"}</button>
+        </div>}
         {running && <Handle lift={lift} set={setLift} hi={hi} />}
         {!vol && <div className="utility">
           <span>
@@ -2111,4 +2047,75 @@ if (new URLSearchParams(location.search).has("styles")) {
   );
 } else {
   root.render(<Workspace />);
+}
+
+function IncomingMap({r, shelter, hub, reserved, livePos, latest, practice}: {
+  r: Run; shelter: import("./model").Place; hub: import("./model").Place; reserved: boolean;
+  livePos?: import("./positions").Position; latest: number; practice: boolean;
+}) {
+  const road = useRoadPreview(practice ? undefined : hub, shelter);
+  return (
+    <div className="incomingLive" data-run={r.id}>
+      <div className="incomingEta" role="status">
+        {livePos ? <>
+        <strong>
+          {livePos.minutes !== undefined
+            ? livePos.minutes < 1
+              ? "Arriving soon"
+              : "Arriving in " + livePos.minutes + " min"
+            : "On the way"}
+        </strong>
+        <span>
+          {livePos.km !== undefined ? livePos.km.toFixed(1) + " km away" : "Live GPS"}
+          {isStale(livePos.at, latest)
+            ? " · Signal fading"
+            : " · Updated " + time(livePos.at) + " IST"}
+        </span>
+        </> : <><strong>{reserved ? "Pickup claimed" : "On the way"}</strong>
+          <span>{reserved ? "Awaiting pickup" : "Waiting for volunteer GPS"}</span></>}
+      </div>
+      <small>{road.caption}</small>
+      <div className="streetMap">
+        <MapView
+          label={"Incoming delivery from " + r.who}
+          pins={[
+            livePos ? {
+              lat: livePos.lat,
+              lng: livePos.lng,
+              label: r.who + " · Live",
+              className: "liveRunDot" + (isStale(livePos.at, latest) ? " stale" : ""),
+              body: (
+                <>
+                  <span className="dotCore" />
+                  <b className="dotArrow" />
+                </>
+              ),
+              data: {
+                run: r.id,
+                lat: livePos.lat.toFixed(5),
+                lng: livePos.lng.toFixed(5),
+                at: String(livePos.at),
+                ...(Number.isFinite(livePos.heading)
+                  ? { heading: String(Math.round(livePos.heading!)) }
+                  : {}),
+              },
+              style: Number.isFinite(livePos.heading)
+                ? { "--heading": livePos.heading + "deg" }
+                : undefined,
+            } : {lat: hub.lat, lng: hub.lng, label: hub.name, className: "pin hub", body: <Warehouse size={16} />},
+            {
+              lat: shelter.lat,
+              lng: shelter.lng,
+              label: shelter.name,
+              className: "pin home",
+              body: <Heart size={16} fill="currentColor" />,
+            },
+          ]}
+          lines={road.lines}
+          fit={road.path}
+          pad={30}
+        />
+      </div>
+    </div>
+  );
 }

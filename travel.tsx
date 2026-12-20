@@ -1,10 +1,11 @@
+import { useRoadPreview } from "./RoadPreview";
 import { useState, useEffect } from "react";
 import { Share2, Users, Phone, Send, Copy, Heart, Warehouse } from "lucide-react";
 import { Brand, useThemeButton, when } from "./parts";
 import { type Run, type Board } from "./model";
 import { companions } from "./roads";
 import { MapView } from "./street";
-import type { Line, Pin } from "./map-view";
+import type { Pin } from "./map-view";
 import { isStale } from "./positions";
 import { quantityText } from "./journey";
 import { hindiEvent } from "./volunteer";
@@ -368,7 +369,7 @@ export function Follow({ token }: { token: string }) {
   }, [token]);
 
   const pins: Pin[] = [];
-  const lines: Line[] = [];
+  const road = useRoadPreview(data?.point, data?.destination, "/follow/" + encodeURIComponent(token));
   const fit: [number, number][] = [];
   if (data) {
     if (data.point) {
@@ -419,18 +420,7 @@ export function Follow({ token }: { token: string }) {
       });
       fit.push([data.position.lat, data.position.lng]);
     }
-    if (data.destination && data.destination.lat !== undefined && data.destination.lng !== undefined) {
-      const from = data.position ?? data.point;
-      lines.push({
-        path: [
-          [from.lat, from.lng],
-          [data.destination.lat, data.destination.lng],
-        ],
-        color: "--route",
-        casing: "--casing",
-        width: 5,
-      });
-    }
+
   }
 
   return (
@@ -469,11 +459,12 @@ export function Follow({ token }: { token: string }) {
               {quantityText(data.q, data.item)}
               {data.at ? " · Updated " + when(data.at) + " IST" : ""}
             </p>
+            <small>{road.caption}</small>
             <div className="streetMap">
               <MapView
                 pins={pins}
-                lines={lines}
-                fit={fit}
+                lines={road.lines}
+                fit={road.path ?? fit}
                 pad={36}
                 label="Live trip map"
               />

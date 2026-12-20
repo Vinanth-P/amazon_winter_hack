@@ -230,10 +230,10 @@ async function runStory(browser) {
 
     // 1:30 + 2:15 Pickup, live GPS movement, coordinator dot, shelter ETA, donor 4-step tracker
     await btn(winner, "Confirm pickup").click();
-    await btn(winner, "Start GPS").waitFor();
+
     await winner.locator(".rideTiles[data-map=ready]").waitFor();
     await winner.locator(".routeText b").waitFor();
-    await btn(winner, "Start GPS").click();
+    await btn(winner, "Stop GPS").waitFor();
     await winner.waitForFunction(() => window.hasWatch());
 
     const steps = pickSteps(route, 6);

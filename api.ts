@@ -29,7 +29,7 @@ import {
 } from "./model";
 import { isFresh, progressAlong, type DonorTracking, type Position } from "./positions";
 import { apply, expire, check, newReport } from "./engine";
-import { family, findByCode, normalizeCode, trackingCode } from "./journey";
+import { receiptStops, family, findByCode, normalizeCode, trackingCode } from "./journey";
 import {
   admit,
   authenticate,
@@ -798,6 +798,16 @@ async function shareRun(id: string, x: any, me: Identity) {
   ]);
   return { token, runId: id, expiresAt };
 }
+// Only server-resolved public stops may trigger a route. Never use the GPS row as origin.
+async function publicRoad(origin?: Point, dest?: { lat?: number; lng?: number }) {
+  if (!origin || dest?.lat == null || dest.lng == null) return {};
+  const end = { lat: dest.lat, lng: dest.lng };
+  try {
+    const { path } = await route(origin, [end], "car", true)[0];
+    return { key: [origin.lat, origin.lng, end.lat, end.lng].join(","), path };
+  } catch { return {}; }
+}
+
 async function followTrip(token: string) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
   const now = Date.now(),
@@ -815,9 +825,9 @@ async function followTrip(token: string) {
   }
   const b = get(s.bundles, r.b);
   const origin = get(s.points, b.point);
-  const { site } = nextStop(s, r);
   const pos = await read("pos#" + r.id);
   const freshPos = pos && isFresh(pos.at, now) && pos.expiresAt > nowSec ? pos : undefined;
+  const { site } = nextStop(s, r, freshPos?.stopId);
   return {
     runId: r.id,
     who: scope.getStore() ? "A volunteer" : r.who,
@@ -1077,7 +1087,7 @@ async function request(event: any, path: string) {
     if (method === "GET" && path.startsWith("/follow/")) {
       const data = await followTrip(path.split("/")[2]);
       if (!data) return respond(404, { error: "This trip has ended" });
-      return ok(data);
+      return ok(query.road === "1" ? await publicRoad(data.point, data.destination) : data);
     }
     if (method === "GET" && path.startsWith("/track/")) {
       let raw = path.slice(7);
@@ -1124,6 +1134,10 @@ async function request(event: any, path: string) {
             };
           }
         }
+        if (query.road === "1") {
+          const { origin, dest } = receiptStops({ ...familySlice(s, fam), tracking }, live.id);
+          return ok(await publicRoad(origin, dest));
+        }
         const posMatch = tracking
           ? String(query.pos ?? "") === String(tracking.at)
           : !query.pos;
@@ -1137,6 +1151,10 @@ async function request(event: any, path: string) {
         ? await read("track#" + code)
         : undefined;
       if (!row?.data) return respond(404, { error: "No donation found" });
+      if (query.road === "1") {
+        const { origin, dest } = receiptStops(row.data, findByCode(row.data, code)!.id);
+        return ok(await publicRoad(origin, dest));
+      }
       return ok(
         query.rev !== undefined && String(query.rev) === String(row.data.rev)
           ? { rev: row.data.rev, same: true }

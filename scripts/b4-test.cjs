@@ -144,12 +144,15 @@ async function exercise(browser) {
       .filter({ hasText: "10 blankets" })
       .getByText("Claim pickup")
       .click();
+    await shelter.locator(".incomingLive").getByText("Pickup claimed").first().waitFor();
     await btn(vol, "Confirm pickup").click();
-    await btn(vol, "Start GPS").waitFor();
+    await shelter.getByText("Waiting for volunteer GPS").first().waitFor();
+    await shelter.locator(".incomingLive .mapView[data-map=ready]").first().waitFor();
+
     await vol.locator(".rideTiles[data-map=ready]").waitFor();
     await vol.locator(".routeText b").waitFor();
 
-    await btn(vol, "Start GPS").click();
+    await btn(vol, "Stop GPS").waitFor();
     await vol.waitForFunction(() => window.hasWatch());
 
     const steps = pickSteps(route, 10);
@@ -188,6 +191,9 @@ async function exercise(browser) {
     await donor.locator(".trackMapCard .mapView[data-map=ready]").waitFor({ timeout: 10000 });
     await donor.locator(".trackEta strong").waitFor({ timeout: 10000 });
 
+    await donor.getByText(/Suggested road route/).waitFor();
+    await follow.getByText(/Suggested road route/).waitFor();
+    assert.equal(await donor.locator(".progressPin").count(), 0);
     const delays = [];
     const postedPoints = [];
     for (let i = 1; i <= 10; i++) {
@@ -286,6 +292,14 @@ async function exercise(browser) {
         assert.equal(json.tracking.lng, undefined, "donor tracking leaked lng");
         assert.equal(json.tracking.accuracy, undefined, "donor tracking leaked accuracy");
         assert.equal(json.tracking.heading, undefined, "donor tracking leaked heading");
+      }
+      // The simulated driver follows the fixture road, so the public road itself
+      // contains matching points. Verify its entire shape independently.
+      if (json.path) {
+        assert.deepEqual(Object.keys(json).sort(), ["key", "path"]);
+        assert.deepEqual(json.path, route.map(([lng, lat]) => [+lat.toFixed(5), +lng.toFixed(5)]));
+        assert.equal(json.key, "28.651,77.19,28.644,77.216");
+        continue;
       }
       for (const [lng, lat] of postedPoints) {
         const lat4 = lat.toFixed(4);

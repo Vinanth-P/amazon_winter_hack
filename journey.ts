@@ -1,5 +1,6 @@
 import { hindi } from "./volunteer";
 import {
+  droppedAt,
   free,
   get,
   sum,
@@ -177,4 +178,23 @@ export function status(s: Board, b: Bundle) {
       .join(" · ");
   if (back) return "Returned to " + point + " · waiting for a volunteer";
   return "Waiting for a volunteer";
+}
+
+/** Only resolve stops already present on the public receipt. */
+export function receiptStops(board: Board, id: string) {
+  const fam = family(board, get(board.bundles, id));
+  const moving = fam.runs.find(r => r.left && get(board.bundles, r.b).state === "In transit");
+  const run = moving ?? fam.runs.find(r => r.left);
+  const origin = board.points.find(p => p.id === (run ? get(board.bundles, run.b) : fam.root).point);
+  const sites = board.sites.filter(p => p.kind !== "street");
+  const stop = board.tracking?.stop;
+  if (run) {
+    const next = run.arrivedAtNeed || Object.keys(run.alloc)[0];
+    const site = board.needs.find(n => n.id === next)?.site;
+    const dest = stop ? sites.find(p => p.name === stop && stop !== "Street spot")
+      : run.streetQty ? undefined : sites.find(p => p.id === site);
+    return { origin, dest };
+  }
+  const drop = fam.runs.flatMap(r => r.drops).sort((a,b) => b.time - a.time)[0];
+  return { origin, dest: drop && sites.find(p => droppedAt(drop, p)) };
 }
