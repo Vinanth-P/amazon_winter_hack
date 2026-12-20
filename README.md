@@ -11,7 +11,7 @@ Blanket Run is a shared dispatch board for winter relief groups across India. Co
 [Run locally](#open-the-local-demo) · [Try the race](#try-the-race) · [Architecture](#how-the-data-moves) · [Verification](#verification)
 
 Earlier build · [Download the 2:59 demo video](docs/Blanket-Run-Winter-Hacks.mp4) · [Download captions](docs/Blanket-Run-Winter-Hacks.srt)  
-The recording shows an earlier release. The current app includes email sign-up, self-service relief groups, Amazon Location, live run tracking, street reports, bilingual notifications, and the Fieldwork redesign.
+The recording shows an earlier release. The current app adds email sign-up, self-service relief groups anywhere in India, Amazon Location, live run tracking, street reports, bilingual notifications, messages and voice calls, an Android build, and the Fieldwork redesign.
 
 ![Fieldwork landing page with a forest-green blanket delivery illustration, guest actions, and the live Delhi inventory](docs/landing.png)
 
@@ -23,6 +23,9 @@ The recording shows an earlier release. The current app includes email sign-up, 
 - **Volunteer** uses a mobile-first map and pickup/drop-off flow with fixed bottom navigation, English or Hindi, large handoff controls, and an expandable trip sheet.
 - **Shelters and donors** get incoming-delivery status, receipt confirmations, donation tracking, and guest reporting forms.
 - **Relief groups** have isolated boards, expiring QR invitations, coordinator approval, ownership transfer, and a bilingual notification center.
+- **Anywhere in India.** A group sets its operating area by GPS or city search with a 1–500 km radius, and places and street reports outside it are refused.
+- **Messages and calls** give each group a group chat, a volunteers room, coordinator announcements, a chat per delivery and direct messages, plus peer-to-peer WebRTC audio calls with no audio stored on AWS.
+- **Android build** wraps the same interface and keeps GPS, spoken turns and route-change alerts running in the background during a run.
 
 ![Fieldwork coordinator dispatch board showing inventory, the Delhi map, priority actions, activity, and active runs](docs/dispatch.png)
 
