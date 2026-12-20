@@ -1,0 +1,44 @@
+// Platform-only Android build. Uses Android 35, JDK 17 and the current React UI.
+// Only static public assets are packaged. The website password stays outside the APK.
+import fs from "node:fs";
+import path from "node:path";
+import {execFileSync} from "node:child_process";
+import {build} from "vite";
+const join=path.join, root=path.resolve(".plans/android-tools");
+const sdk=process.env.ANDROID_HOME;
+const bt=sdk?join(sdk,"build-tools","35.0.0"):join(root,"android-15");
+const platform=join(sdk?join(sdk,"platforms"):root,"android-35","android.jar");
+const java=process.env.BR_JAVA_HOME|| (fs.existsSync(root)&&fs.readdirSync(root).find(n=>n.startsWith("zulu17"))?join(root,fs.readdirSync(root).find(n=>n.startsWith("zulu17"))):process.env.JAVA_HOME);
+if(!java||!fs.existsSync(platform))throw Error("Provide JAVA_HOME pointing to JDK 17 and ANDROID_HOME with Android 35");
+const exe=process.platform==="win32"?".exe":"";
+const j=(name,args)=>execFileSync(join(java,"bin",name+exe),args,{stdio:"inherit"});
+const tool=(name,args)=>execFileSync(join(bt,name+exe),args,{stdio:"inherit"});
+const d=fs.existsSync(".deploy.json")?JSON.parse(fs.readFileSync(".deploy.json"))["blanket-run"]:{};
+const api=process.env.VITE_API||d.api,site=process.env.BR_SITE||d.site;
+if (![api,site].every(v=>v&&new URL(v).protocol==="https:"&&new URL(v).origin===v)) throw Error("Provide VITE_API and BR_SITE HTTPS origins");
+const out=path.resolve("android/build"),src="android/app/src/main",dir=join(src,"java/in/blanketrun/app");
+fs.mkdirSync(out,{recursive:true});
+const work=fs.mkdtempSync(join(out,"pack-")),file=n=>join(work,n);
+const assets=file("assets");
+delete process.env.VITE_COGNITO_ENDPOINT;
+Object.assign(process.env,{VITE_API:api,VITE_LOCATION_KEY:process.env.VITE_LOCATION_KEY||d.key||"",VITE_LOCATION_REGION:d.region||"ap-south-1"});
+await build({build:{outDir:assets},logLevel:"error"});
+fs.writeFileSync(file("BuildConfig.java"),'package in.blanketrun.app; final class BuildConfig {static final String SITE='+JSON.stringify(site)+', API_BASE='+JSON.stringify(api)+';}');
+for(const f of ["classes","dex"])fs.mkdirSync(file(f));
+j("javac",["-encoding","UTF-8","-source","8","-target","8","-bootclasspath",join(bt,"core-lambda-stubs.jar")+path.delimiter+platform,"-d",file("classes"),file("BuildConfig.java"),...fs.readdirSync(dir).filter(f=>f.endsWith(".java")).map(f=>join(dir,f))]);
+j("jar",["cf",file("classes.jar"),"-C",file("classes"),"."]);
+j("java",["-cp",join(bt,"lib/d8.jar"),"com.android.tools.r8.D8","--min-api","26","--lib",platform,"--output",file("dex"),file("classes.jar")]);
+tool("aapt2",["compile","--dir",join(src,"res"),"-o",file("res.zip")]);
+tool("aapt2",["link","-I",platform,"--manifest",join(src,"AndroidManifest.xml"),"-o",file("raw.apk"),file("res.zip")]);
+j("jar",["uf",file("raw.apk"),"-C",file("dex"),"classes.dex","-C",work,"assets"]);
+tool("zipalign",["-f","4",file("raw.apk"),file("aligned.apk")]);
+const entries=execFileSync(join(java,"bin","jar"+exe),["tf",file("aligned.apk")],{encoding:"utf8"}).split(/\r?\n/);
+for(const asset of fs.readdirSync(join(assets,"assets"))) if(!entries.includes("assets/assets/"+asset)) throw Error("Missing APK asset: "+asset);
+const ks=join(out,"local-test.jks"),apk=join(out,"BlanketRun-preview.apk");
+if(!fs.existsSync(ks))j("keytool",["-genkeypair","-keystore",ks,"-alias","androiddebugkey","-storepass","android","-keypass","android","-keyalg","RSA","-keysize","2048","-validity","3650","-dname","CN=Blanket Run Local Test"]);
+const signer=["-jar",join(bt,"lib/apksigner.jar")];
+j("java",[...signer,"sign","--ks",ks,"--ks-pass","pass:android","--out",apk,file("aligned.apk")]);
+j("java",[...signer,"verify","--verbose",apk]);
+tool("aapt",["dump","badging",apk]);
+console.log("Verified test APK",apk);
+

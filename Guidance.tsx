@@ -1,3 +1,4 @@
+import { native, setVoice } from "./android";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Repeat2, Volume2, VolumeX } from "lucide-react";
 import type { Live } from "./RideMap";
@@ -30,7 +31,8 @@ export function Guidance({ live, hi }: { live: Live; hi: boolean }) {
   const { plan, togo, arrived, gps, visible, routing } = live;
   const [voice, enable] = useState(false);
   const [error, fail] = useState(false);
-  const supported = !!window.speechSynthesis && !!window.SpeechSynthesisUtterance;
+  useEffect(() => { setVoice(voice); return () => setVoice(false); }, [voice]);
+  const supported = !!native || !!window.speechSynthesis && !!window.SpeechSynthesisUtterance;
   const last = useRef("");
   const current = useRef<SpeechSynthesisUtterance | null>(null);
   const turns = useMemo(() => {
@@ -60,6 +62,7 @@ export function Guidance({ live, hi }: { live: Live; hi: boolean }) {
   const cue = ready && message ? (arrived ? message : when + ", " + message) : "";
   const id = [live.leg?.id,hi,arrived ? "end" : next?.i,stage].join("|");
   function stop() {
+    if (native) { native.speak("", hi); return; }
     if (!current.current) return;
     current.current = null;
     window.speechSynthesis.cancel();
@@ -67,6 +70,7 @@ export function Guidance({ live, hi }: { live: Live; hi: boolean }) {
   function speak(text: string) {
     if (!text || document.hidden || !supported) return;
     stop();
+    if (native) { native.speak(text, hi); return; }
     const u = new SpeechSynthesisUtterance(text.replace(" · ", ", "));
     u.lang = hi ? "hi-IN" : "en-IN";
     current.current = u;

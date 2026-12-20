@@ -23,7 +23,9 @@ jobs:
       - name: Type-check and build the web app and Lambda bundle
         run: npm run build
       - name: Unit and DynamoDB Local tests
-        run: npm test
+        run: |
+          npm test
+          npm run test:chat
       - name: Set up an empty group and deliver to a new shelter
         run: npm run test:setup
       - name: Offline practice page
@@ -38,6 +40,7 @@ jobs:
             sleep 1
           done
           npm run test:groups
+          npm run test:messages
           npm run test:india
           npm run test:field
           npm run test:gps

@@ -302,3 +302,12 @@
 
 .gpsBanner {display:flex;justify-content:space-between;gap:8px;background:var(--selected);padding:0 12px;border-radius:12px;margin-bottom:12px}
 .gpsBanner button {min-height:44px;color:var(--accent);font-size:14px;font-weight:650}
+
+.voiceDialog {margin:auto;width:min(340px,90vw);padding:24px;border:none;border-radius:20px;box-shadow:0 18px 60px #0004;background:var(--paper);color:var(--ink)}
+.voiceDialog p {margin:12px 0 20px}
+.voiceDialog::backdrop {background:#102d2777}
+.nativeTracking {display:block;color:var(--accent);font-size:12px;font-weight:650;margin-bottom:6px}
+@media(max-width:500px) {
+ .riderBar:has(.msgLaunch) .riderBrand {min-width:0;overflow:hidden}
+ .riderBar:has(.msgLaunch) .riderBrand small {max-width:22vw}
+}

@@ -63,6 +63,7 @@ export function Team({
               });
             }}
           >
+            {others[0]?.rank < 2 && <small role="status">{t("Travel together", "साथ चलें")} · {others[0].name} · {hi ? hindiEvent(others[0].reason) : others[0].reason}</small>}
             <label>
               {t("Volunteer", "स्वयंसेवक")}
               <select name="partner">

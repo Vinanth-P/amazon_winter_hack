@@ -46,6 +46,8 @@ import {
 } from "./auth";
 import { point, resolveArea, reverse, route, storedPosition, suggest, type Point } from "./location";
 import { scope, key as dbKey, groupStore } from "./group-store";
+import { chat } from "./chat-server";
+import { calls } from "./calls";
 const TableName = process.env.TABLE || "BlanketDelhi";
 const local = !process.env.TABLE || process.env.AWS_SAM_LOCAL === "true";
 const client = new DynamoDBClient(
@@ -915,7 +917,7 @@ async function request(event: any, path: string) {
     );
     const manage = group && method === "POST" && ["/area", "/invites", "/invites/revoke", "/transfer"].includes(path);
     check(
-      directory || manage || (method === "GET"
+      directory || manage || (group && ["/chat", "/calls"].includes(path) && ["GET", "POST"].includes(method)) || (method === "GET"
         ? path === "/board" ||
           path === "/me" ||
           path === "/people" ||
@@ -933,7 +935,7 @@ async function request(event: any, path: string) {
             )),
       "Invalid route",
     );
-    check(!event.body || event.body.length <= 4096, "Request too large");
+    check(!event.body || event.body.length <= (path === "/chat" ? 30000 : path === "/calls" ? 20000 : 4096), "Request too large");
     let x;
     try {
       x = JSON.parse(event.body || "{}");
@@ -957,6 +959,16 @@ async function request(event: any, path: string) {
       group.areaVersion = meta.areaVersion;
     }
     if (group && path === "/reset") throw new Refused("Reset is only available in the demo");
+    if (group && (path === "/chat" || path === "/calls")) {
+      const { sub, me, people } = await signedIn(event.headers);
+      admit(me);
+      if (path === "/calls") {
+        const blocks = (await read("chat-blocks"))?.blocks ?? [];
+        return ok(await calls(method, x, { ...me, sub }, people.data, blocks, db, TableName, query));
+      }
+      return ok(await chat(db, TableName, sub, people.data, () => dispatch("/board"),
+        method === "POST" ? x.room : query.room, method === "POST" ? x : undefined));
+    }
     if (manage) {
       const { sub, me } = await signedIn(event.headers);
       lead(me);

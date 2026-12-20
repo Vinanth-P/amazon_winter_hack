@@ -1,3 +1,6 @@
+import { native, useAndroid } from "./android";
+import { Messages } from "./Messages";
+import { CallHost } from "./VoiceCall";
 import { useRoadPreview } from "./RoadPreview";
 import { lazy, Suspense, useState, useEffect, useReducer, useRef, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -559,6 +562,8 @@ function App({
     : undefined;
   const leg = carrying && nextNeed(carrying);
   const live = useLive(leg ? { run: carrying.id, id: leg, from: routeStops(s, carrying).start, to: siteOf(leg) } : undefined);
+  const chatEnabled = !!(groupId && me && approved && !practice);
+  const androidTracking = useAndroid(live, hi, chatEnabled && notices.prefs.desktop && !notices.prefs.muted.includes("chat"));
   useEffect(() => {
     if (!live.arrived) return;
     setLift((height) => Math.max(height, 1));
@@ -610,6 +615,8 @@ function App({
   );
   const urgent = needs.filter((n) => n.urgent && n.q > incoming(s, n.id));
   const alerts = notices.unread || custody.length + urgent.length + waiting + Number(showApproval);
+  const inbox = chatEnabled && me && <Messages key={groupId+me.sub} me={me} board={s} hi={hi}
+    positions={positions} desktop={notices.prefs.desktop} muted={notices.prefs.muted.includes("chat")} />;
   const alertButton = (
     <button
       className="alerts"
@@ -1108,9 +1115,10 @@ function App({
   return (
     <>
       <div className={vol ? "rider" : "regularWorkspace"}>
+      {chatEnabled && me && <CallHost key={me.sub} hi={hi} />}
       {vol ? <RiderBar page={page} hi={hi} practice={practice} city={city} active={mine.length} display={display}
         navigate={navigate} profile={() => open(accountModal)} history={() => open("Activity history")}
-        controls={<>{alertButton}{languageButton}{modeButton}</>} /> : <header>
+        controls={<>{inbox}{alertButton}{languageButton}{modeButton}</>} /> : <header>
         <div className="wrap top">
           <button className="brand" onClick={() => go(0)}>
             <Emblem />
@@ -1224,8 +1232,10 @@ function App({
         {connectionNotice && (
           <div className="notice" role="status">{connectionNotice}</div>
         )}
+        {running && native && live.active && <small className="nativeTracking" role="status">{androidTracking ? (hi ? "स्क्रीन लॉक पर भी GPS चालू" : "GPS stays on with screen locked") : (hi ? "सटीक GPS की प्रतीक्षा" : "Keep open until precise GPS connects")}</small>}
         {groupId && me && <div className="actions mb-4 groupContext">
           <a className="link" href="?groups">{hi ? "मेरे समूह" : "My groups"}</a>
+          {!vol && inbox}
           <strong>{me.groupName}{me.area && " · " + city + " · " + me.area.radiusKm + (hi ? " किमी" : " km")}</strong>
           {setup && page !== 4 && <button className="secondary" disabled={busy} onClick={() => go(4)}>People</button>}
         </div>}

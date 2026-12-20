@@ -7,3 +7,9 @@ samconfig.toml
 *.log
 .deploy.json
 coordinators.txt
+
+android/build/
+android/local.properties
+android/**/google-services.json
+*.jks
+*.keystore

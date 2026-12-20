@@ -1,3 +1,4 @@
+import { native } from "./android";
 import { useEffect, useState } from "react";
 import { incoming, type Board, type Member } from "./model";
 import { isStale, type Position } from "./positions";
@@ -132,7 +133,8 @@ export function useNotifications(input: Snapshot) {
     const next = updateInbox(inbox, input);
     if (next === inbox) return;
     setInbox(next);
-    if (next.history !== history && prefs.desktop && document.hidden && "Notification" in window &&
+    if (native && next.history !== history && prefs.desktop) native.notify("Blanket Run", hindi ? "नई सूचना" : "New group update");
+    else if (next.history !== history && prefs.desktop && document.hidden && "Notification" in window &&
       Notification.permission === "granted") {
       try {
         const alert = new Notification("Blanket Run", {
@@ -148,6 +150,7 @@ export function useNotifications(input: Snapshot) {
   }
   async function desktop(enabled: boolean) {
     setDesktopError(false);
+    if (native && enabled) { native.requestNotifications(); return updatePrefs({ desktop: true }); }
     if (!enabled) return updatePrefs({ desktop: false });
     try {
       if (await Notification.requestPermission() === "granted") return updatePrefs({ desktop: true });
@@ -173,8 +176,8 @@ export function NotificationCenter({ notices, onOpen }: {
   const title = (kind: Kind) => events[kind][hindi ? 2 : 1];
   const options: Kind[] = role === "Coordinator" ? ["application", "donation"]
     : role === "Shelter" ? ["approaching", "arrived"] : ["urgent", "route", "deadline", "chat"];
-  const supported = "Notification" in window && typeof Notification.requestPermission === "function";
-  const blocked = supported && Notification.permission === "denied";
+  const supported = !!native || "Notification" in window && typeof Notification.requestPermission === "function";
+  const blocked = !native && supported && Notification.permission === "denied";
   const date = new Intl.DateTimeFormat(hindi ? "hi-IN" : "en-GB", {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   });
@@ -203,9 +206,9 @@ export function NotificationCenter({ notices, onOpen }: {
       </fieldset>
       <label>
         <input type="checkbox" disabled={!supported || blocked}
-          checked={supported && prefs.desktop && Notification.permission === "granted"}
+          checked={supported && prefs.desktop && (!!native || Notification.permission === "granted")}
           onChange={e => void desktop(e.target.checked)} />
-        {t("Desktop alerts while this tab is open in the background", "यह टैब पीछे खुला हो तो डेस्कटॉप पर सूचनाएँ दें")}
+        {native ? t("Android alerts during use and active deliveries", "ऐप और डिलीवरी की सूचनाएँ") : t("Desktop alerts while this tab is open in the background", "यह टैब पीछे खुला हो तो डेस्कटॉप पर सूचनाएँ दें")}
       </label>
       {(!supported || blocked || desktopError) && <small role="status">
         {t("Desktop alerts unavailable. Check browser permissions.", "डेस्कटॉप सूचनाएँ उपलब्ध नहीं हैं। ब्राउज़र की अनुमति जाँचें।")}

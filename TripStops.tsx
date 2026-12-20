@@ -1,3 +1,4 @@
+import { native } from "./android";
 import { useState } from "react";
 import { Check, Clock3, MapPin, MapPinCheck, Navigation, Warehouse } from "lucide-react";
 import { get, type Board, type Run } from "./model";
@@ -141,8 +142,8 @@ export function TripStops({ board, run, hi, practice, deadline, act, current, se
       {reserved ? (
         <>
           {!practice && <small>{hi
-            ? "पुष्टि के बाद ऐप खुला रहने पर GPS आपकी जगह समन्वयक और संबंधित आश्रय को दिखाएगा। आप इसे रोक सकते हैं।"
-            : "Confirming starts GPS while the app is visible. Your coordinator and assigned shelters can see your location. You can stop GPS anytime."}</small>}
+            ? native ? "पुष्टि के बाद स्क्रीन लॉक होने पर भी आपकी जगह समन्वयक और संबंधित आश्रय को दिखेगी। GPS कभी भी रोकें।" : "पुष्टि के बाद ऐप खुला रहने पर GPS आपकी जगह समन्वयक और संबंधित आश्रय को दिखाएगा। आप इसे रोक सकते हैं।"
+            : native ? "Confirming starts GPS, even with the screen locked. Your coordinator and assigned shelters see your location until you stop GPS or finish delivery." : "Confirming starts GPS while the app is visible. Your coordinator and assigned shelters can see your location. You can stop GPS anytime."}</small>}
           <button className="primary" onClick={() => act("pickup")}>{label("Confirm pickup")}</button>
         </>
       ) : current && site(current).kind === "street" ? (

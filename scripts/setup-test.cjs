@@ -104,6 +104,9 @@ async function street(c, v, count, returned) {
   await button(v, "Confirm pickup").click();
   await button(v, "Nobody here").waitFor();
   await checkScreen(v, "street-stop");
+  // The confirmation dialog itself hides the action before the POST completes.
+  const committed = v.waitForResponse(res => res.request().method() === "POST" &&
+    res.url().endsWith(returned ? "/nobody" : "/deliver"));
   if (returned) {
     await button(v, "Nobody here").click();
     await button(v, "Confirm return to stock").click();
@@ -111,6 +114,7 @@ async function street(c, v, count, returned) {
     await button(v, "Hand over " + count + " blankets").click();
     await button(v, "Confirm handoff").click();
   }
+  assert((await committed).ok());
   await button(v, "Nobody here").waitFor({state:"detached"});
   const s = await board();
   assert(!JSON.stringify(s).includes(note));
