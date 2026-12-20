@@ -126,8 +126,8 @@ function PlaceLocation({ choose }: { choose: (place: Selection) => void }) {
         return unavailable("GPS is too imprecise. Try outdoors or search for the address.");
       const lat = coords.latitude, lng = coords.longitude;
       try {
-        const res = await fetch(api + "/places/reverse?" + new URLSearchParams({ at: [lat, lng].join(",") }), {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+        const res = await fetch(api + "/places/reverse?" + new URLSearchParams({ at: lat.toFixed(6) + "," + lng.toFixed(6) }), {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
         });
         if (!res.ok) throw Error();
         const spot: Spot | null = await res.json();

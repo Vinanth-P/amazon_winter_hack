@@ -1292,6 +1292,7 @@ function storyBoard(steps = 6) {
   assert.match(where!.address, /Delhi/);
   assert.deepEqual(point("28.651049,77.190049"), { lat: 28.651, lng: 77.19 });
   assert.throws(() => point("51.5,-0.12"), /outside India/);
+  assert.deepEqual(point("23.036134567891,72.561234567891"), { lat: 23.0361, lng: 72.5612 });
   assert.throws(() => point("28.6"), /Invalid location/);
   console.log("PASS recorded Amazon routes, optimized stops, Hindi steps, 5-minute cache, failures and places");
 

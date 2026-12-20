@@ -138,9 +138,15 @@ export function groupStore(db: DynamoDBDocumentClient, TableName: string) {
     const condition = areaCheck()[0].ConditionCheck;
     if (!await write([
       ...membershipCheck(),
-      { ConditionCheck: {
+      // Readers poll by revision. Publish the safe area label and revision
+      // together so an open guest page sees a radius edit without a reload.
+      { Update: {
         TableName, Key: key("board"), ConditionExpression: "#data.rev = :rev",
-        ExpressionAttributeNames: { "#data": "data" }, ExpressionAttributeValues: { ":rev": boardRev },
+        UpdateExpression: "SET #data.rev = :next, #data.#area = :summary",
+        ExpressionAttributeNames: { "#data": "data", "#area": "area" },
+        ExpressionAttributeValues: {
+          ":rev": boardRev, ":next": boardRev + 1, ":summary": { name: area.name, radiusKm: area.radiusKm },
+        },
       } },
       { Update: {
         ...condition, UpdateExpression: "SET #area = :area ADD areaVersion :one",

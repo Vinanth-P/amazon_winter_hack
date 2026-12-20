@@ -1152,7 +1152,7 @@ async function request(event: any, path: string) {
           })
         : undefined;
       if (path === "/board") {
-        if (group?.area) s.area = { name: group.area.name, radiusKm: group.area.radiusKm };
+        if (group?.area && !s.area) s.area = { name: group.area.name, radiusKm: group.area.radiusKm };
         return ok(
           query.rev !== undefined && String(query.rev) === String(s.rev) &&
             ((!reader && !(group && bearer(event.headers))) || reader?.me.status === "approved")

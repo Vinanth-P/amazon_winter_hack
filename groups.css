@@ -80,6 +80,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .areaPicker { margin-top: 8px }
+.groupBox h3 small { margin-inline-start: 6px }
 .areaPicker .secondary, .areaSettings .secondary { justify-self: start }
 .areaLocation {
   display: grid;

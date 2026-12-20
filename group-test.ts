@@ -40,6 +40,24 @@ assert.deepEqual((await call("/groups", "alice")).groups, [
 ]);
 assert.equal((await call(A + "/me", "alice")).groupName, a.name);
 await call(A + "/me", "bob", undefined, 403);
+const areaGroup = await call("/groups", "areaOwner", {
+  name: "Gujarat drive", area: { placeId: "fixture-ahmedabad", radiusKm: 15 },
+});
+const areaPath = "/g/" + areaGroup.id;
+const original = await call(areaPath + "/board");
+assert.deepEqual(original.area, { name: "Ahmedabad", radiusKm: 15 });
+await call(areaPath + "/area", "alice", { area: { radiusKm: 25 } }, 403);
+await call(areaPath + "/area", "areaOwner", { area: { radiusKm: 0 } }, 409);
+await call(areaPath + "/area", "areaOwner", { area: { radiusKm: 25 } });
+const changed = await call(areaPath + "/board");
+assert.equal(changed.rev, original.rev + 1);
+assert.deepEqual(changed.area, { name: "Ahmedabad", radiusKm: 25 });
+await call(areaPath + "/places", "areaOwner", {
+  name: "Gujarat desk", kind: "point", hours: "Daily", gps: { lat: 23.036134567891, lng: 72.561234567891 },
+});
+await call(areaPath + "/area", "areaOwner", { area: { placeId: "fixture-karol", radiusKm: 30 } }, 409);
+assert.deepEqual((await call(areaPath + "/board")).area, changed.area);
+console.log("PASS operating area edits refresh guest boards, protect existing places and require a coordinator");
 await call(A + "/people", "bob", undefined, 403);
 await call(A + "/reset", "alice", {}, 403);
 await call(A + "/groups", "alice", {}, 409);

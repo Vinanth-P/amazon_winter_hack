@@ -2,7 +2,7 @@
 
 **Two volunteers try to pick up the same ten blankets. Halfway to the shelter, the request falls to four. Who has the other six, and where should they go?**
 
-Blanket Run is one live record for winter relief in Delhi. Collection points log donations, night shelters post what they need tonight, and volunteers claim pickups. Only one volunteer gets a bundle. When a shelter cuts its request mid-route, the carrier gets an alert and a suggested shelter for the extra items. Every handoff ends in a receipt that the donor can follow with a tracking code. All people, places, and donations in the demo are fictional.
+Blanket Run is a shared dispatch board for winter relief groups across India. Collection points log donations, night shelters post what they need tonight, and volunteers claim pickups. Only one volunteer gets a bundle. When a shelter cuts its request mid-route, the carrier gets an alert and a suggested shelter for the extra items. Every handoff ends in a receipt that the donor can follow with a tracking code. All people, places, and donations in the demo are fictional.
 
 [![CI](https://github.com/Vinanth-P/amazon_winter_hack/actions/workflows/ci.yml/badge.svg)](https://github.com/Vinanth-P/amazon_winter_hack/actions/workflows/ci.yml) [Winter Hacks writeup](SUBMISSION.md) · [Verification results](test-results.txt) · [Demo narration](narration.md)
 
@@ -48,6 +48,22 @@ The recording shows an earlier release. The current app includes email sign-up, 
 
 [test-results.txt](test-results.txt) has the full output of each automated suite.
 
+## Set up a group anywhere in India
+
+Open **Start or join a relief group**, then **Start a relief group**. Choose **Use my location** or search for a city, landmark or PIN code and select a result. A group can cover a radius of 1–500 km. Its center is rounded to two decimal places. Leave the area blank for nationwide search without a group radius. Coordinators can change it later in **People**.
+
+Add a collection point and a shelter in **Places**. At the site, use **Use my current location** to save a precise pin, or select an address manually. Choose public handoff points because anyone with the group link can see those pins. The service area applies to new places and street reports. To move the area, keep all active permanent places inside the radius or retire them first.
+
+The local live preview needs Docker, an AWS login with Amazon Location access and an existing Cognito preview configuration. In PowerShell, use the following commands to keep board data local and use real address search, map tiles and routes. AWS calls may incur charges.
+
+```powershell
+$env:LOCATION = "amazon"
+$env:MAPS = "amazon"
+npm run start:email
+```
+
+Open [the group picker](http://127.0.0.1:5188/?groups) on the same computer. GPS needs permission. Location quality and route coverage vary. The Delhi example is still available in **Practice**.
+
 ## Open the local demo
 
 Use Node 22.12 or newer, npm, and Docker with Linux containers and Compose v2. From a fresh checkout, run these commands in the project folder. In Windows PowerShell, use `npm.cmd` if script execution is disabled.
@@ -57,7 +73,7 @@ npm ci
 npm start
 ```
 
-Open **http://127.0.0.1:5188**. Sign in with the displayed local demo password. The preview uses a local sign-in service, persistent DynamoDB Local data in `br-preview-data`, and recorded or simulated route estimates. MapLibre displays [OpenStreetMap](https://www.openstreetmap.org/copyright) streets over the internet, and address suggestions come from a small Delhi fixture set. The preview works without AWS credentials. Stop the app with Ctrl+C, then run `docker compose -p blanket-preview stop` to stop the preview database.
+Open **http://127.0.0.1:5188**. Sign in with the displayed local demo password. The preview uses a local sign-in service, persistent DynamoDB Local data in `br-preview-data`, and recorded or simulated route estimates. MapLibre displays [OpenStreetMap](https://www.openstreetmap.org/copyright) streets over the internet, and address suggestions come from a small set of Delhi and Ahmedabad examples. The preview works without AWS credentials. Stop the app with Ctrl+C, then run `docker compose -p blanket-preview stop` to stop the preview database.
 
 For an empty group, set `SEED=empty` before `npm start` (in PowerShell, `$env:SEED="empty"`). That selects a separate table. Sign in as Ananya, add **Karol Bagh** as a collection point and **Paharganj** as a shelter, then open **Places** to edit the shelter and link its staff account. Unset `SEED` and restart to return to the sample board.
 
@@ -232,7 +248,7 @@ All automated suites run with blanked AWS credentials against DynamoDB Local, th
   - `npm run demo:story` walks through the full video shot list in phone-sized Chrome windows (`PACE_MS=150` for fast checks, default `1200` for recording, optional `CAPTURE` folder for keyframe screenshots, optional `BASE_URL` for a deployed site).
 - `npm run proof` (run after `npm run test:ui`) reads the board through the packaged Lambda with AWS SAM CLI and checks the 4 and 6 receipt.
 
-GitHub Actions runs the build, unit, DynamoDB, practice, setup, groups, GPS, B4, field, and UI suites on pushes and pull requests through `.github/workflows/ci.yml`.
+GitHub Actions runs the build, unit, DynamoDB, practice, setup, groups, India location selection, GPS, B4, field, and UI suites on pushes and pull requests through `.github/workflows/ci.yml`.
 
 For the Fieldwork redesign, the production build and offline practice test passed. The live local preview was checked across coordinator, volunteer (English and Hindi), shelter, group, notification, login and guest form screens, with responsive viewport checks from 320 to 1440 pixels. See [the recorded verification results](test-results.txt) for the earlier functional and concurrency suites.
 

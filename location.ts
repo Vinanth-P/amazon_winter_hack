@@ -157,7 +157,7 @@ function cached<T>(key: string, fn: () => Promise<T>): [Promise<T>, boolean] {
 }
 
 export function point(raw: unknown): Point {
-  const m = /^(-?\d{1,2}(?:\.\d{1,8})?),(-?\d{1,3}(?:\.\d{1,8})?)$/.exec(
+  const m = /^(-?\d{1,2}(?:\.\d{1,16})?),(-?\d{1,3}(?:\.\d{1,16})?)$/.exec(
     String(raw),
   );
   check(m, "Invalid location");

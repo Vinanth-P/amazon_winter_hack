@@ -1,10 +1,16 @@
 # First-time practice test
 
+## India location check
+
+The 20 December local walkthrough used temporary simulated accounts and browser coordinates in Ahmedabad with real Amazon Location address searches, map tiles and routing. The coordinator set a 15 km service area, saved a high-precision GPS collection point in Navrangpura, found a Paldi shelter by address and later expanded the radius to 16 km. A Delhi place and a distant report were rejected. The donor selected the nearest point and offered one blanket. After pickup the volunteer saw a 3.7 km route, the shelter saw a 12-minute ETA, and its confirmation completed donor tracking. These travel estimates are specific to that test.
+
+For regression coverage, run `npm run test:india` against the local simulator. It uses recorded locations and checks manual city selection, GPS, outside-area rejection and updates to a guest page. It does not test physical phone sensors.
+
 ## Two-phone check for the locked preview
 
 Use a clearly named test group and consenting testers. The preview password opens the website. Each tester then signs in with their own account. Keep passwords, codes and private links out of the results. Use fictional items and public meeting points. No real street reports are needed.
 
-1. On a laptop, the group owner sets up a collection point and a nearby shelter, then approves one volunteer and one shelter account. On phone A, the volunteer signs in. On phone B, shelter staff request one blanket. The owner records one test blanket.
+1. Set your local city and service radius when creating the group, or use **People** to edit them. Choose two public test locations inside the radius for a collection point and a shelter. The owner approves a volunteer and shelter staff member. With two phones, keep the owner in a separate browser on phone B. On phone A, the volunteer signs in. On phone B, shelter staff request one blanket. The owner records one test blanket.
 2. On phone A, claim and confirm pickup. Allow location, start GPS and enable voice. From a safe pedestrian area, have a second person observe the screen while the tester moves. The car and scooter routes are not walking directions. Check that the coordinator sees the position change and phone B shows an ETA.
 3. On phone A, tap repeat and listen for an audible instruction. Mute, repeat and re-enable voice. Switch away briefly and verify GPS sharing pauses. Return to the app and verify a fresh fix arrives. Record the device, operating system and browser.
 4. Phone B confirms receipt once. Verify one delivered item, zero in transit and no active tracking dot. Check the donor receipt without a staff login. Revoke any outstanding invitations.

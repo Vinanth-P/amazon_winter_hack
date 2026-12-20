@@ -5,7 +5,7 @@ const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const base = "http://127.0.0.1:" + (process.env.PORT || 5178);
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const navrangpura = { latitude: 23.0361, longitude: 72.5612, accuracy: 15 };
+const navrangpura = { latitude: 23.036134567891, longitude: 72.561234567891, accuracy: 15 };
 const errors = [];
 let browser;
 
@@ -94,6 +94,21 @@ async function run() {
   await donor.getByRole("status").filter({ hasText: /Navrangpura Collection Desk/ }).waitFor();
   await shot(donor, "donor");
   console.log("PASS donor in Ahmedabad finds the group's nearest collection point");
+
+  await button(owner, "People").click();
+  await button(owner, "Change operating area").click();
+  await owner.getByLabel("Radius (km)").fill("16");
+  const updated = donor.waitForResponse(async response => {
+    const url = new URL(response.url());
+    if (url.pathname !== "/api/g/" + id + "/board" || !url.searchParams.has("rev")) return false;
+    return (await response.json()).area?.radiusKm === 16;
+  });
+  await button(owner, "Save area").click();
+  await Promise.all([
+    updated,
+    owner.getByText(/Ahmedabad Winter Drive · Ahmedabad · 16 km/).waitFor(),
+  ]);
+  console.log("PASS coordinator radius edit reaches an already open guest page");
 
   const other = await phone("/?groups", null);
   await signIn(other, "Meera");

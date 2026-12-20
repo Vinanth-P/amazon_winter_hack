@@ -36,7 +36,7 @@ export function AreaPicker({ current }: { current?: ServiceArea }) {
       const lng = Number(coords.longitude.toFixed(2));
       try {
         const response = await fetch(baseApi + "/places/reverse?at=" + lat + "," + lng, {
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(12000),
         });
         const spot: Spot | null = response.ok ? await response.json() : null;
         const label = spot?.address || spot?.title;
